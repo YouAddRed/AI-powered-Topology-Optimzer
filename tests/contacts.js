@@ -29,6 +29,23 @@
     'Load patch crossed the edge of a recess')
   check(Math.abs(wider.forces[0].reduce((a,b)=>a+b)+120)<1e-8,'Patch size changed total force')
   const preset = problem(defaults)
+  const f1 = {...load,vector:[60,0,-80]}
+  const f2 = {cell:[11,6,1],face:'+X',vector:[-60,40,80]}
+  const pair = applyContacts(grid,{...c,loads:[f1,f2]})
+  const xyz=(v,i) => Array.from(v.slice(3*i,3*i+3))
+  check(!pair.issue && pair.pinned===4 && pair.forces.length===2,'Incorrect combined study')
+  check(xyz(pair.forces[0],node(6,3,4)).join()==='15,0,-20','First vector moved')
+  check(xyz(pair.forces[0],node(12,6,1)).join()==='-15,10,20','Second vector moved')
+  check(xyz(pair.forces[1],node(6,3,4)).join()==='0,12.5,0','Side load must use F1 magnitude')
+  const opposing={...f1,vector:[-60,0,80]}
+  check(applyContacts(grid,{...c,loads:[f1,opposing]}).issue,'Cancelled loading accepted')
+  const couple=applyContacts(grid,{...c,loads:[f1,{...f2,vector:opposing.vector}]})
+  check(!couple.issue, 'Rejected a couple with zero resultant')
+  check(applyContacts(grid,{...c,loads:[f1,{...nearLoad,cell:[0,1,7],face:'+Z',vector:[0,0,5]}]}).issue,
+    'Second force overlaps support')
+  check(applyContacts(grid,{...c,loads:[{...f1,vector:[0,0,0]}]}).issue,'Zero force accepted')
+  const overlap=applyContacts(grid,{...c,loads:[f1,f1]})
+  check(xyz(overlap.forces[0],node(6,3,4)).join()==='30,0,-40','Shared nodes must add')
   check(preset.fixed.length===299 && preset.pads.length===276, 'Default beam contacts changed')
   return 'Recessed load, support nodes, overlap, patch size and preset passed'
 })()
