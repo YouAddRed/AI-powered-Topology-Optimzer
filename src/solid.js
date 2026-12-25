@@ -1,0 +1,176 @@
+'use strict'
+
+// Corner bits select x, y and z. Coordinates are mm, forces N and E in N/mm².
+function brickMatrix(h, E, nu) {
+  const mu=E/(2*(1+nu)), lambda=2*mu*nu/(1-2*nu)
+  const K=new Float64Array(24*24)
+  const sign=(i,d)=>((i>>d)&1)*2-1
+  for(let q=0;q<8;q++) {
+    const grad=Array.from({length:8},(_,i)=>[0,1,2].map(d=>{
+      let x=sign(i,d)/(4*h)
+      for(let k=0;k<3;k++) if(k!==d) x*=1+sign(i,k)*sign(q,k)/Math.sqrt(3)
+      return x
+    }))
+    for(let a=0;a<24;a++) for(let b=0;b<24;b++){
+      const u=grad[(a/3)|0], v=grad[(b/3)|0], i=a%3, j=b%3
+      const dot=u[0]*v[0]+u[1]*v[1]+u[2]*v[2]
+      K[a*24+b]+=h**3/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot:0)))
+    }
+  }
+  return K
+}
+
+function dot(a,b) {
+  let sum=0
+  for(let i=0;i<a.length;i++) sum+=a[i]*b[i]
+  return sum
+}
+
+class Elasticity {
+  constructor({nx,ny,nz,pitch,E,nu,active},fixed) {
+    const sy=nx+1, sz=sy*(ny+1), count=sz*(nz+1), dofs=3*count
+    this.local=brickMatrix(pitch,E,nu)
+    const locked=new Uint8Array(count)
+    for(const n of fixed) locked[n]=1
+    this.elements=new Int32Array(active.length*8).fill(-1)
+    const shifts=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
+    const offsets=[0,1,sy-1,sy,sy+1]
+    for(let y=-1;y<=1;y++) for(let x=-1;x<=1;x++) offsets.push(sz+sy*y+x)
+    // Store the upper triangle in 3x3 blocks. Each node has <=13 forward neighbors.
+    const slots=new Int32Array(64)
+    for(let a=0;a<8;a++) for(let b=a;b<8;b++)
+      slots[a*8+b]=offsets.indexOf(shifts[b]-shifts[a])
+    this.slots=slots
+    const neighbors=new Int32Array(count*14).fill(-1)
+    for(let e=0;e<active.length;e++) if(active[e]) {
+      const n=e%nx+sy*(Math.floor(e/nx)%ny)+sz*Math.floor(e/(nx*ny))
+      for(let a=0;a<8;a++) if(!locked[n+shifts[a]]) {
+        const i=n+shifts[a]
+        this.elements[8*e+a]=3*i
+        for(let b=a;b<8;b++) if(!locked[n+shifts[b]])
+          neighbors[14*i+slots[8*a+b]]=3*(n+shifts[b])
+      }
+    }
+    const rows=this.rows=new Int32Array(count+1)
+    let total=0
+    for(let i=0;i<neighbors.length;i++) {
+      if(i%14===0) rows[i/14]=total
+      if(neighbors[i]>=0) total++
+    }
+    rows[count]=total
+    this.columns=new Int32Array(total)
+    total=0
+    for(let i=0;i<neighbors.length;i++) if(neighbors[i]>=0){
+      this.columns[total]=neighbors[i]
+      neighbors[i]=9*total++
+    }
+    this.block=neighbors
+    this.values=new Float64Array(9*total)
+    this.inv=new Float64Array(dofs)
+    this.tmp=Array.from({length:4},()=>new Float64Array(dofs))
+  }
+
+  assemble(stiffness) {
+    const {elements,block,slots,local,values:K,rows,inv}=this
+    K.fill(0)
+    for(let e=0;e<stiffness.length;e++) {
+      const scale=stiffness[e]
+      if(scale===0) continue
+      for(let a=0;a<8;a++){
+        const i=elements[e*8+a]
+        if(i<0) continue
+        for(let b=a;b<8;b++){
+          const k=block[14*(i/3)+slots[8*a+b]]
+          if(k<0) continue
+          for(let p=0;p<3;p++){
+            const u=k+3*p,v=72*a+3*b+24*p
+            K[u]+=scale*local[v]
+            K[u+1]+=scale*local[v+1]
+            K[u+2]+=scale*local[v+2]
+          }
+        }
+      }
+    }
+    inv.fill(0)
+    for(let i=0;i<rows.length-1;i++) if(rows[i]<rows[i+1]) {
+      const k=9*rows[i]
+      for(let d=0;d<3;d++) if(K[k+4*d]>0) inv[3*i+d]=1/K[k+4*d]
+    }
+  }
+
+  multiply(x,y) {
+    const {rows,columns,values:K}=this
+    y.fill(0)
+    for(let n=0;n<rows.length-1;n++) {
+      const first=rows[n],end=rows[n+1]
+      if(end===first) continue
+      const i=n*3, a=x[i],b=x[i+1],c=x[i+2], k=9*first
+      let p=y[i]+K[k]*a+K[k+1]*b+K[k+2]*c
+      let q=y[i+1]+K[k+3]*a+K[k+4]*b+K[k+5]*c
+      let r=y[i+2]+K[k+6]*a+K[k+7]*b+K[k+8]*c
+      for(let t=first+1;t<end;t++){
+        const j=columns[t],l=t*9, d=x[j],e=x[j+1],f=x[j+2]
+        p+=K[l]*d+K[l+1]*e+K[l+2]*f
+        q+=K[l+3]*d+K[l+4]*e+K[l+5]*f
+        r+=K[l+6]*d+K[l+7]*e+K[l+8]*f
+        y[j]+=K[l]*a+K[l+3]*b+K[l+6]*c
+        y[j+1]+=K[l+1]*a+K[l+4]*b+K[l+7]*c
+        y[j+2]+=K[l+2]*a+K[l+5]*b+K[l+8]*c
+      }
+      y[i]=p; y[i+1]=q; y[i+2]=r
+    }
+  }
+
+  solve(f,u,tol=0.0001,limit=1400,onStep=null) {
+    const [r,z,p,Ap]=this.tmp, inv=this.inv
+    const norm=dot(f,f)
+    if(!norm) throw Error('Place a load away from the fixed nodes.')
+    this.multiply(u,Ap)
+    for(let i=0;i<f.length;i++){
+      r[i]=f[i]-Ap[i]
+      z[i]=p[i]=inv[i]*r[i]
+    }
+    let rz=dot(r,z), steps=0
+    while(dot(r,r)>norm*tol*tol && steps<limit){
+      this.multiply(p,Ap)
+      const denom=dot(p,Ap)
+      if(!(denom>0)) throw Error('Unstable model. Check the supports and the connected material.')
+      const alpha=rz/denom
+      let next=0
+      for(let i=0;i<f.length;i++){
+        u[i]+=alpha*p[i]
+        r[i]-=alpha*Ap[i]
+        z[i]=inv[i]*r[i]
+        next+=r[i]*z[i]
+      }
+      const beta=next/rz
+      for(let i=0;i<f.length;i++) p[i]=z[i]+beta*p[i]
+      rz=next
+      steps++
+      if(onStep && steps%100===0) onStep(steps)
+    }
+    this.multiply(u,Ap)
+    for(let i=0;i<f.length;i++) r[i]=f[i]-Ap[i]
+    const residual=Math.sqrt(dot(r,r)/norm), compliance=dot(f,u)
+    if(!(residual<=tol*1.05 && compliance>0 && Number.isFinite(compliance)))
+      throw Error('The equilibrium solve did not converge. Widen the supports or increase material.')
+    return {compliance,residual,steps}
+  }
+
+  energies(u) {
+    const {elements,local}=this
+    const energy=new Float64Array(elements.length/8), v=new Float64Array(24)
+    for(let e=0;e<energy.length;e++){
+      for(let a=0;a<8;a++){
+        const k=elements[e*8+a]
+        for(let i=0;i<3;i++) v[3*a+i]=k<0?0:u[k+i]
+      }
+      for(let a=0;a<24;a++){
+        let q=0
+        for(let b=0;b<24;b++) q+=local[24*a+b]*v[b]
+        energy[e]+=v[a]*q
+      }
+    }
+    return energy
+  }
+}

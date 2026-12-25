@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forma 3D · Topology optimizer</title>
+    <meta
+      name="description"
+      content="Optimize a 3D shape under load, compare the result with the original, and export an STL. The simulation runs in your browser."
+    />
+    <meta name="theme-color" content="#f5f7fb" />
+    <style>
+      /* STYLE */
+    </style>
+  </head>
+  <body>
+    <svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" /></symbol>
+        <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5" /></symbol>
+        <symbol id="sliders" viewBox="0 0 24 24">
+          <path d="M3 7h5m4 0h9M3 17h10m4 0h4" />
+          <circle cx="10" cy="7" r="2.4" />
+          <circle cx="15" cy="17" r="2.4" />
+        </symbol>
+        <symbol id="reset" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7" /></symbol>
+        <symbol id="box" viewBox="0 0 24 24">
+          <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10" />
+        </symbol>
+        <symbol id="vector" viewBox="0 0 24 24"><path d="m4 20 16-16m-8 0h8v8M4 13v7h7" /></symbol>
+        <symbol id="layers" viewBox="0 0 24 24">
+          <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
+        </symbol>
+        <symbol id="fit" viewBox="0 0 24 24">
+          <path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5" />
+          <circle cx="12" cy="12" r="2" />
+        </symbol>
+        <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+        <symbol id="info" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5m0-9v.5" />
+        </symbol>
+        <symbol id="orbit" viewBox="0 0 24 24">
+          <ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-35 12 12)" />
+          <circle cx="12" cy="12" r="2" />
+        </symbol>
+        <symbol id="graph" viewBox="0 0 24 24"><path d="M3 3v17h18M6 7l5 7 4-4 5 5" /></symbol>
+        <symbol id="splitIcon" viewBox="0 0 24 24">
+          <path d="M12 2v20M9 5H4v14h5m6-14h5v14h-5" />
+        </symbol>
+        <symbol id="eye" viewBox="0 0 24 24">
+          <path d="M2 12q10-16 20 0-10 16-20 0Z" />
+          <circle cx="12" cy="12" r="3" />
+        </symbol>
+        <symbol id="grip" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4" /></symbol>
+      </defs>
+    </svg>
+    <header>
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+          <path fill="currentColor" d="M3 10 18 2l15 8-15 8zM3 13l13.5 7v14L3 27z" />
+          <path fill="#769efe" d="M33 13 19.5 20v6L33 19zM27 25l-7.5 4v5l7.5-4z" /></svg
+        >Forma <b>3D</b>
+      </div>
+      <span class="sub">Topology optimizer</span>
+      <button class="icon" id="help" title="How it works" aria-label="How it works">
+        <svg><use href="#info" /></svg>
+      </button>
+      <input type="file" id="file" accept=".stl" hidden />
+      <button id="import">
+        <svg><use href="#upload" /></svg>Import STL
+      </button>
+      <button id="export" disabled>
+        <svg><use href="#save" /></svg>Export STL
+      </button>
+    </header>
+    <main>
+      <aside>
+        <div class="panel-title">
+          <svg><use href="#sliders" /></svg>Study setup<button
+            class="icon"
+            id="restore"
+            title="Restore sample study"
+            aria-label="Restore sample study"
+          >
+            <svg><use href="#reset" /></svg>
+          </button>
+        </div>
+        <form id="study">
+          <fieldset id="settings">
+            <div class="group">
+              <label class="stack"
+                >Design space
+                <select id="preset">
+                  <option value="beam">Cantilever beam</option>
+                  <option value="bridge">Bridge deck</option>
+                  <option value="table">Four-point platform</option>
+                  <option value="stand">Upright bracket</option>
+                  <option value="custom" hidden>Imported solid</option>
+                </select>
+              </label>
+              <div class="row"><span>Dimensions</span><span class="unit">mm</span></div>
+              <div class="triple" id="dimensions">
+                <label>X<input id="x" type="number" min="1" max="5000" step="any" required /></label>
+                <label>Y<input id="y" type="number" min="1" max="5000" step="any" required /></label>
+                <label>Z<input id="z" type="number" min="1" max="5000" step="any" required /></label>
+              </div>
+              <label class="row"
+                >Resolution<select id="resolution">
+                  <option value="16">Draft · 16</option>
+                  <option value="24">Quick · 24</option>
+                  <option value="32">Standard · 32</option>
+                  <option value="48">Fine · 48</option>
+                  <option value="64">Ultra · 64</option>
+                  <option value="96">Extreme · 96</option>
+                </select></label
+              >
+            </div>
+            <div class="group">
+              <h3>Optimization</h3>
+              <label class="row" for="fraction"
+                >Material budget<output id="fractionOut"></output
+              ></label>
+              <input type="range" min="12" max="80" step="1" id="fraction" />
+              <label class="row" for="radius">Filter radius<output id="radiusOut"></output></label>
+              <input type="range" min="1.05" max="3" step=".05" id="radius" />
+              <label class="row"
+                >Curve search<select id="curve">
+                  <option value="Auto">Auto · 5 curves</option>
+                </select></label
+              >
+              <label class="row"
+                >Iterations<input type="number" min="5" max="300" step="1" id="iterations" required
+              /></label>
+            </div>
+            <details>
+              <summary>
+                <svg><use href="#vector" /></svg>Loads &amp; supports<svg><use href="#chevron" /></svg>
+              </summary>
+              <div class="more">
+                <label class="row"
+                  >Fixed region<select id="support">
+                    <option value="wall">Left face (−X)</option>
+                    <option value="right">Right face (+X)</option>
+                    <option value="base">Base (−Z)</option>
+                    <option value="back">Back face (+Y)</option>
+                    <option value="bridge">Two base strips</option>
+                    <option value="corners">Base corners</option>
+                  </select></label
+                >
+                <label class="row">Load face<select id="face"></select></label>
+                <label class="row"
+                  >Force (N)<input
+                    id="force"
+                    type="number"
+                    min=".01"
+                    max="100000000"
+                    step="any"
+                    required
+                /></label>
+                <label class="row">Direction<select id="direction"></select></label>
+                <label class="row" for="u"><span id="axisU"></span><output id="uOut"></output></label>
+                <input type="range" id="u" min="0" max="100" />
+                <label class="row" for="v"><span id="axisV"></span><output id="vOut"></output></label>
+                <input type="range" id="v" min="0" max="100" />
+                <label class="row" for="patch">Patch diameter<output id="patchOut"></output></label>
+                <input type="range" id="patch" min="5" max="90" />
+                <label class="row"
+                  ><span id="secondLabel">Side case</span
+                  ><select id="secondary">
+                    <option value="0">Off</option>
+                    <option value="0.25">25% of force</option>
+                    <option value="0.5">50% of force</option>
+                    <option value="1">100% of force</option>
+                  </select></label
+                >
+              </div>
+            </details>
+            <details>
+              <summary>
+                <svg><use href="#layers" /></svg>Material<small id="materialLabel">Aluminum</small
+                ><svg><use href="#chevron" /></svg>
+              </summary>
+              <div class="more">
+                <label class="row"
+                  >Approximation<select id="material">
+                    <option>Aluminum</option>
+                    <option>Steel</option>
+                    <option>Polymer</option>
+                    <option>Custom</option>
+                  </select></label
+                >
+                <label class="row"
+                  >Elasticity (MPa)<input
+                    type="number"
+                    min=".01"
+                    max="2000000"
+                    step="any"
+                    id="E"
+                    required
+                /></label>
+                <label class="row"
+                  >Poisson ratio<input type="number" min="0" max=".48" step="any" id="nu" required
+                /></label>
+              </div>
+            </details>
+          </fieldset>
+        </form>
+        <div class="footer">
+          <button id="run">
+            <span class="play"></span><span id="runLabel">Run optimization</span>
+          </button>
+        </div>
+      </aside>
+      <section class="right">
+        <div id="viewport">
+          <canvas id="scene" aria-label="3D model. Drag to orbit and scroll to zoom."></canvas>
+          <div id="comparison" hidden>
+            <canvas id="original" aria-hidden="true"></canvas>
+            <div
+              id="divider"
+              role="slider"
+              tabindex="0"
+              aria-label="Original model visible"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="50"
+            >
+              <span
+                ><svg><use href="#grip" /></svg
+              ></span>
+            </div>
+            <div id="comparisonCaption">
+              Original <svg><use href="#splitIcon" /></svg> Optimized <b id="saved"></b>
+            </div>
+          </div>
+          <div id="heading">
+            <h1 id="title">Cantilever beam</h1>
+            <div class="meta">
+              <span id="state" role="status">Solved example</span><span id="cells"></span>
+            </div>
+          </div>
+          <div class="tabs" role="group" aria-label="Model view">
+            <button id="solid" class="active">Solid</button>
+            <button id="energy">Energy</button>
+            <button id="domain">Domain</button>
+            <button id="compare">
+              <svg><use href="#splitIcon" /></svg>Compare
+            </button>
+          </div>
+          <div class="tools">
+            <button title="Isometric view" aria-label="Isometric view" id="iso">
+              <svg><use href="#box" /></svg></button
+            ><button id="plus" title="Zoom in" aria-label="Zoom in">+</button
+            ><button id="minus" title="Zoom out" aria-label="Zoom out">−</button
+            ><button id="fitView" title="Fit model" aria-label="Fit model">
+              <svg><use href="#fit" /></svg>
+            </button>
+          </div>
+          <button id="fixtures" aria-pressed="true" title="Toggle loads and supports">
+            <svg><use href="#eye" /></svg><i></i>Fixed <i></i>Load
+          </button>
+          <div id="hint">
+            <svg><use href="#orbit" /></svg> Drag to orbit <b>·</b> Scroll to zoom
+          </div>
+          <div id="heat" hidden>Low <span></span> High <small>Relative strain energy</small></div>
+          <div id="notice" role="alert" hidden></div>
+          <div id="progress"></div>
+        </div>
+        <section id="results">
+          <div class="resultHead">
+            <svg><use href="#graph" /></svg>
+            <h2 id="resultTitle">Study results</h2>
+            <button id="report">Compare curves <span>↗</span></button>
+          </div>
+          <div id="metrics">
+            <div class="materialMetric">
+              <span id="materialTitle">Material used</span><strong id="used"></strong
+              ><small id="volume"></small>
+              <div id="ring" aria-hidden="true"></div>
+            </div>
+            <div>
+              <span>Deflection</span
+              ><strong><span id="deflect"></span> <small id="deflectUnit">mm</small></strong
+              ><small id="defText">At load patch</small>
+            </div>
+            <div>
+              <span>Surface curve</span><strong id="winner"></strong><small id="triangles"></small>
+            </div>
+            <div class="trend">
+              <span>Compliance <small id="steps"></small></span
+              ><svg
+                id="plot"
+                preserveAspectRatio="none"
+                viewBox="0 0 240 55"
+                role="img"
+                aria-label="Density search compliance by iteration"
+              >
+                <defs>
+                  <linearGradient id="area" x2="0" y2="1">
+                    <stop stop-color="currentColor" stop-opacity=".24" />
+                    <stop offset="1" stop-color="currentColor" stop-opacity=".02" />
+                  </linearGradient>
+                </defs>
+                <path id="chartFill" fill="url(#area)" />
+                <path
+                  id="chartLine"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                  fill="none"
+                />
+              </svg>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+    <dialog id="modal">
+      <div class="resultHead">
+        <h2 id="dialogTitle"></h2>
+        <button id="close" aria-label="Close">×</button>
+      </div>
+      <div id="contents"></div>
+    </dialog>
+    <script id="sample" type="application/json">
+      /* SAMPLE */
+    </script>
+    <script id="engine">
+      /* ENGINE */
+    </script>
+    <script>
+      /* VIEWER */
+    </script>
+    <script>
+      /* APP */
+    </script>
+  </body>
+</html>
