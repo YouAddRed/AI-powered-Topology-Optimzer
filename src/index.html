@@ -40,6 +40,15 @@
           <circle cx="12" cy="12" r="9" />
           <path d="M12 11v5m0-9v.5" />
         </symbol>
+        <symbol id="forceIcon" viewBox="0 0 24 24">
+          <path d="M12 2v14m-5-5 5 5 5-5M4 21h16" />
+        </symbol>
+        <symbol id="fixIcon" viewBox="0 0 24 24">
+          <path d="M12 5 4 15h16ZM2 15h20M6 15l-4 5m10-5-4 5m10-5-4 5m8-3-2 3" />
+        </symbol>
+        <symbol id="undoIcon" viewBox="0 0 24 24">
+          <path d="M3 9h11a6 6 0 0 1 0 12h-2M9 3 3 9l6 6" />
+        </symbol>
         <symbol id="orbit" viewBox="0 0 24 24">
           <ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-35 12 12)" />
           <circle cx="12" cy="12" r="2" />
@@ -133,7 +142,7 @@
                 >Iterations<input type="number" min="5" max="300" step="1" id="iterations" required
               /></label>
             </div>
-            <details>
+            <details id="loads">
               <summary>
                 <svg><use href="#vector" /></svg>Loads &amp; supports<svg><use href="#chevron" /></svg>
               </summary>
@@ -146,6 +155,7 @@
                     <option value="back">Back face (+Y)</option>
                     <option value="bridge">Two base strips</option>
                     <option value="corners">Base corners</option>
+                    <option value="points" id="pickedOption" hidden>Picked points</option>
                   </select></label
                 >
                 <label class="row">Load face<select id="face"></select></label>
@@ -159,6 +169,7 @@
                     required
                 /></label>
                 <label class="row">Direction<select id="direction"></select></label>
+                <div id="contactInfo" hidden></div>
                 <label class="row" for="u"><span id="axisU"></span><output id="uOut"></output></label>
                 <input type="range" id="u" min="0" max="100" />
                 <label class="row" for="v"><span id="axisV"></span><output id="vOut"></output></label>
@@ -215,6 +226,7 @@
       <section class="right">
         <div id="viewport">
           <canvas id="scene" aria-label="3D model. Drag to orbit and scroll to zoom."></canvas>
+          <svg id="ghost" aria-hidden="true"><path id="patchOutline" /></svg>
           <div id="comparison" hidden>
             <canvas id="original" aria-hidden="true"></canvas>
             <div
@@ -262,6 +274,21 @@
           </button>
           <div id="hint">
             <svg><use href="#orbit" /></svg> Drag to orbit <b>·</b> Scroll to zoom
+          </div>
+          <div id="placement">
+            <span id="pickHint" role="status" hidden></span>
+            <div class="pickbar" role="group" aria-label="Place loads and supports">
+              <button id="placeForce" title="Place the force on a surface" aria-pressed="false">
+                <svg><use href="#forceIcon" /></svg>Place force
+              </button>
+              <button id="placeSupport" title="Click to add or remove fixed supports" aria-pressed="false">
+                <svg><use href="#fixIcon" /></svg>Fix points<span id="pointCount" hidden></span>
+              </button>
+              <button id="undoPoint" title="Undo last placement" aria-label="Undo last placement" hidden>
+                <svg><use href="#undoIcon" /></svg>
+              </button>
+              <button id="done" hidden>Done</button>
+            </div>
           </div>
           <div id="heat" hidden>Low <span></span> High <small>Relative strain energy</small></div>
           <div id="notice" role="alert" hidden></div>

@@ -61,6 +61,8 @@ for (const id of ['face', 'direction'])
 
 let config,
   model,
+  grid,
+  domainMesh,
   result,
   worker,
   imported,
@@ -68,6 +70,9 @@ let config,
   mode = 'solid',
   preview,
   refreshId
+let points = { load: null, supports: [] }
+let supportPreset, previousMode, clearedPoints
+const actions = []
 function solveStudy({ data }) {
   try {
     const solved = optimize(data.model, data.config, (progress) => self.postMessage(progress))
@@ -106,7 +111,7 @@ function labels() {
 function readConfig() {
   if (!$('study').checkValidity())
     throw Error('Check the highlighted settings and enter values within range.')
-  const c = { dimensions: dimIds.map((id) => +$(id).value) }
+  const c = { dimensions: dimIds.map((id) => +$(id).value), points }
   for (const id of fieldIds) {
     const v = $(id).value
     if (['support', 'face', 'direction', 'curve'].includes(id)) c[id] = v
@@ -119,18 +124,129 @@ function message(text = '') {
   $('notice').hidden = !text
   $('notice').textContent = text
 }
+function pointLabel(point) {
+  const mm = pointCenter(point, grid.pitch)
+  return point.face + '  ·  ' + mm.map((v, i) => 'XYZ'[i] + ' ' + pretty(v)).join('   ') + ' mm'
+}
+function placementControls() {
+  const tool = view.tool, count = points.supports.length
+  $('placement').hidden = !!worker || !model || mode === 'energy' || mode === 'compare'
+  $('placeForce').setAttribute('aria-pressed', tool === 'load')
+  $('placeSupport').setAttribute('aria-pressed', tool === 'support')
+  $('pointCount').hidden = !count
+  $('pointCount').textContent = count
+  $('undoPoint').hidden = !actions.length
+  $('done').hidden = !tool
+  $('pickHint').hidden = !tool || !!model?.issue
+  $('hint').hidden = !!tool || mode === 'energy' || mode === 'compare'
+  $('fixtures').disabled = !!tool
+  if (tool) $('viewport').dataset.place = tool
+  else delete $('viewport').dataset.place
+  $('contactInfo').hidden = !grid || (!points.load && !count)
+  if (!$('contactInfo').hidden) {
+    const lines = points.load ? ['Force on ' + pointLabel(points.load)] : []
+    points.supports.forEach((p, i) => lines.push('Fixed ' + (i + 1) + ' on ' + pointLabel(p)))
+    $('contactInfo').textContent = lines.join('\n')
+  }
+  view.showPatch(null)
+}
+function selectTool(tool) {
+  if (view.tool === tool) tool = null
+  if (!view.tool) previousMode = mode
+  view.tool = tool
+  if (tool) {
+    view.overlays = true
+    $('fixtures').setAttribute('aria-pressed', 'true')
+    $('loads').open = true
+    if (innerWidth > 860) $('study').scrollTop = $('loads').offsetTop
+  }
+  setMode(tool || !result ? 'domain' : previousMode)
+}
+$('placeForce').onclick = () => selectTool('load')
+$('placeSupport').onclick = () => selectTool('support')
+$('done').onclick = () => selectTool(null)
+document.addEventListener('keydown', (e) => {
+  if (view.tool && e.key === 'Escape' && !$('modal').open) selectTool(null)
+})
+function setPoints(next) {
+  points = next
+  const count = points.supports.length
+  $('pickedOption').textContent = count + (count === 1 ? ' fixed point' : ' fixed points')
+  $('support').value = count ? 'points' : supportPreset
+}
+function supportIndex(point, cells) {
+  const exact = points.supports.findIndex(p => samePoint(p, point))
+  if (exact !== -1) return exact
+  return points.supports.findIndex(p => p.face === point.face &&
+    cells.some(({pos}) => pos.every((v, i) => v === p.cell[i])))
+}
+view.showPatch = (point) => {
+  if (!point) {
+    $('patchOutline').removeAttribute('d')
+    $('pickHint').textContent = view.tool === 'load' ? 'Click a face to move the force · Drag to orbit'
+      : points.supports.length ? 'Click to add or remove a fixed point · Drag to orbit'
+        : 'Click a face to replace the preset support'
+    return
+  }
+  const cells = patchCells(grid, point, config.patch)
+  const index = view.tool === 'support' ? supportIndex(point, cells) : -1
+  $('pickHint').textContent = index < 0 ? pointLabel(point) : 'Remove fixed point ' + (index + 1)
+  const d = axisOf(point.face), a = (d + 1) % 3, b = (d + 2) % 3
+  let path = ''
+  const patch = index < 0 ? cells : patchCells(grid, points.supports[index], config.patch)
+  for (const {pos} of patch) {
+    const p = pos.slice()
+    if (point.face[0] === '+') p[d]++
+    for (const [i, j] of [[0,0],[1,0],[1,1],[0,1]]) {
+      p[a] = pos[a] + i
+      p[b] = pos[b] + j
+      const [x, y] = view.project(...p.map(v => v * grid.pitch))
+      path += (i || j ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)
+    }
+    path += 'Z'
+  }
+  $('patchOutline').setAttribute('d', path)
+}
+view.place = (point) => {
+  if (worker || !grid) return
+  if (view.tool === 'load' && samePoint(point, points.load)) return
+  actions.push({ points, face: $('face').value, u: $('u').value, v: $('v').value })
+  if (view.tool === 'load') {
+    const dims = [grid.nx, grid.ny, grid.nz]
+    const [u, v] = point.cell.map((n, i) => Math.round((n + 0.5) * 100 / dims[i]))
+      .filter((_, i) => i !== axisOf(point.face))
+    $('face').value = point.face
+    $('u').value = u
+    $('v').value = v
+    setPoints({ ...points, load: point })
+  } else {
+    const { supports } = points
+    const index = supportIndex(point, patchCells(grid, point, config.patch))
+    setPoints({ ...points, supports: index < 0 ? [...supports, point] : supports.filter((_, i) => i !== index) })
+  }
+  refresh()
+}
+$('undoPoint').onclick = () => {
+  const previous = actions.pop()
+  setPoints(previous.points)
+  for (const id of ['face', 'u', 'v']) $(id).value = previous[id]
+  refresh()
+}
+
 function setMode(id) {
   mode = id
+  if (id !== 'domain') view.tool = null
   for (const tab of modes) {
     $(tab).classList.toggle('active', tab === mode)
     $(tab).setAttribute('aria-pressed', String(tab === mode))
   }
   $('heat').hidden = id !== 'energy'
   $('comparison').hidden = id !== 'compare'
-  $('hint').hidden = id === 'energy' || id === 'compare'
+  placementControls()
   if (!model) return
   if (id === 'domain' || (!result && !preview)) {
-    view.set(model, config, voxelMesh(model, model.active, 0.5))
+    domainMesh ??= voxelMesh(model, model.active, 0.5)
+    view.set(model, config, domainMesh)
     return
   }
   if (!result) {
@@ -138,7 +254,8 @@ function setMode(id) {
     view.set(model, config, voxelMesh(model, preview, threshold))
     return
   }
-  const original = id === 'compare' ? voxelMesh(model, model.active, 0.5) : null
+  if (id === 'compare') domainMesh ??= voxelMesh(model, model.active, 0.5)
+  const original = id === 'compare' ? domainMesh : null
   const energy = id === 'energy' ? result.work : null
   view.set(model, config, result.mesh, energy, original)
 }
@@ -230,7 +347,15 @@ function refresh(sample = false) {
   $('cells').textContent = ''
   try {
     config = readConfig()
-    model = problem(config, $('preset').value === 'custom' ? imported : null)
+    grid ??= designGrid(config, $('preset').value === 'custom' ? imported : null)
+    model = applyContacts(grid, config)
+    if (model.issue) {
+      message(model.issue)
+      $('state').textContent = 'Check setup'
+    } else if (clearedPoints) {
+      message('The grid changed. Pick the force and support positions again.')
+    }
+    clearedPoints = false
     const { nx, ny, nz, total, pitch } = model
     $('cells').textContent = pretty(total) + ' cells · ' + pretty(pitch) + ' mm grid'
     $('cells').title = [nx, ny, nz].map((n) => pretty(n * pitch)).join(' × ') + ' mm'
@@ -250,17 +375,32 @@ function refresh(sample = false) {
     $('state').textContent = 'Check setup'
     model = null
     result = null
+    view.tool = null
     setMode('domain')
     view.mesh = null
     $('scene').width = $('scene').width
   }
-  $('run').disabled = !model
+  $('run').disabled = !model || !!model.issue
   metrics()
 }
 
+function clearGrid() {
+  grid = domainMesh = null
+  actions.length = 0
+  setPoints({load: null, supports: []})
+  view.tool = null
+  view.hit = null
+}
 function loadPreset(name, sample = false) {
   $('preset').value = name
+  supportPreset = presets[name].support
+  clearedPoints = false
+  clearGrid()
   fields(presets[name])
+  if (sample) {
+    $('loads').open = false
+    $('study').scrollTop = 0
+  }
   view.reset()
   refresh(sample)
 }
@@ -269,6 +409,17 @@ $('study').oninput = (e) => {
   if (id === 'preset') {
     loadPreset(e.target.value)
     return
+  }
+  if (dimIds.includes(id) || id === 'resolution') {
+    if (points.load || points.supports.length) clearedPoints = true
+    clearGrid()
+  } else if (id === 'support') {
+    supportPreset = $('support').value
+    setPoints({ ...points, supports: [] })
+    actions.length = 0
+  } else if (id === 'face' || id === 'u' || id === 'v') {
+    setPoints({ ...points, load: null })
+    actions.length = 0
   }
   if (id === 'material' && materials[e.target.value]) {
     const [E, nu] = materials[e.target.value]
@@ -302,7 +453,7 @@ $('run').onclick = () => {
     finish(null)
     return
   }
-  if (!model) return
+  if (!model || model.issue) return
   message()
   iterationHistory = []
   result = preview = null
@@ -447,7 +598,8 @@ $('help').onclick = () =>
   modal(
     'Run a study',
     '<p>Choose a design space or import a single closed STL in millimeters. Grid resolution sets the number of cells along its longest side. Thin details may disappear.</p>' +
-      '<p>Open Loads &amp; supports. Blue patches stay fixed. Orange marks show the force on the nearest exposed patch. The optional side force runs as a separate load case.</p>' +
+      '<p>Choose Place force or Fix points. Click the original shape to place a patch. Drag to rotate it. The first fixed point replaces the preset support. Click the same cell again to remove it. Select Done or press Escape to exit.</p>' +
+      '<p>Use Loads &amp; supports to change force, direction and patch diameter. Blue patches stay fixed. Orange shows the load. Changing the grid clears picked points. The optional side force runs as a separate load case.</p>' +
       '<p>Set the material budget and filter radius. A wider radius favors thicker members. Auto compares five curved surfaces after the density search. Fine grids and extra load cases take longer.</p>' +
       '<p>After a run, select Compare and drag the divider to reveal the original grid on the left and the result on the right. Use the arrow keys for smaller steps. Energy shows relative strain energy per cell.</p>' +
       '<p>Export STL saves a closed triangular mesh. Dimensions round to the grid and the original STL origin resets.</p>' +

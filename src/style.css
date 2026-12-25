@@ -147,6 +147,7 @@ header {
 }
 main {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: clamp(310px, 24vw, 360px) minmax(0, 1fr);
   min-height: 0;
 }
@@ -171,6 +172,7 @@ aside {
   margin-left: auto;
 }
 #study {
+  position: relative;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #cdd6e4 transparent;
@@ -503,6 +505,106 @@ i + i {
   pointer-events: none;
   font-size: 12px;
 }
+#hint {
+  left: 98px;
+  transform: none;
+}
+#placement {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+}
+.pickbar {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #d2ddeb;
+  border-radius: 11px;
+  box-shadow: 0 3px 12px #253e6814, 0 1px 2px #2f436515;
+}
+.pickbar button {
+  gap: 7px;
+  padding: 0 12px;
+  height: 34px;
+  border-color: transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+.pickbar svg {
+  width: 18px;
+  height: 18px;
+  color: var(--tool-color, #51667d);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#placeForce, [data-place="load"] {
+  --tool-color: #dd5913;
+  --tint: #fff0e5;
+}
+#placeSupport, [data-place="support"] {
+  --tool-color: #175ddd;
+  --tint: #e9f2ff;
+}
+.pickbar button[aria-pressed=true] {
+  background: var(--tint);
+  color: var(--tool-color);
+}
+#pointCount {
+  border-radius: 5px;
+  color: #1754ba;
+  background: #d5e6ff;
+  padding: 1px 5px;
+  font-size: 11px;
+}
+#done {
+  background: var(--ink);
+  color: white;
+}
+#undoPoint {
+  padding: 0 7px;
+}
+#pickHint {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  translate: -50% 0;
+  font-size: 12px;
+  padding: 7px 11px;
+  border-radius: 7px;
+  white-space: nowrap;
+  background: #142941ee;
+  color: white;
+  pointer-events: none;
+}
+#contactInfo {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 9px 11px;
+  background: var(--field);
+  border-radius: 7px;
+  color: var(--soft);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+[data-place] #scene { cursor: crosshair }
+[data-place] #scene:active { cursor: grabbing }
+#ghost {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  stroke: white;
+  stroke-width: 1;
+  fill: var(--tool-color);
+  fill-opacity: 0.86;
+}
+[data-place] #notice { bottom: 103px; pointer-events: none }
 #heat span {
   display: inline-block;
   border-radius: 3px;
@@ -671,6 +773,9 @@ tr.best {
     margin-top: 13px;
   }
 }
+@media (max-width: 1250px) {
+  #hint { display: none }
+}
 @media (max-width: 1100px) {
   #metrics {
     grid-template-columns: 1fr 1fr 1.1fr;
@@ -681,9 +786,6 @@ tr.best {
   #metrics > div:nth-child(3) {
     padding-right: 0;
     border: 0;
-  }
-  #hint {
-    display: none;
   }
   #heading {
     left: 19px;
@@ -703,6 +805,7 @@ tr.best {
   }
 }
 @media (max-width: 860px) {
+  #placement { bottom: 8px }
   body {
     height: auto;
     display: block;
@@ -951,6 +1054,15 @@ tr.best {
   }
 }
 @media (max-width: 680px) {
+  #placement { bottom: 9px; left: 50% }
+  .pickbar { gap: 1px; padding: 3px }
+  .pickbar button { height: 32px; font-size: 12px; padding: 0 7px; gap: 4px }
+  #pickHint { font-size: 11px }
+  #fixtures { top: 15px; height: 29px; padding: 0 8px; font-size: 11px }
+  #heading { padding-right: 92px }
+  #viewport .tools { bottom: 51px; right: 10px }
+  [data-place] #pickHint { bottom: calc(100% + 43px) }
+  [data-place] #notice { bottom: 132px }
   #heading {
     max-width: 92%;
   }
@@ -990,6 +1102,8 @@ tr.best {
   }
 }
 @media (max-width: 380px) {
+  .pickbar button { padding: 0 4px }
+  .pickbar svg { width: 16px }
   #help {
     display: none;
   }

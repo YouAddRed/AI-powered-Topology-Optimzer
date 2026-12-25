@@ -1,9 +1,20 @@
 'use strict'
 
+function samePoint(a, b) {
+  if (!a || !b) return !a && !b
+  return a.face === b.face && a.cell.every((v, d) => v === b.cell[d])
+}
+
+function pointCenter({ cell, face }, pitch) {
+  const axis = axisOf(face)
+  return cell.map((v, k) => (v + (k === axis ? Number(face[0] === '+') : 0.5)) * pitch)
+}
+
 // Exposed cell faces for the design domain and the live density preview.
 function voxelMesh({ nx, ny, nz, active, pitch }, rho, level) {
   const p = [],
     f = [],
+    faces = rho === active ? [] : null,
     steps = [1, nx, nx * ny],
     dims = [nx, ny, nz]
   for (let i = 0; i < active.length; i++)
@@ -13,6 +24,7 @@ function voxelMesh({ nx, ny, nz, active, pitch }, rho, level) {
         for (const s of [-1, 1]) {
           const j = i + s * steps[d]
           if (v[d] + s >= 0 && v[d] + s < dims[d] && active[j] && rho[j] >= level) continue
+          if (faces) faces.push(6 * i + 2 * d + Number(s > 0))
           const a = (d + 1) % 3,
             b = (d + 2) % 3,
             k = p.length / 3
@@ -27,10 +39,10 @@ function voxelMesh({ nx, ny, nz, active, pitch }, rho, level) {
           else f.push(k, k + 2, k + 1, k + 2, k + 3, k + 1)
         }
     }
-  return { positions: new Float32Array(p), indices: new Uint32Array(f) }
+  return { positions: new Float32Array(p), indices: new Uint32Array(f), voxels: true, faces }
 }
 
-function vertexNormals({ positions: p, indices: f }) {
+function vertexNormals({ positions: p, indices: f, voxels }) {
   let normals = new Float32Array(p.length)
   for (let i = 0; i < f.length; i += 3) {
     const a = f[i] * 3,
@@ -47,7 +59,7 @@ function vertexNormals({ positions: p, indices: f }) {
     }
   }
   // Area-weighted neighboring normals remove triangulation seams in the lighting.
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; !voxels && pass < 3; pass++) {
     const smooth = new Float32Array(normals.length)
     for (let i = 0; i < f.length; i += 3) {
       const a = f[i] * 3,
@@ -102,11 +114,58 @@ function energyColors({ nx, ny, nz, pitch }, p, work) {
   return colors
 }
 
-// Orthographic software rasterizer. The same renderer works with GPU acceleration off.
-function renderSolid(mesh, normals, colors, project, basis, w, h, fast) {
+function orbitMesh(mesh, normals, colors, pitch) {
+  const { positions, indices } = mesh
+  if (mesh.voxels || indices.length < 60000) return { mesh, normals, colors }
+  const bins = new Map(), ids = new Uint32Array(positions.length / 3)
+  const points = new Float32Array(positions.length), light = new Float32Array(positions.length)
+  const tint = colors && new Float32Array(positions.length)
+  const counts = new Uint32Array(ids.length)
+  const bin = v => Math.round(2 * v / pitch)
+  for (let i = 0; i < positions.length; i += 3) {
+    const key = bin(positions[i]) + 256 * bin(positions[i + 1]) + 65536 * bin(positions[i + 2])
+    if (!bins.has(key)) bins.set(key, bins.size)
+    const id = bins.get(key)
+    ids[i / 3] = id
+    counts[id]++
+    for (let k = 0; k < 3; k++) {
+      points[3 * id + k] += positions[i + k]
+      light[3 * id + k] += normals[i + k]
+      if (tint) tint[3 * id + k] += colors[i + k]
+    }
+  }
+  const n = bins.size * 3
+  for (let i = 0; i < n; i += 3) {
+    const length = Math.hypot(light[i], light[i + 1], light[i + 2]) || 1
+    for (let k = i; k < i + 3; k++) {
+      points[k] /= counts[i / 3]
+      light[k] /= length
+      if (tint) tint[k] /= counts[i / 3]
+    }
+  }
+  const faces = new Uint32Array(indices.length)
+  let end = 0
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = ids[indices[i]], b = ids[indices[i + 1]], c = ids[indices[i + 2]]
+    if (a === b || b === c || a === c) continue
+    faces[end++] = a
+    faces[end++] = b
+    faces[end++] = c
+  }
+  return {
+    mesh: { positions: points.subarray(0, n), indices: faces.subarray(0, end) },
+    normals: light,
+    colors: tint,
+  }
+}
+
+function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, hit) {
   const { positions: p, indices: f } = mesh
-  const verts = new Float32Array(p.length),
-    lit = new Float32Array(p.length)
+  if (!scratch.verts || scratch.verts.length < p.length) {
+    scratch.verts = new Float32Array(p.length)
+    scratch.lit = new Float32Array(p.length)
+  }
+  const { verts, lit } = scratch
   for (let i = 0; i < p.length; i += 3) {
     const q = project(p[i], p[i + 1], p[i + 2])
     verts[i] = q[0]
@@ -120,7 +179,9 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast) {
     const z = nx * basis[5] + ny * basis[6] + nz * basis[7]
     const key = Math.max(0, -x * 0.42 - y * 0.76 + z * 0.48)
     const rim = Math.max(0, x * 0.7 - y * 0.5 - z * 0.5)
-    const gleam = Math.max(0, -x * 0.21 - y * 0.47 + z * 0.858) ** 18
+    const spec = Math.max(0, -x * 0.21 - y * 0.47 + z * 0.858)
+    const cube = spec * spec * spec, sixth = cube * cube
+    const gleam = sixth * sixth * sixth
     const tone = 66 + 139 * key + 25 * z + 67 * rim + 37 * gleam
     if (colors) {
       for (let d = 0; d < 3; d++) lit[i + d] = colors[i + d] * (0.54 + tone / 450)
@@ -131,9 +192,12 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast) {
       lit[i + 2] = 66 + 166 * light
     }
   }
-  const image = new ImageData(w, h),
-    rgba = image.data,
-    depth = new Float32Array(w * h).fill(-Infinity)
+  if (scratch.image?.width !== w || scratch.image.height !== h) {
+    scratch.image = new ImageData(w, h)
+    scratch.depth = new Float32Array(w * h)
+  } else scratch.image.data.fill(0)
+  const { image, depth } = scratch, rgba = image.data
+  depth.fill(-Infinity)
   for (let i = 0; i < f.length; i += 3) {
     const a = f[i] * 3,
       b = f[i + 1] * 3,
@@ -146,26 +210,28 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast) {
       cy = verts[c + 1] - y
     const det = bx * cy - by * cx
     if (det >= -1e-8) continue
+    const inv = 1 / det
     const x0 = Math.max(0, Math.ceil(Math.min(x, x + bx, x + cx))),
       x1 = Math.min(w - 1, Math.floor(Math.max(x, x + bx, x + cx)))
     const y0 = Math.max(0, Math.ceil(Math.min(y, y + by, y + cy))),
       y1 = Math.min(h - 1, Math.floor(Math.max(y, y + by, y + cy)))
     for (let v = y0; v <= y1; v++)
       for (let u = x0; u <= x1; u++) {
-        const j = ((u - x) * cy - (v - y) * cx) / det,
-          k = ((v - y) * bx - (u - x) * by) / det,
+        const j = ((u - x) * cy - (v - y) * cx) * inv,
+          k = ((v - y) * bx - (u - x) * by) * inv,
           l = 1 - j - k
         if (j < -0.000001 || k < -0.000001 || l < -0.000001) continue
         const index = u + v * w,
           z = l * verts[a + 2] + j * verts[b + 2] + k * verts[c + 2]
         if (z < depth[index]) continue
         depth[index] = z
+        if (hit) hit[index] = mesh.faces[Math.floor(i / 6)] + 1
         for (let d = 0; d < 3; d++)
           rgba[4 * index + d] = lit[a + d] * l + lit[b + d] * j + lit[c + d] * k
         rgba[index * 4 + 3] = 255
       }
   }
-  if (!fast) {
+  if (!fast && !mesh.voxels) {
     const samples = []
     for (let j = 0; j < 24; j++) {
       const r = ((1 + j * j * 0.082) * h) / 580
@@ -192,30 +258,66 @@ class Viewer {
     this.reference = reference
     this.canvas = canvas
     this.buffer = document.createElement('canvas')
+    this.scratch = {}
+    this.surfaces = new WeakMap()
     this.overlays = true
     this.reset()
     let held
     canvas.onpointerdown = (e) => {
-      held = [e.clientX, e.clientY]
+      if (!e.isPrimary || e.button !== 0) return
+      held = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
       canvas.setPointerCapture(e.pointerId)
     }
     canvas.onpointermove = (e) => {
-      if (!held) return
-      this.yaw -= (e.clientX - held[0]) * 0.008
-      this.el = clamp(this.el + (e.clientY - held[1]) * 0.008, -1.56, 1.56)
-      held = [e.clientX, e.clientY]
+      if (!held) {
+        if (this.tool && e.pointerType !== 'touch') this.hover(this.pick(e))
+        return
+      }
+      if (e.pointerId !== held.id) return
+      const dx = e.clientX - held.x, dy = e.clientY - held.y
+      if (!held.moved && Math.hypot(dx, dy) < 4) return
+      held.moved = true
+      this.yaw -= dx * 0.008
+      this.el = clamp(this.el + dy * 0.008, -1.56, 1.56)
+      held.x = e.clientX
+      held.y = e.clientY
       this.draw(true)
     }
-    canvas.onlostpointercapture = () => {
+    canvas.onpointerleave = () => this.hover(null)
+    canvas.onpointerup = (e) => {
+      if (held?.id !== e.pointerId || held.moved || !this.tool) return
+      const point = this.pick(e)
+      if (point) this.place(point)
+    }
+    canvas.onlostpointercapture = (e) => {
+      if (held?.id !== e.pointerId) return
+      if (held.moved) this.draw()
       held = null
-      this.draw()
     }
     canvas.onwheel = (e) => {
       e.preventDefault()
       this.zoomBy(Math.exp(-e.deltaY * 0.001))
     }
-    canvas.ondblclick = () => this.reset()
+    canvas.ondblclick = () => { if (!this.tool) this.reset() }
     new ResizeObserver(() => this.draw()).observe(canvas)
+  }
+  pick(e) {
+    if (!this.hit) return null
+    const rect = this.canvas.getBoundingClientRect()
+    const { width, height } = this.canvas
+    const x = Math.round((e.clientX - rect.left) * width / rect.width)
+    const y = Math.round((e.clientY - rect.top) * height / rect.height)
+    if (x < 0 || x >= width || y < 0 || y >= height) return null
+    const code = this.hit[x + y * width] - 1
+    if (code < 0) return null
+    const i = Math.floor(code / 6), {nx, ny} = this.m
+    const cell = [i % nx, Math.floor(i / nx) % ny, Math.floor(i / (nx * ny))]
+    return { cell, face: (code % 2 ? '+' : '-') + 'XYZ'[Math.floor(code % 6 / 2)] }
+  }
+  hover(point) {
+    if (samePoint(point, this.hovered)) return
+    this.hovered = point
+    this.showPatch(point)
   }
   reset(yaw = 0.53, el = 0.32) {
     this.yaw = yaw
@@ -229,35 +331,50 @@ class Viewer {
     clearTimeout(this.t)
     this.t = setTimeout(() => this.draw(), 115)
   }
+  surface(mesh, work) {
+    let data = this.surfaces.get(mesh)
+    if (!data) {
+      data = { mesh, normals: vertexNormals(mesh) }
+      this.surfaces.set(mesh, data)
+    }
+    if (!work) return data
+    if (!data.energy) data.energy = { mesh, normals: data.normals, colors: energyColors(this.m, mesh.positions, work) }
+    return data.energy
+  }
   set(m, config, mesh, work, original) {
+    if (this.mesh !== mesh) this.hit = null
     this.original = original
-    this.originalNormals = original ? vertexNormals(original) : null
     this.m = m
     this.c = config
     this.mesh = mesh
-    this.normals = vertexNormals(mesh)
-    this.colors = work ? energyColors(m, mesh.positions, work) : null
+    this.solid = this.surface(mesh, work)
     this.draw()
   }
   draw(fast = false) {
+    this.hover(null)
     cancelAnimationFrame(this.frame)
     this.frame = requestAnimationFrame(() => {
       if (!this.mesh) return
-      this.paint(this.canvas, this.mesh, this.normals, this.colors, fast)
-      if (this.original) this.paint(this.reference, this.original, this.originalNormals, null, fast)
+      this.paint(this.canvas, this.solid, fast)
+      if (this.original) this.paint(this.reference, this.surface(this.original), fast)
     })
   }
-  paint(canvas, mesh, normals, colors, fast) {
-    const { buffer, m, c } = this
+  paint(canvas, surface, fast) {
+    const { buffer, m, c, scratch } = this
     const W = canvas.clientWidth,
       H = canvas.clientHeight
     if (!W || !H) return
+    if (fast && !surface.preview) surface.preview = orbitMesh(surface.mesh, surface.normals, surface.colors, m.pitch)
+    const { mesh, normals, colors } = fast ? surface.preview : surface
     const ratio = fast
-      ? 0.85
+      ? Math.min(0.72, Math.sqrt(520000 / (W * H)))
       : Math.min(2, Math.max(1.5, devicePixelRatio), Math.sqrt(3100000 / (W * H)))
-    const w = (canvas.width = Math.round(W * ratio)),
-      h = (canvas.height = Math.round(H * ratio))
+    const w = Math.round(W * ratio), h = Math.round(H * ratio)
+    if (canvas.width !== w) canvas.width = w
+    if (canvas.height !== h) canvas.height = h
     const ctx = canvas.getContext('2d')
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, w, h)
     const dims = [m.nx, m.ny, m.nz].map((v) => v * m.pitch)
     const [sx, sy, sz] = dims
     const co = Math.cos(this.yaw),
@@ -329,11 +446,23 @@ class Viewer {
           }
       ctx.setLineDash([])
     }
-    buffer.width = w
-    buffer.height = h
-    buffer
-      .getContext('2d')
-      .putImageData(renderSolid(mesh, normals, colors, project, basis, w, h, fast), 0, 0)
+    const stillDomain = mesh.faces && canvas === this.canvas && !fast
+    const camera = [W, H, w, h, this.yaw, this.el, this.zoom]
+    const reuse = stillDomain && this.lastDomain === mesh && (!this.tool || this.hit) &&
+      camera.every((n, i) => n === this.lastCamera[i])
+    if (canvas === this.canvas) this.project = at
+    if (!reuse) {
+      if (buffer.width !== w) buffer.width = w
+      if (buffer.height !== h) buffer.height = h
+      this.lastDomain = stillDomain ? mesh : null
+      this.lastCamera = camera
+      this.hit = this.tool && mesh.faces
+        ? this.hit?.length === w * h ? this.hit.fill(0) : new Uint32Array(w * h)
+        : null
+      buffer.getContext('2d').putImageData(
+        renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, this.hit), 0, 0
+      )
+    }
     ctx.drawImage(buffer, 0, 0, W, H)
     if (this.overlays) {
       const load = [0, 0, 0]
@@ -361,7 +490,21 @@ class Viewer {
         ctx.lineWidth = 0.65
         ctx.stroke()
       }
-      const base = at(...load.map((x) => x / total))
+      for (const [index, point] of (c.points?.supports || []).entries()) {
+        const [x, y] = at(...pointCenter(point, m.pitch))
+        ctx.beginPath()
+        ctx.arc(x, y, 9, 0, 2 * Math.PI)
+        ctx.fillStyle = '#1263cf'
+        ctx.fill()
+        ctx.strokeStyle = '#fff'
+        ctx.lineWidth = 1.5
+        ctx.stroke()
+        ctx.fillStyle = 'white'
+        ctx.textAlign = 'center'
+        ctx.font = '600 11px Segoe UI, sans-serif'
+        ctx.fillText(index + 1, x, y + 4)
+      }
+      const base = total ? at(...load.map((x) => x / total)) : null
       const arrow = (d, sign, amount) => {
         const dx = d === 2 ? 0 : basis[d],
           dy = basis[d + 2],
@@ -404,8 +547,10 @@ class Viewer {
         ctx.fillStyle = '#ad4108'
         ctx.fillText(label, tx, ty)
       }
-      arrow('XYZ'.indexOf(c.direction[1]), c.direction[0] === '+' ? 1 : -1, c.force)
-      if (c.secondary) arrow(m.side, 1, +(c.force * c.secondary).toFixed(2))
+      if (total) {
+        arrow('XYZ'.indexOf(c.direction[1]), c.direction[0] === '+' ? 1 : -1, c.force)
+        if (c.secondary) arrow(m.side, 1, +(c.force * c.secondary).toFixed(2))
+      }
     }
     ctx.font = 'bold 10px Consolas, monospace'
     ctx.textAlign = 'center'

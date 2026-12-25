@@ -33,14 +33,51 @@ function checkConnected({nx,ny,nz,active}) {
   return count
 }
 
-function problem(c,stl) {
+function designGrid(c,stl) {
   const grid=stl?voxelize(stl,c.resolution):rectangular(c.dimensions,c.resolution)
+  grid.total=checkConnected(grid)
+  return grid
+}
+
+const axisOf=face=>'XYZ'.indexOf(face[1])
+
+function patchCells({nx,ny,nz,active}, {cell,face}, diameter) {
+  const dims=[nx,ny,nz],stride=[1,nx,nx*ny],d=axisOf(face),sign=face[0]==='+'?1:-1
+  const a=(d+1)%3,b=(d+2)%3, radius=diameter*Math.min(dims[a],dims[b])/2
+  const cells=[], seen=new Set()
+  function visit(pos) {
+    if(pos[a]<0 || pos[a]>=dims[a] || pos[b]<0 || pos[b]>=dims[b]) return
+    if((pos[a]-cell[a])**2+(pos[b]-cell[b])**2>radius**2) return
+    const i=pos[0]+nx*(pos[1]+ny*pos[2])
+    if(seen.has(i) || !active[i]) return
+    if(pos[d]+sign>=0 && pos[d]+sign<dims[d] && active[i+sign*stride[d]]) return
+    seen.add(i)
+    cells.push({i,pos})
+  }
+  visit(cell)
+  for(const {pos} of cells) {
+    for(const axis of [a,b]) for(const step of [-1,1]) {
+      const next=pos.slice()
+      next[axis]+=step
+      visit(next)
+    }
+  }
+  return cells
+}
+
+function problem(c,stl) {
+  const model=applyContacts(designGrid(c,stl),c)
+  if(model.issue) throw Error(model.issue)
+  return model
+}
+
+function applyContacts(grid,c) {
   const {nx,ny,nz,active}=grid
-  const total=checkConnected(grid), dims=[nx,ny,nz], stride=[1,nx,nx*ny]
+  const {load,supports=[]}=c.points||{}
+  const {total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
   const keep=new Uint8Array(active.length), fixed=new Set(), loads=new Map(),pads=[]
   const sy=nx+1,sz=sy*(ny+1)
   const nodes=(nx+1)*(ny+1)*(nz+1)
-  const axisOf=s=>'XYZ'.indexOf(s[1])
   const axis=axisOf(c.face), positive=c.face[0]==='+'
   const transverse=[0,1,2].filter(d=>d!==axis)
   const patch=Math.max(.75,c.patch*Math.min(...transverse.map(d=>dims[d]))/2)
@@ -61,17 +98,24 @@ function problem(c,stl) {
     pads.push({center,d,clamped})
     keep[i]=1
   }
-  for(let i=0;i<active.length;i++) if(active[i]){
+  function addPatch(point,clamped) {
+    const cells=patchCells(grid,point,c.patch)
+    for(const {i,pos} of cells) addFace(i,pos,axisOf(point.face),point.face[0]==='+',clamped)
+  }
+  for(const point of supports) addPatch(point,true)
+  if(load) addPatch(load,false)
+  const support=supports.length?null:c.support
+  if(!load || support) for(let i=0;i<active.length;i++) if(active[i]){
     const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
     const pos=[x,y,z]
     const edgeX=Math.min(x,nx-1-x)<Math.max(1,Math.round(nx*.09))
     const edgeY=Math.min(y,ny-1-y)<Math.max(1,Math.round(ny*.16))
-    if(c.support==='wall' && x===0) addFace(i,pos,0,false,true)
-    if(c.support==='right' && x===nx-1) addFace(i,pos,0,true,true)
-    if(c.support==='back' && y===ny-1) addFace(i,pos,1,true,true)
-    if(z===0 && (c.support==='base' || (c.support==='bridge' && edgeX) ||
-       (c.support==='corners' && edgeX && edgeY))) addFace(i,pos,2,false,true)
-    if(pos[axis]===(positive?dims[axis]-1:0) || !active[i+stride[axis]*(positive?1:-1)]){
+    if(support==='wall' && x===0) addFace(i,pos,0,false,true)
+    if(support==='right' && x===nx-1) addFace(i,pos,0,true,true)
+    if(support==='back' && y===ny-1) addFace(i,pos,1,true,true)
+    if(z===0 && (support==='base' || (support==='bridge' && edgeX) ||
+       (support==='corners' && edgeX && edgeY))) addFace(i,pos,2,false,true)
+    if(!load && (pos[axis]===(positive?dims[axis]-1:0) || !active[i+stride[axis]*(positive?1:-1)])){
       const [a,b]=transverse
       const dist=(pos[a]+.5-c.u*dims[a])**2+(pos[b]+.5-c.v*dims[b])**2+
         (positive?dims[axis]-1-pos[axis]:pos[axis])**2
@@ -80,10 +124,11 @@ function problem(c,stl) {
     }
   }
   for(const {i,pos,dist} of loadFaces) if(dist<=nearest+patch**2) addFace(i,pos,axis,positive,false)
-  if(!loads.size||!fixed.size) throw Error('No support or load contacts the grid. Change the face or support.')
-  if([...loads.keys()].some(n=>fixed.has(n))) throw Error('The load touches a fixed node. Move the patch or change supports.')
   const pinned=keep.reduce((a,b)=>a+b)
-  if(pinned+0.012*total>=total*c.fraction) throw Error('The solid pads need more material. Increase the fraction or the resolution.')
+  let issue
+  if(!loads.size||!fixed.size) issue='Set a force and at least one fixed support on the model.'
+  else if([...loads.keys()].some(n=>fixed.has(n))) issue='Force and support share a node. Move them apart or reduce the patch diameter.'
+  else if(pinned+0.012*total>=total*c.fraction) issue='The solid pads need more material. Increase the budget or reduce the patch diameter.'
   const sum=[...loads.values()].reduce((a,b)=>a+b)
   function forceVector(axis,force) {
     const f=new Float64Array(3*nodes)
@@ -94,7 +139,7 @@ function problem(c,stl) {
   const forces=[forceVector(main,sign*c.force)]
   const side=main===1?0:1
   if(c.secondary>0) forces.push(forceVector(side,c.secondary*c.force))
-  return {...grid,total,keep,pinned,pads,fixed:[...fixed],forces,side,E:c.E,nu:c.nu}
+  return {...grid,issue,keep,pinned,pads,fixed:[...fixed],forces,side,E:c.E,nu:c.nu}
 }
 
 function filterTable(m,radius) {
