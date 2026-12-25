@@ -71,19 +71,23 @@ function problem(c,stl) {
   return model
 }
 
+function presetForce(c) {
+  const vector=[0,0,0]
+  vector[axisOf(c.direction)]=(c.direction[0]==='+'?1:-1)*c.force
+  return {face:c.face,u:c.u,v:c.v,vector,...c.points?.load}
+}
+
 function applyContacts(grid,c) {
-  const {nx,ny,nz,active}=grid
-  const {load,supports=[]}=c.points||{}
-  const {total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
-  const keep=new Uint8Array(active.length), fixed=new Set(), loads=new Map(),pads=[]
-  const sy=nx+1,sz=sy*(ny+1)
-  const nodes=(nx+1)*(ny+1)*(nz+1)
-  const axis=axisOf(c.face), positive=c.face[0]==='+'
-  const transverse=[0,1,2].filter(d=>d!==axis)
-  const patch=Math.max(.75,c.patch*Math.min(...transverse.map(d=>dims[d]))/2)
-  const loadFaces=[]
-  let nearest=Infinity
-  function addFace(i,pos,d,high,clamped){
+  const {nx,ny,nz,active,total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
+  const keep=new Uint8Array(active.length), fixed=new Set(), pads=[]
+  const sy=nx+1,sz=sy*(ny+1), nodes=sz*(nz+1)
+  const supports=c.points?.supports||[]
+  const targets=c.loads||[presetForce(c)]
+  const loads=targets.map(({vector})=>({
+    vector, magnitude:Math.hypot(...vector), weights:new Map(),center:[0,0,0],count:0
+  }))
+
+  function addFace(i,pos,d,high,load){
     const a=(d+1)%3,b=(d+2)%3
     for(let j=0;j<4;j++){
       const r=pos.slice()
@@ -91,55 +95,90 @@ function applyContacts(grid,c) {
       r[a]+=j&1
       r[b]+=j>>1
       const id=r[0]+sy*r[1]+sz*r[2]
-      if(clamped) fixed.add(id)
-      else loads.set(id,(loads.get(id)||0)+1)
+      if(load) load.weights.set(id,(load.weights.get(id)||0)+1)
+      else fixed.add(id)
     }
     const center=pos.map((v,k)=>v+(k===d?Number(high):.5))
-    pads.push({center,d,clamped})
+    if(load){
+      load.count++
+      for(let k=0;k<3;k++) load.center[k]+=center[k]
+    }
+    pads.push({center,d,clamped:!load})
     keep[i]=1
   }
-  function addPatch(point,clamped) {
-    const cells=patchCells(grid,point,c.patch)
-    for(const {i,pos} of cells) addFace(i,pos,axisOf(point.face),point.face[0]==='+',clamped)
+  function addPatch(point,load) {
+    for(const {i,pos} of patchCells(grid,point,c.patch))
+      addFace(i,pos,axisOf(point.face),point.face[0]==='+',load)
   }
-  for(const point of supports) addPatch(point,true)
-  if(load) addPatch(load,false)
-  const support=supports.length?null:c.support
-  if(!load || support) for(let i=0;i<active.length;i++) if(active[i]){
+  for(const point of supports) addPatch(point)
+  if(!supports.length) for(let i=0;i<active.length;i++) if(active[i]){
     const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
     const pos=[x,y,z]
     const edgeX=Math.min(x,nx-1-x)<Math.max(1,Math.round(nx*.09))
     const edgeY=Math.min(y,ny-1-y)<Math.max(1,Math.round(ny*.16))
-    if(support==='wall' && x===0) addFace(i,pos,0,false,true)
-    if(support==='right' && x===nx-1) addFace(i,pos,0,true,true)
-    if(support==='back' && y===ny-1) addFace(i,pos,1,true,true)
-    if(z===0 && (support==='base' || (support==='bridge' && edgeX) ||
-       (support==='corners' && edgeX && edgeY))) addFace(i,pos,2,false,true)
-    if(!load && (pos[axis]===(positive?dims[axis]-1:0) || !active[i+stride[axis]*(positive?1:-1)])){
-      const [a,b]=transverse
-      const dist=(pos[a]+.5-c.u*dims[a])**2+(pos[b]+.5-c.v*dims[b])**2+
+    if(c.support==='wall' && x===0) addFace(i,pos,0,false)
+    if(c.support==='right' && x===nx-1) addFace(i,pos,0,true)
+    if(c.support==='back' && y===ny-1) addFace(i,pos,1,true)
+    if(z===0 && (c.support==='base' || (c.support==='bridge' && edgeX) ||
+       (c.support==='corners' && edgeX && edgeY))) addFace(i,pos,2,false)
+  }
+  function addProjected({face,u,v},load) {
+    const axis=axisOf(face), positive=face[0]==='+'
+    const [a,b]=[0,1,2].filter(d=>d!==axis)
+    const patch=Math.max(.75,c.patch*Math.min(dims[a],dims[b])/2)
+    const faces=[]
+    let nearest=Infinity
+    for(let i=0;i<active.length;i++) if(active[i]){
+      const pos=[i%nx,Math.floor(i/nx)%ny,Math.floor(i/nx/ny)]
+      if(pos[axis]!==(positive?dims[axis]-1:0) && active[i+stride[axis]*(positive?1:-1)]) continue
+      const dist=(pos[a]+.5-u*dims[a])**2+(pos[b]+.5-v*dims[b])**2+
         (positive?dims[axis]-1-pos[axis]:pos[axis])**2
-      loadFaces.push({i,pos,dist})
+      faces.push({i,pos,dist})
       nearest=Math.min(nearest,dist)
     }
+    for(const {i,pos,dist} of faces) if(dist<=nearest+patch**2) addFace(i,pos,axis,positive,load)
   }
-  for(const {i,pos,dist} of loadFaces) if(dist<=nearest+patch**2) addFace(i,pos,axis,positive,false)
+  const forces=[new Float64Array(3*nodes)]
+  let issue,side
+  function distribute({weights,count},vector,f) {
+    for(const [node,weight] of weights) {
+      if(fixed.has(node)) issue='Force and support share a node. Move them apart or reduce the patch diameter.'
+      for(let d=0;d<3;d++) f[3*node+d]+=vector[d]*weight/(4*count)
+    }
+  }
+  for(const [index,load] of loads.entries()){
+    const target=targets[index]
+    if(target.cell) addPatch(target,load)
+    else addProjected(target,load)
+    if(!load.count) issue='Place F'+(index+1)+' on an exposed face.'
+    else {
+      for(let d=0;d<3;d++) load.center[d]/=load.count
+      distribute(load,load.vector,forces[0])
+    }
+    if(!(load.magnitude>=.01 && load.magnitude<=1e8))
+      issue='Set F'+(index+1)+' between 0.01 and 100,000,000 N.'
+  }
   const pinned=keep.reduce((a,b)=>a+b)
-  let issue
-  if(!loads.size||!fixed.size) issue='Set a force and at least one fixed support on the model.'
-  else if([...loads.keys()].some(n=>fixed.has(n))) issue='Force and support share a node. Move them apart or reduce the patch diameter.'
-  else if(pinned+0.012*total>=total*c.fraction) issue='The solid pads need more material. Increase the budget or reduce the patch diameter.'
-  const sum=[...loads.values()].reduce((a,b)=>a+b)
-  function forceVector(axis,force) {
-    const f=new Float64Array(3*nodes)
-    for(const [n,w] of loads) f[3*n+axis]=force*w/sum
-    return f
+  if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
+  if(!issue && !forces[0].some(Boolean)) issue='The forces cancel at every node. Move a force or change its direction.'
+  if(!issue && pinned+0.012*total>=total*c.fraction)
+    issue='The solid pads need more material. Increase the budget or reduce the patch diameter.'
+  if(c.secondary>0 && loads.length) {
+    const [x,y,z]=loads[0].vector.map(Math.abs)
+    side=y>Math.max(x,z)?0:1
+    const lateral=[0,0,0]
+    lateral[side]=loads[0].magnitude*c.secondary
+    forces.push(new Float64Array(3*nodes))
+    distribute(loads[0],lateral,forces[1])
   }
-  const main=axisOf(c.direction), sign=c.direction[0]==='+'?1:-1
-  const forces=[forceVector(main,sign*c.force)]
-  const side=main===1?0:1
-  if(c.secondary>0) forces.push(forceVector(side,c.secondary*c.force))
-  return {...grid,issue,keep,pinned,pads,fixed:[...fixed],forces,side,E:c.E,nu:c.nu}
+  return {...grid,issue,keep,pinned,pads,fixed:[...fixed],loads,forces,side,E:c.E,nu:c.nu}
+}
+
+function patchMotion(load,u) {
+  let motion=0
+  for(const [node,weight] of load.weights)
+    for(let d=0;d<3;d++) motion+=weight*u[3*node+d]*load.vector[d]
+  return motion/(4*load.count*load.magnitude)
 }
 
 function filterTable(m,radius) {
@@ -221,7 +260,10 @@ function optimize(m,c,report=()=>{}) {
       residual=Math.max(residual,solved.residual)
       const e=fe.energies(u[k])
       for(let i=0;i<n;i++) energy[i]+=e[i]
-      cases.push({...solved,deflection:solved.compliance/(c.force*(k?c.secondary:1))})
+      if(final) {
+        const motions=k?[solved.compliance/(m.loads[0].magnitude*c.secondary)]:m.loads.map(load=>patchMotion(load,u[k]))
+        cases.push({...solved,motions,deflection:Math.max(...motions.map(Math.abs))})
+      }
     }
     return {compliance,residual,cases}
   }
@@ -235,20 +277,51 @@ function optimize(m,c,report=()=>{}) {
   }
   rho=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
+  function candidate(curve,density,fraction) {
+    const {mesh,fill}=surface(m,density,curve,fraction)
+    const stats=validateMesh(mesh)
+    const volumeFraction=stats.volume/(m.total*m.pitch**3)
+    const score={curve,...stats,volumeFraction,...evaluate(fill,true,curve)}
+    return {score,mesh,density,fraction,fill:Float32Array.from(fill),
+      work:Float32Array.from(energy,(e,i)=>e*fill[i])}
+  }
   let best
   for(const curve of choices) {
     report({stage:'curve',curve,index:results.length,count:choices.length})
     try {
-      const {mesh,fill}=surface(m,rho,curve,c.fraction)
-      const stats=validateMesh(mesh)
-      const volume=stats.volume/(m.total*m.pitch**3)
-      const measured=evaluate(fill,true,curve)
-      const score={curve,...stats,volumeFraction:volume,...measured}
-      results.push(score)
-      if(!best || score.compliance<best.compliance) best={...score,mesh,fill:Float32Array.from(fill),
-        work:Float32Array.from(energy,(e,i)=>e*fill[i])}
+      const item=candidate(curve,rho,c.fraction)
+      results.push(item.score)
+      if(!best || item.score.compliance<best.score.compliance) best=item
     } catch(error) {results.push({curve,error:error.message})}
   }
   if(!best) throw Error('No curve passed. '+results[0].error)
-  return {...best,results,history,density:Float32Array.from(rho)}
+  let refinement
+  if(c.curve==='Auto') {
+    const {score,work,fill}=best
+    report({stage:'refine'})
+    const mean=score.compliance/(score.volumeFraction*m.total)
+    const {rows,col,val}=filter
+    const adjusted=rho.slice()
+    for(let i=0;i<n;i++) if(m.active[i] && !m.keep[i]){
+      let sum=0, mass=0
+      for(let j=rows[i];j<rows[i+1];j++){
+        sum+=val[j]*work[col[j]]
+        mass+=val[j]*fill[col[j]]
+      }
+      if(mass>0) adjusted[i]=clamp(rho[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
+    }
+    refinement={before:score.compliance,volumeBefore:score.volumeFraction,accepted:false}
+    try {
+      const trial=candidate(score.curve,adjusted,Math.min(c.fraction,score.volumeFraction)*.9995)
+      refinement.after=trial.score.compliance
+      refinement.volumeAfter=trial.score.volumeFraction
+      if(trial.score.volumeFraction<=Math.min(c.fraction,score.volumeFraction) && trial.score.compliance<score.compliance) {
+        refinement.accepted=true
+        results[results.indexOf(score)]=trial.score
+        best=trial
+      }
+    } catch(error) {refinement.error=error.message}
+  }
+  const {score,...geometry}=best
+  return {...score,...geometry,results,history,refinement}
 }

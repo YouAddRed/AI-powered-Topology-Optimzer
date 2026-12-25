@@ -2,7 +2,7 @@
 
 function samePoint(a, b) {
   if (!a || !b) return !a && !b
-  return a.face === b.face && a.cell.every((v, d) => v === b.cell[d])
+  return a.face === b.face && a.cell.every((v, d) => v === b.cell?.[d])
 }
 
 function pointCenter({ cell, face }, pitch) {
@@ -254,9 +254,44 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
 }
 
 class Viewer {
-  constructor(canvas, reference) {
+  constructor(canvas, reference, vectors) {
     this.reference = reference
     this.canvas = canvas
+    this.vectors = vectors
+    vectors.onpointerdown = e => {
+      const target = e.target.closest('[data-force]')
+      if (!target || !e.isPrimary || e.button !== 0 || this.drag || vectors.hasAttribute('inert')) return
+      const index = +target.dataset.force
+      const vector = this.m.loads[index].vector
+      vectors.setPointerCapture(e.pointerId)
+      this.drag = { id:e.pointerId, index, start:vector, vector, x:e.clientX, y:e.clientY, scale:+target.dataset.scale }
+      this.selectForce(index)
+    }
+    vectors.onpointermove = e => {
+      const { drag, basis } = this
+      if (drag?.id !== e.pointerId) return
+      const dx = drag.x-e.clientX, dy = drag.y-e.clientY
+      if (!drag.moved && Math.hypot(dx,dy) < 3) return
+      drag.moved = true
+      drag.vector = drag.start.map((n,i) => {
+        const delta = (dx*(i === 2 ? 0 : basis[i]) + dy*basis[2+i])/drag.scale
+        return +((n+delta).toPrecision(5))
+      })
+      this.arrows()
+    }
+    vectors.onpointerup = e => {
+      const { drag } = this
+      if (drag?.id !== e.pointerId) return
+      this.drag = null
+      const magnitude = Math.hypot(...drag.vector)
+      if (drag.moved && magnitude >= .01 && magnitude <= 1e8) this.setVector(drag.vector)
+      else this.arrows()
+    }
+    vectors.onlostpointercapture = () => {
+      if (!this.drag) return
+      this.drag = null
+      this.arrows()
+    }
     this.buffer = document.createElement('canvas')
     this.scratch = {}
     this.surfaces = new WeakMap()
@@ -318,6 +353,49 @@ class Viewer {
     if (samePoint(point, this.hovered)) return
     this.hovered = point
     this.showPatch(point)
+  }
+  arrows() {
+    if (!this.basis || !this.mesh || !this.overlays) {
+      this.vectors.replaceChildren()
+      return
+    }
+    const { m, basis, canvas, drag } = this
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    const labels = []
+    const arrow = (center, vector, index) => {
+      const [x,y] = this.project(...center.map(v => v*m.pitch))
+      const force = Math.hypot(...vector)
+      if (!force || !Number.isFinite(force)) return ''
+      const scale = drag?.index === index ? drag.scale : Math.min(80,h*.135)*clamp(Math.sqrt(force/200),.55,1.6)/force
+      const dx = scale*(vector[0]*basis[0] + vector[1]*basis[1])
+      const dy = scale*(vector[0]*basis[2] + vector[1]*basis[3] + vector[2]*basis[4])
+      const length = Math.hypot(dx,dy)
+      const a = x-dx, b = y-dy
+      const text = (index === -1 ? 'Side' : 'F'+(index+1)) + '  ' + (+force.toPrecision(4)) + ' N'
+      const width = text.length*6.6 + 12
+      const tx = clamp(a, width/2+4, w-width/2-4)
+      let ty = clamp(b+(dy<0?24:-24),20,h-20)
+      for (const label of labels) if (Math.abs(label.x-tx)<width && Math.abs(label.y-ty)<23)
+        ty = label.y+(ty>h/2?-25:25)
+      labels.push({x:tx,y:ty})
+      const color = index === -1 ? '#815226' : index === this.selected ? '#e54b12' : '#ad4316'
+      const head = length < 5 ? '' :
+        '<path transform="translate('+x+' '+y+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')" d="M0 0 -13 -5 -13 5Z"/>'
+      return '<g fill="'+color+'" '+(index===-1?'':'data-force="'+index+'" data-scale="'+scale+'"')+'>' +
+        '<line x1="'+a+'" y1="'+b+'" x2="'+x+'" y2="'+y+'" stroke="'+color+'" stroke-width="3"/>'+head+
+        '<circle cx="'+a+'" cy="'+b+'" r="7" stroke="white" stroke-width="2"/>'+
+        '<circle cx="'+a+'" cy="'+b+'" r="13" fill="transparent"/>'+
+        '<rect x="'+(tx-width/2)+'" y="'+(ty-11)+'" width="'+width+'" height="22" rx="4"/>'+
+        '<text x="'+tx+'" y="'+(ty+4)+'" fill="white" text-anchor="middle">'+text+'</text></g>'
+    }
+    const items = m.loads.map((load,i) => load.count ?
+      arrow(load.center, drag?.index === i ? drag.vector : load.vector, i) : '')
+    if (this.c.secondary && m.loads[0].count) {
+      const side = [0,0,0]
+      side[m.side] = this.c.secondary*m.loads[0].magnitude
+      items.push(arrow(m.loads[0].center,side,-1))
+    }
+    this.vectors.innerHTML = items.join('')
   }
   reset(yaw = 0.53, el = 0.32) {
     this.yaw = yaw
@@ -465,15 +543,10 @@ class Viewer {
     }
     ctx.drawImage(buffer, 0, 0, W, H)
     if (this.overlays) {
-      const load = [0, 0, 0]
-      let total = 0
       for (const { center, d, clamped } of m.pads) {
         const a = (d + 1) % 3,
           b = (d + 2) % 3
-        if (!clamped) {
-          total++
-          for (let k = 0; k < 3; k++) load[k] += center[k] * m.pitch
-        }
+
         ctx.beginPath()
         for (let i = 0; i < 4; i++) {
           const p = center.slice()
@@ -504,53 +577,10 @@ class Viewer {
         ctx.font = '600 11px Segoe UI, sans-serif'
         ctx.fillText(index + 1, x, y + 4)
       }
-      const base = total ? at(...load.map((x) => x / total)) : null
-      const arrow = (d, sign, amount) => {
-        const dx = d === 2 ? 0 : basis[d],
-          dy = basis[d + 2],
-          len = Math.hypot(dx, dy)
-        const ux = (sign * dx) / (len || 1),
-          uy = (sign * dy) / (len || 1)
-        const color = '#ff761c'
-        const x = base[0],
-          y = base[1],
-          r = Math.min(78, H * 0.145)
-        const tip = [x - r * ux, y - r * uy]
-        if (len > 0.04) {
-          line(tip, [x, y], color, 3)
-          ctx.beginPath()
-          ctx.moveTo(x, y)
-          ctx.lineTo(x - 15 * ux + 6 * uy, y - 15 * uy - 6 * ux)
-          ctx.lineTo(x - 15 * ux - 6 * uy, y - 15 * uy + 6 * ux)
-          ctx.fillStyle = color
-          ctx.fill()
-        } else {
-          ctx.beginPath()
-          ctx.arc(x, y, 6, 0, Math.PI * 2)
-          ctx.strokeStyle = color
-          ctx.stroke()
-        }
-        ctx.font = '600 13px Segoe UI, sans-serif'
-        ctx.textAlign = 'center'
-        ctx.fillStyle = color
-        const label = amount + ' N'
-        const tx = clamp(tip[0] - ux * 22, 32, W - 32),
-          ty = clamp(tip[1] - uy * 16 + 4, 26, H - 26)
-        const width = ctx.measureText(label).width + 16
-        ctx.fillStyle = '#fff3e9'
-        ctx.beginPath()
-        ctx.roundRect(tx - width / 2, ty - 16, width, 23, 6)
-        ctx.fill()
-        ctx.strokeStyle = '#ffc49e'
-        ctx.lineWidth = 1
-        ctx.stroke()
-        ctx.fillStyle = '#ad4108'
-        ctx.fillText(label, tx, ty)
-      }
-      if (total) {
-        arrow('XYZ'.indexOf(c.direction[1]), c.direction[0] === '+' ? 1 : -1, c.force)
-        if (c.secondary) arrow(m.side, 1, +(c.force * c.secondary).toFixed(2))
-      }
+    }
+    if (canvas === this.canvas) {
+      this.basis = basis
+      this.arrows()
     }
     ctx.font = 'bold 10px Consolas, monospace'
     ctx.textAlign = 'center'

@@ -66,10 +66,9 @@
     </svg>
     <header>
       <div class="brand">
-        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
-          <path fill="currentColor" d="M3 10 18 2l15 8-15 8zM3 13l13.5 7v14L3 27z" />
-          <path fill="#769efe" d="M33 13 19.5 20v6L33 19zM27 25l-7.5 4v5l7.5-4z" /></svg
-        >Forma <b>3D</b>
+        <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="currentColor" d="M2 28 12 4h18l-2.6 6H16L8.5 28Zm10-5 4-10h10l-2.5 6h-5L17 23Z"/>
+        </svg>Forma <b>3D</b>
       </div>
       <span class="sub">Topology optimizer</span>
       <button class="icon" id="help" title="How it works" aria-label="How it works">
@@ -125,6 +124,18 @@
                 </select></label
               >
             </div>
+            <section id="forceEditor" class="group">
+              <div class="row"><h3>Forces</h3>
+                <button type="button" id="addForce" aria-pressed="false">+ Add force</button>
+              </div>
+              <div class="forceRow axes" aria-hidden="true"><span></span><span>X (N)</span><span>Y (N)</span><span>Z (N)</span></div>
+              <div id="forceList"></div>
+              <div class="row adjust">
+                <label for="force" id="forceLabel">Magnitude (N)</label>
+                <input id="force" type="number" min="0" max="100000000" step="any" required />
+                <button id="moveForce" type="button">Move F1</button>
+              </div>
+            </section>
             <div class="group">
               <h3>Optimization</h3>
               <label class="row" for="fraction"
@@ -158,17 +169,7 @@
                     <option value="points" id="pickedOption" hidden>Picked points</option>
                   </select></label
                 >
-                <label class="row">Load face<select id="face"></select></label>
-                <label class="row"
-                  >Force (N)<input
-                    id="force"
-                    type="number"
-                    min=".01"
-                    max="100000000"
-                    step="any"
-                    required
-                /></label>
-                <label class="row">Direction<select id="direction"></select></label>
+                <label class="row"><span id="faceLabel">Load face</span><select id="face"></select></label>
                 <div id="contactInfo" hidden></div>
                 <label class="row" for="u"><span id="axisU"></span><output id="uOut"></output></label>
                 <input type="range" id="u" min="0" max="100" />
@@ -246,6 +247,7 @@
               Original <svg><use href="#splitIcon" /></svg> Optimized <b id="saved"></b>
             </div>
           </div>
+          <svg id="vectors" aria-label="Forces on the model"></svg>
           <div id="heading">
             <h1 id="title">Cantilever beam</h1>
             <div class="meta">
@@ -273,18 +275,20 @@
             <svg><use href="#eye" /></svg><i></i>Fixed <i></i>Load
           </button>
           <div id="hint">
-            <svg><use href="#orbit" /></svg> Drag to orbit <b>·</b> Scroll to zoom
+            <svg><use href="#orbit" /></svg> Drag to orbit
           </div>
+          <div id="vectorHint">Drag an orange handle to change the force</div>
           <div id="placement">
             <span id="pickHint" role="status" hidden></span>
             <div class="pickbar" role="group" aria-label="Place loads and supports">
-              <button id="placeForce" title="Place the force on a surface" aria-pressed="false">
-                <svg><use href="#forceIcon" /></svg>Place force
+              <button id="placeForce" title="Move the selected force" aria-pressed="false">
+                <svg><use href="#forceIcon" /></svg><span id="moveLabel">Move F1</span>
               </button>
+              <button id="addHere" title="Add a force at another point" aria-pressed="false">+ Force</button>
               <button id="placeSupport" title="Click to add or remove fixed supports" aria-pressed="false">
                 <svg><use href="#fixIcon" /></svg>Fix points<span id="pointCount" hidden></span>
               </button>
-              <button id="undoPoint" title="Undo last placement" aria-label="Undo last placement" hidden>
+              <button id="undoPoint" title="Undo last edit" aria-label="Undo last edit" hidden>
                 <svg><use href="#undoIcon" /></svg>
               </button>
               <button id="done" hidden>Done</button>
@@ -298,6 +302,7 @@
           <div class="resultHead">
             <svg><use href="#graph" /></svg>
             <h2 id="resultTitle">Study results</h2>
+            <span id="gain"></span>
             <button id="report">Compare curves <span>↗</span></button>
           </div>
           <div id="metrics">

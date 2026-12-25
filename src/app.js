@@ -1,7 +1,7 @@
 'use strict'
 
 const $ = (id) => document.getElementById(id)
-const view = new Viewer($('scene'), $('original'))
+const view = new Viewer($('scene'), $('original'), $('vectors'))
 const modes = ['solid', 'energy', 'domain', 'compare']
 const presets = {
   beam: defaults,
@@ -36,28 +36,15 @@ const presets = {
 }
 const materials = { Aluminum: [69000, 0.33], Steel: [200000, 0.3], Polymer: [2500, 0.36] }
 const ranges = ['fraction', 'u', 'v', 'patch', 'radius']
-const fieldIds = [
-  'support',
-  'face',
-  'direction',
-  'resolution',
-  'force',
-  'secondary',
-  'E',
-  'nu',
-  'iterations',
-  'curve',
-  ...ranges,
-]
-const percentFields = ['fraction', 'u', 'v', 'patch']
+const fieldIds = ['support', 'resolution', 'secondary', 'E', 'nu', 'iterations', 'curve', 'fraction', 'patch', 'radius']
+const percentFields = ['fraction', 'patch']
 const dimIds = ['x', 'y', 'z']
 const pretty = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 const precision = (n) =>
   n < 0.0001 || n >= 10000 ? n.toExponential(2) : Number(n.toPrecision(4)).toString()
 for (const curve of curves) $('curve').add(new Option(curve, curve))
-for (const id of ['face', 'direction'])
-  for (const axis of ['X', 'Y', 'Z'])
-    for (const sign of ['+', '-']) $(id).add(new Option((sign === '-' ? '−' : '+') + axis, sign + axis))
+for (const axis of 'XYZ')
+  for (const sign of ['+', '-']) $('face').add(new Option((sign === '-' ? '−' : '+') + axis, sign + axis))
 
 let config,
   model,
@@ -70,7 +57,8 @@ let config,
   mode = 'solid',
   preview,
   refreshId
-let points = { load: null, supports: [] }
+let points = { supports: [] }
+let loads = [], selected = 0
 let supportPreset, previousMode, clearedPoints
 const actions = []
 function solveStudy({ data }) {
@@ -103,7 +91,8 @@ function labels() {
   const [a, b] = [...'XYZ'].filter((x) => x !== $('face').value[1])
   $('axisU').textContent = a + ' position'
   $('axisV').textContent = b + ' position'
-  $('secondLabel').textContent = 'Side case (+' + ($('direction').value[1] === 'Y' ? 'X' : 'Y') + ')'
+  const [x, y, z] = loads[0].vector.map(Math.abs)
+  $('secondLabel').textContent = 'F1 side case (+' + (y > Math.max(x, z) ? 'X' : 'Y') + ')'
   $('materialLabel').textContent = $('material').value
   $('title').textContent = $('preset').selectedOptions[0].textContent
 }
@@ -111,10 +100,10 @@ function labels() {
 function readConfig() {
   if (!$('study').checkValidity())
     throw Error('Check the highlighted settings and enter values within range.')
-  const c = { dimensions: dimIds.map((id) => +$(id).value), points }
+  const c = { dimensions: dimIds.map((id) => +$(id).value), points, loads }
   for (const id of fieldIds) {
     const v = $(id).value
-    if (['support', 'face', 'direction', 'curve'].includes(id)) c[id] = v
+    if (id === 'support' || id === 'curve') c[id] = v
     else c[id] = percentFields.includes(id) ? v / 100 : Number(v)
   }
   return c
@@ -128,10 +117,83 @@ function pointLabel(point) {
   const mm = pointCenter(point, grid.pitch)
   return point.face + '  ·  ' + mm.map((v, i) => 'XYZ'[i] + ' ' + pretty(v)).join('   ') + ' mm'
 }
+function saveEdit() {
+  actions.push({ points, loads, selected })
+}
+function selectForce(index) {
+  selected = index
+  const load = loads[index]
+  $('face').value = load.face
+  $('u').value = Math.round(load.u * 100)
+  $('v').value = Math.round(load.v * 100)
+  $('force').value = +Math.hypot(...load.vector).toPrecision(7)
+  $('force').setAttribute('aria-label', 'F' + (index+1) + ' magnitude in newtons')
+  $('faceLabel').textContent = 'F' + (index+1) + ' face'
+  $('moveLabel').textContent = $('moveForce').textContent = 'Move F' + (index+1)
+  Array.from($('forceList').children).forEach((row, i) => {
+    row.querySelector('button').setAttribute('aria-pressed', index === i)
+  })
+  const list = $('forceList'), row = list.children[index]
+  if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
+  if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+    list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
+  labels()
+  view.selected = index
+  view.arrows()
+}
+function editLoads() {
+  const list = $('forceList')
+  if (list.children.length !== loads.length) {
+    list.replaceChildren()
+    loads.forEach((load, i) => {
+      const row = document.createElement('div')
+      row.className = 'forceRow'
+      row.innerHTML = '<button type="button" title="Select F' + (i+1) + '">F' + (i+1) + '</button>' +
+        [...'XYZ'].map((axis, d) => '<input type="number" data-axis="' + d +
+          '" min="-100000000" max="100000000" required step="any" aria-label="F' + (i+1) + ' ' + axis + ' in newtons">').join('') +
+        '<button type="button" aria-label="Remove F' + (i+1) + '" title="Remove force">×</button>'
+      row.firstElementChild.onclick = () => selectForce(i)
+      row.lastElementChild.disabled = loads.length === 1
+      row.lastElementChild.onclick = () => {
+        saveEdit()
+        loads = loads.filter((_, k) => k !== i)
+        selected = Math.max(0, selected - Number(i <= selected))
+        editLoads()
+        refresh()
+      }
+      row.onfocusin = e => {
+        if (e.target.tagName === 'INPUT' && i !== selected) selectForce(i)
+      }
+      list.append(row)
+    })
+  }
+  loads.forEach((load, i) => {
+    load.vector.forEach((n, d) => {
+      list.children[i].children[d+1].value = +n.toPrecision(7)
+    })
+  })
+  selectForce(selected)
+}
+function updateLoad(change) {
+  loads = loads.map((load, i) => i === selected ? { ...load, ...change } : load)
+}
+view.selectForce = selectForce
+view.setVector = vector => {
+  if (worker) return
+  saveEdit()
+  updateLoad({vector})
+  editLoads()
+  refresh()
+}
 function placementControls() {
   const tool = view.tool, count = points.supports.length
   $('placement').hidden = !!worker || !model || mode === 'energy' || mode === 'compare'
+  $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
+    !$('notice').hidden || mode === 'compare' || mode === 'energy'
   $('placeForce').setAttribute('aria-pressed', tool === 'load')
+  $('moveForce').setAttribute('aria-pressed', tool === 'load')
+  $('addForce').setAttribute('aria-pressed', tool === 'add')
+  $('addHere').setAttribute('aria-pressed', tool === 'add')
   $('placeSupport').setAttribute('aria-pressed', tool === 'support')
   $('pointCount').hidden = !count
   $('pointCount').textContent = count
@@ -142,9 +204,10 @@ function placementControls() {
   $('fixtures').disabled = !!tool
   if (tool) $('viewport').dataset.place = tool
   else delete $('viewport').dataset.place
-  $('contactInfo').hidden = !grid || (!points.load && !count)
+  const placed = loads.filter(f => f.cell)
+  $('contactInfo').hidden = !grid || (!placed.length && !count)
   if (!$('contactInfo').hidden) {
-    const lines = points.load ? ['Force on ' + pointLabel(points.load)] : []
+    const lines = loads.flatMap((f,i) => f.cell ? ['Force on ' + pointLabel(f) + ' · F' + (i+1)] : [])
     points.supports.forEach((p, i) => lines.push('Fixed ' + (i + 1) + ' on ' + pointLabel(p)))
     $('contactInfo').textContent = lines.join('\n')
   }
@@ -157,12 +220,17 @@ function selectTool(tool) {
   if (tool) {
     view.overlays = true
     $('fixtures').setAttribute('aria-pressed', 'true')
-    $('loads').open = true
-    if (innerWidth > 860) $('study').scrollTop = $('loads').offsetTop
+    if (innerWidth <= 860) $('viewport').scrollIntoView({block:'center'})
+    else if (tool !== 'support') {
+      const editor = $('forceEditor'), study = $('study')
+      if (editor.offsetTop < study.scrollTop || editor.offsetTop + editor.offsetHeight > study.scrollTop + study.clientHeight)
+        study.scrollTop = editor.offsetTop
+    }
   }
   setMode(tool || !result ? 'domain' : previousMode)
 }
-$('placeForce').onclick = () => selectTool('load')
+$('placeForce').onclick = $('moveForce').onclick = () => selectTool('load')
+$('addForce').onclick = $('addHere').onclick = () => selectTool('add')
 $('placeSupport').onclick = () => selectTool('support')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
@@ -183,7 +251,8 @@ function supportIndex(point, cells) {
 view.showPatch = (point) => {
   if (!point) {
     $('patchOutline').removeAttribute('d')
-    $('pickHint').textContent = view.tool === 'load' ? 'Click a face to move the force · Drag to orbit'
+    $('pickHint').textContent = view.tool === 'load' ? 'Click a face to move F' + (selected+1) + ' · Drag to orbit'
+      : view.tool === 'add' ? 'Click a face to add F' + (loads.length+1) + ' · Drag to orbit'
       : points.supports.length ? 'Click to add or remove a fixed point · Drag to orbit'
         : 'Click a face to replace the preset support'
     return
@@ -209,16 +278,18 @@ view.showPatch = (point) => {
 }
 view.place = (point) => {
   if (worker || !grid) return
-  if (view.tool === 'load' && samePoint(point, points.load)) return
-  actions.push({ points, face: $('face').value, u: $('u').value, v: $('v').value })
-  if (view.tool === 'load') {
+  if (view.tool === 'load' && samePoint(point, loads[selected])) return
+  saveEdit()
+  if (view.tool !== 'support') {
     const dims = [grid.nx, grid.ny, grid.nz]
-    const [u, v] = point.cell.map((n, i) => Math.round((n + 0.5) * 100 / dims[i]))
+    const [u, v] = point.cell.map((n, i) => (n + 0.5) / dims[i])
       .filter((_, i) => i !== axisOf(point.face))
-    $('face').value = point.face
-    $('u').value = u
-    $('v').value = v
-    setPoints({ ...points, load: point })
+    const load = { ...point, u, v, vector: loads[selected].vector }
+    if (view.tool === 'add') {
+      selected = loads.length
+      loads = [...loads,load]
+    } else updateLoad(load)
+    editLoads()
   } else {
     const { supports } = points
     const index = supportIndex(point, patchCells(grid, point, config.patch))
@@ -229,7 +300,9 @@ view.place = (point) => {
 $('undoPoint').onclick = () => {
   const previous = actions.pop()
   setPoints(previous.points)
-  for (const id of ['face', 'u', 'v']) $(id).value = previous[id]
+  loads = previous.loads
+  selected = previous.selected
+  editLoads()
   refresh()
 }
 
@@ -322,7 +395,10 @@ function metrics() {
   $('saved').textContent = result ? pretty(100 * (1 - fraction)) + '% less material' : ''
   $('deflect').textContent = result ? precision(result.cases[0].deflection) : '—'
   $('deflectUnit').hidden = !result
-  $('defText').textContent = result?.cases.length > 1 ? 'Primary load patch' : 'At load patch'
+  $('defText').textContent = loads.length > 1 ? 'Largest along a force' : 'At load patch'
+  const refinement = result?.refinement
+  $('gain').textContent = refinement?.accepted ?
+    (100*(1-refinement.after/refinement.before)).toFixed(2) + '% lower compliance after refinement' : ''
   $('winner').textContent = result?.curve ?? '—'
   $('triangles').textContent = result ? pretty(result.triangles) + ' triangles' : 'Awaiting solve'
   $('resultTitle').textContent = worker ? 'Optimizing' : result ? 'Study results' : 'Study targets'
@@ -332,6 +408,7 @@ function metrics() {
 
 function busy(running) {
   for (const id of ['import', 'settings', 'restore']) $(id).disabled = running
+  $('vectors').toggleAttribute('inert', running)
   $('runLabel').textContent = running ? 'Stop optimization' : 'Run optimization'
   $('run').classList.toggle('running', running)
   $('progress').style.width = '0%'
@@ -353,7 +430,7 @@ function refresh(sample = false) {
       message(model.issue)
       $('state').textContent = 'Check setup'
     } else if (clearedPoints) {
-      message('The grid changed. Pick the force and support positions again.')
+      message('Grid changed. Check force locations and reselect fixed points.')
     }
     clearedPoints = false
     const { nx, ny, nz, total, pitch } = model
@@ -363,7 +440,7 @@ function refresh(sample = false) {
       const data = JSON.parse($('sample').textContent)
       const decode = (s) => new Float32Array(Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0)).buffer)
       const density = decode(data.density)
-      const { mesh } = surface(model, density, data.curve, config.fraction)
+      const { mesh } = surface(model, density, data.curve, data.fraction ?? config.fraction)
       const stats = validateMesh(mesh)
       result = { ...data, ...stats, mesh, work: decode(data.work) }
       iterationHistory = data.history
@@ -378,6 +455,7 @@ function refresh(sample = false) {
     view.tool = null
     setMode('domain')
     view.mesh = null
+    view.arrows()
     $('scene').width = $('scene').width
   }
   $('run').disabled = !model || !!model.issue
@@ -387,7 +465,7 @@ function refresh(sample = false) {
 function clearGrid() {
   grid = domainMesh = null
   actions.length = 0
-  setPoints({load: null, supports: []})
+  setPoints({supports: []})
   view.tool = null
   view.hit = null
 }
@@ -397,6 +475,9 @@ function loadPreset(name, sample = false) {
   clearedPoints = false
   clearGrid()
   fields(presets[name])
+  loads = [presetForce(presets[name])]
+  selected = 0
+  editLoads()
   if (sample) {
     $('loads').open = false
     $('study').scrollTop = 0
@@ -410,15 +491,32 @@ $('study').oninput = (e) => {
     loadPreset(e.target.value)
     return
   }
-  if (dimIds.includes(id) || id === 'resolution') {
-    if (points.load || points.supports.length) clearedPoints = true
+  if (e.target.dataset.axis !== undefined) {
+    const vector = loads[selected].vector.slice()
+    vector[+e.target.dataset.axis] = Number(e.target.value)
+    updateLoad({vector})
+    $('force').value = +Math.hypot(...vector).toPrecision(7)
+    actions.length = 0
+  } else if (id === 'force') {
+    if (e.target.validity.valid) {
+      const current = loads[selected].vector
+      const n = Math.hypot(...current)
+      const vector = n ? current.map(v => v*Number(e.target.value)/n) : [0,0,-Number(e.target.value)]
+      updateLoad({vector})
+      const row = $('forceList').children[selected]
+      vector.forEach((v,i) => row.children[i+1].value = +v.toPrecision(7))
+      actions.length = 0
+    }
+  } else if (dimIds.includes(id) || id === 'resolution') {
+    if (loads.some(f => f.cell) || points.supports.length) clearedPoints = true
+    loads = loads.map(({vector,face,u,v}) => ({vector,face,u,v}))
     clearGrid()
   } else if (id === 'support') {
     supportPreset = $('support').value
     setPoints({ ...points, supports: [] })
     actions.length = 0
   } else if (id === 'face' || id === 'u' || id === 'v') {
-    setPoints({ ...points, load: null })
+    updateLoad({cell:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
     actions.length = 0
   }
   if (id === 'material' && materials[e.target.value]) {
@@ -432,7 +530,14 @@ $('study').oninput = (e) => {
   $('run').disabled = true
   toggleResultActions(false)
   clearTimeout(refreshId)
-  refreshId = setTimeout(() => refresh(), e.target.type === 'range' ? 65 : 0)
+  const delay = e.target.type === 'range' ? 65 : e.target.validity.valid ? 0 : 500
+  refreshId = setTimeout(() => refresh(), delay)
+}
+$('force').onblur = () => {
+  if (!$('force').validity.valid) {
+    $('force').value = +Math.hypot(...loads[selected].vector).toPrecision(7)
+    refresh()
+  }
 }
 $('study').onsubmit = (e) => e.preventDefault()
 $('restore').onclick = () => loadPreset('beam', true)
@@ -480,6 +585,10 @@ $('run').onclick = () => {
       $('state').textContent = 'Checking ' + p.curve
       $('progress').style.width = 85 + (14 * p.index) / p.count + '%'
     }
+    if (p.stage === 'refine') {
+      $('state').textContent = 'Testing a refined surface'
+      $('progress').style.width = '99%'
+    }
     if (p.stage === 'done') finish(p.solved)
     if (p.stage === 'error') finish(null, p.message)
   }
@@ -496,6 +605,7 @@ $('fitView').onclick = () => {
 }
 $('fixtures').onclick = () => {
   view.overlays = !view.overlays
+  placementControls()
   $('fixtures').setAttribute('aria-pressed', view.overlays)
   view.draw()
 }
@@ -557,15 +667,23 @@ $('report').onclick = () => {
   )
   modal(
     'Curve comparison',
-    '<p>Lower compliance means less movement under the specified loads. Each candidate gets a new elasticity solve on the same grid.</p>' +
+    '<p>Lower compliance means a stiffer response to the same forces. The solver applies all numbered forces together.</p>' +
       '<table><tr><th>Curve</th><th>Material</th><th>Compliance (N·mm)</th></tr>' +
       rows.join('') +
       '</table>' +
+      (result.refinement ? '<p>Refinement ' +
+        (result.refinement.accepted ? 'reduced compliance from ' + precision(result.refinement.before) +
+          ' to ' + precision(result.refinement.after) + ' N·mm at equal or lower volume.'
+          : 'kept the original surface. The trial ' + (result.refinement.error ?
+            'failed the geometry or solver checks.' : 'did not improve stiffness within the material budget.')) + '</p>' : '') +
+      (loads.length > 1 ? result.cases[0].motions.map((v,i) =>
+        '<p>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) +
+        ' N · Displacement along force ' + Number(v.toPrecision(5)) + ' mm</p>').join('') : '') +
       result.cases
         .map(
           (r, k) =>
             '<p>' +
-            (k ? 'Side' : 'Primary') +
+            (k ? 'Side' : loads.length>1 ? 'Largest primary' : 'Primary') +
             ' load deflection &nbsp; ' +
             precision(r.deflection) +
             ' mm</p>'
@@ -598,9 +716,10 @@ $('help').onclick = () =>
   modal(
     'Run a study',
     '<p>Choose a design space or import a single closed STL in millimeters. Grid resolution sets the number of cells along its longest side. Thin details may disappear.</p>' +
-      '<p>Choose Place force or Fix points. Click the original shape to place a patch. Drag to rotate it. The first fixed point replaces the preset support. Click the same cell again to remove it. Select Done or press Escape to exit.</p>' +
-      '<p>Use Loads &amp; supports to change force, direction and patch diameter. Blue patches stay fixed. Orange shows the load. Changing the grid clears picked points. The optional side force runs as a separate load case.</p>' +
-      '<p>Set the material budget and filter radius. A wider radius favors thicker members. Auto compares five curved surfaces after the density search. Fine grids and extra load cases take longer.</p>' +
+      '<p>Drag the orange dot to change a force in the current view. Rotate the part to change the third component, or type signed X, Y and Z values in newtons.</p>' +
+      '<p>Choose + Force and click each new location. Forces act together. Select F1 or another row and choose Move to reposition it. Choose Fix points to replace the preset support. Click a blue patch to remove it. Press Done or Escape to finish.</p>' +
+      '<p>Loads &amp; supports sets patch diameter and the optional separate side case at F1. A grid change resets supports and projects each force back onto its chosen face.</p>' +
+      '<p>Set the material budget and filter radius. A wider radius favors thicker members. Auto compares five curves and tests one refinement of the best surface. It keeps the change only if compliance falls without extra material.</p>' +
       '<p>After a run, select Compare and drag the divider to reveal the original grid on the left and the result on the right. Use the arrow keys for smaller steps. Energy shows relative strain energy per cell.</p>' +
       '<p>Export STL saves a closed triangular mesh. Dimensions round to the grid and the original STL origin resets.</p>' +
       '<p>This linear elastic model estimates stiffness. It does not check failure, buckling, fatigue or printability. Validate any load-bearing part independently.</p>'
