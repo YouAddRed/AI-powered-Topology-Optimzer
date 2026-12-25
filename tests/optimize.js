@@ -14,5 +14,17 @@
   if(!result.results.some(r=>r.error?.includes('shells'))) throw Error('Disconnected candidate was not rejected')
   if(result.results.some(r=>r.curve===result.curve && r.error)) throw Error('Selected invalid candidate')
   if(result.results.some(r=>r.compliance<result.compliance)) throw Error('Did not select the stiffest')
+  const full = new Elasticity(m,m.fixed)
+  full.assemble(m.active)
+  let originalCompliance=0
+  for (const force of m.forces)
+    originalCompliance+=full.solve(force,new Float64Array(force.length),1e-7,2500).compliance
+  for(const [work,expected] of [[result.originalWork,originalCompliance],[result.work,result.compliance]]) {
+    if(work?.length!==m.active.length || !work.every(Number.isFinite))
+      throw Error('Expected a finite energy field on the design grid')
+    if(Math.abs(work.reduce((a,b)=>a+b,0)/expected-1)>1e-4)
+      throw Error('Cell work must sum to the compliance of its own shape across all load cases')
+  }
+  if(!(originalCompliance<result.compliance)) throw Error('The uncut beam should be stiffer')
   return {first,last,selected:result.curve,results:result.results}
 })()

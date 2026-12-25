@@ -82,6 +82,10 @@ def placement(cdp, js):
     print('Multi-force solve',js("[$('state').textContent,$('notice').textContent,result?.compliance,config.loads]"),flush=True)
     assert js("!$('export').disabled && result.cases[0].motions.length===2 && !!result.refinement")
     screen('forces-result')
+    button('energy')
+    button('compare')
+    screen('forces-energy')
+    assert js("!$('comparison').hidden && !$('heat').hidden && result.originalWork.length===model.active.length")
     with tempfile.TemporaryDirectory() as out:
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=out)
         button('export')
@@ -93,6 +97,7 @@ def placement(cdp, js):
             if '.stl' in files and '.json' in files: break
             time.sleep(.1)
         report=json.loads(files['.json'].read_bytes())
+        assert 'originalWork' not in report and 'work' not in report
         assert report['config']['loads']==js("config.loads")
         assert report['cases'][0]['motions']==js("result.cases[0].motions")
         stl=files['.stl'].read_bytes()
