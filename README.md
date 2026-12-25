@@ -11,7 +11,11 @@ Forma 3D uses a 3D finite element solver to find stiff shapes within a material 
 Open **Forma3D.html** in a current desktop browser. The app runs locally. The HTML file includes the solver, viewer, and a completed example.
 
 1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Inspect **Domain** to see the voxelized shape.
-2. Open **Loads & supports**. Blue marks fixed faces. The orange arrow shows the primary force. Position the patch on the selected face. Drag the model to rotate and scroll to zoom. Click the **Fixed / Load** legend to hide or show the overlays.
+2. Set the force and supports on the model. Drag to orbit and scroll to zoom.
+   - Select **Place force**. Hover over the original grid to preview the patch and its coordinates in millimeters. Click or tap to move the orange force. Set its magnitude and direction in **Loads & supports**.
+   - Select **Fix points**. The first click replaces the preset support. Click again elsewhere to add another numbered blue support. Click a blue patch to remove it. Removing the last point restores the preset.
+   - Use **Undo** to reverse a placement. Choose **Done** or press Escape to leave placement mode. Adjust **Patch diameter** to resize the picked patches. Keep force and support patches apart.
+   - You can also choose a fixed region or adjust the load face and position sliders. These controls replace the corresponding picks. Changing the grid dimensions or resolution clears picked points.
 3. Open **Material** to choose approximate elastic properties or enter your own values in MPa.
 4. Set **Material budget** to the percentage of the available volume to keep. Higher **Filter radius** values favor thicker members. Keep **Curve search** on **Auto** for a comparison of five alternatives.
 5. Start with **Quick · 24** or **Standard · 32**. Choose **Run optimization**. The stepped preview shows the evolving density. The solver then checks the curved surfaces. You can stop a run at any time.
@@ -19,7 +23,7 @@ Open **Forma3D.html** in a current desktop browser. The app runs locally. The HT
 7. Check **Energy** for concentrations of strain energy. Select **Compare curves** to see the estimated compliance and save the JSON report.
 8. Repeat at a higher resolution to check that important members remain connected. Select **Export STL** to save the selected solid. Export before changing settings. Edits clear the result.
 
-Use the circular arrow next to **Study setup** to restore the example.
+Use the circular arrow next to **Study setup** to restore the example. While you rotate or zoom a dense result, the viewer displays a lighter preview. At rest, the viewer and STL export use the full mesh.
 
 ## Fix a rejected study
 

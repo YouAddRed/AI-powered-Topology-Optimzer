@@ -29,9 +29,18 @@ On Windows with Python 3.10 or later and Chrome installed, run the browser test.
 
 ```text
 python tests/ui.py
+python tests/placement.py
 ```
 
-The test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. Screenshots go under FormaTests in the system temporary directory.
+The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. The placement test directs mouse input at the grid, checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
+
+To compare drag responsiveness, save an earlier build as `before.html` and run the following command.
+
+```text
+python tests/orbit.py before.html Forma3D.html --output orbit.json
+```
+
+The test alternates five runs per build using the 116,704-triangle example in headless Chrome at 1440 × 920 with GPU acceleration disabled. Each run warms up four frames, measures 20 pointer moves through the next animation frame, and checks for visible motion. The report gives the median and range of the five run medians. Use `--profile` separately to sample the first build. The test excludes solver time.
 
 Run Blender in background mode to import the actual example files and check the triangles, edge orientation, vertex manifoldness, signed volumes, and nonadjacent triangle intersections.
 

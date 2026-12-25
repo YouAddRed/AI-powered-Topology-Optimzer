@@ -6,7 +6,11 @@ The objective is the sum of compliance over one or two static load cases at a sp
 
 The model uses millimeters, newtons, and MPa. It assumes a homogeneous isotropic material, linear elasticity, and small displacements. The material presets are approximate examples.
 
-The supports constrain all three translations on the blue faces. The two base strips and the corner pads are clamped. The solver distributes the specified total force over orange cell faces, with equal contributions to their four nodes. The position controls target the nearest exposed patch on the selected side. The patch diameter is relative to the shorter side of that face. The discrete patch grows in cell increments. The optional side load is a separate load case in +Y, or +X for a primary Y force. Its share sets the force magnitude.
+Blue supports constrain all three translations at the nodes of each selected cell face. The solver divides the specified total force among the orange faces. Each face shares its load equally among its four nodes. Force and support patches cannot share a node. The optional side load acts on the same patch as a separate load case in +Y, or +X for a primary Y force.
+
+A mouse pick records the visible cell and its outward face on the original voxel grid. Each patch grows across connected, exposed faces in that plane. A recess or gap can clip the patch. The coordinate readout identifies the selected face center. The arrow points to the centroid of the loaded faces. The position sliders instead target the nearest exposed patch from the selected side of the bounding box.
+
+Patch diameter is a fraction of the shorter grid dimension in the plane of the face. The patch changes in whole cell increments. The study report stores picks in `config.points` as zero-based cell coordinates and signed axis labels. The first picked support replaces the preset. The first pick always covers at least one cell face.
 
 The deflection readout is the primary case's force-weighted mean displacement along the force direction. It is not the maximum displacement of the part. The energy colors show relative strain energy per cell across the selected cases. The color scale clips the top half percent to keep the rest visible.
 
