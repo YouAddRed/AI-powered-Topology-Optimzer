@@ -1,0 +1,10 @@
+/public/
+/decisions.tsv
+__pycache__/
+*.pyc
+.wrangler/
+node_modules/
+.env
+.env.*
+.dev.vars
+.dev.vars.*
