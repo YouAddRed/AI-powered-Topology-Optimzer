@@ -517,6 +517,22 @@ h1 {
   background: #dfebe7;
   box-shadow: 0 1px 3px #1429590a;
 }
+#compare {
+  position: relative;
+  margin-left: 7px;
+}
+#compare:before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 15%;
+  height: 70%;
+  border-left: 1px solid var(--line);
+}
+#compare.active {
+  background: var(--accent);
+  color: white;
+}
 .tools {
   display: grid;
   top: 50%;
@@ -1121,6 +1137,13 @@ tr.best {
   border-left: 1px solid #c2cfdf;
   padding-left: 12px;
 }
+#comparison:not([hidden]) ~ #heat {
+  bottom: 10px;
+  left: 50%;
+}
+@media (min-width: 681px) {
+  #viewport:has(#heat:not([hidden])) #comparisonCaption { bottom: 50px }
+}
 #study input:invalid {
   outline: 1px solid #bb4222;
 }
@@ -1186,6 +1209,13 @@ tr.best {
     left: 28%;
     font-size: 11px;
   }
+  #comparison:not([hidden]) ~ #heat {
+    left: auto;
+    right: 14px;
+    transform: none;
+    text-align: center;
+  }
+  #heat small { font-size: 11px }
   #metrics > div > span,
   #metrics small {
     font-size: 11px;

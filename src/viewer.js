@@ -81,8 +81,13 @@ function vertexNormals({ positions: p, indices: f, voxels }) {
   return normals
 }
 
-function energyColors({ nx, ny, nz, pitch }, p, work) {
-  const max = work.slice().sort()[Math.floor(work.length * 0.995)] || 1
+function energyLimit(field, active) {
+  if (!field) return 0
+  const values = field.filter((_, i) => active[i]).sort()
+  return values[Math.floor(values.length * 0.995)] || values.at(-1)
+}
+
+function energyColors({ nx, ny, nz, pitch }, p, work, max) {
   const colors = new Float32Array(p.length)
   const ramp = [
     [40, 72, 147],
@@ -409,23 +414,29 @@ class Viewer {
     clearTimeout(this.t)
     this.t = setTimeout(() => this.draw(), 115)
   }
-  surface(mesh, work) {
+  surface(mesh, work, limit) {
     let data = this.surfaces.get(mesh)
     if (!data) {
       data = { mesh, normals: vertexNormals(mesh) }
       this.surfaces.set(mesh, data)
     }
     if (!work) return data
-    if (!data.energy) data.energy = { mesh, normals: data.normals, colors: energyColors(this.m, mesh.positions, work) }
+    if (data.energy?.work !== work) {
+      data.energy = { mesh, normals: data.normals, work, colors: energyColors(this.m, mesh.positions, work, limit) }
+    }
     return data.energy
   }
-  set(m, config, mesh, work, original) {
+  set(m, config, mesh, energy, original) {
     if (this.mesh !== mesh) this.hit = null
-    this.original = original
     this.m = m
     this.c = config
     this.mesh = mesh
-    this.solid = this.surface(mesh, work)
+    if (energy && this.energyWork !== energy.work) {
+      this.energyWork = energy.work
+      this.energyLimit = Math.max(energyLimit(energy.work, m.active), energyLimit(energy.originalWork, m.active)) || 1
+    }
+    this.solid = this.surface(mesh, energy?.work, this.energyLimit)
+    this.original = original && this.surface(original, energy?.originalWork, this.energyLimit)
     this.draw()
   }
   draw(fast = false) {
@@ -434,7 +445,7 @@ class Viewer {
     this.frame = requestAnimationFrame(() => {
       if (!this.mesh) return
       this.paint(this.canvas, this.solid, fast)
-      if (this.original) this.paint(this.reference, this.surface(this.original), fast)
+      if (this.original) this.paint(this.reference, this.original, fast)
     })
   }
   paint(canvas, surface, fast) {

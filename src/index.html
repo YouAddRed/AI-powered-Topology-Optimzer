@@ -256,9 +256,9 @@
           </div>
           <div class="tabs" role="group" aria-label="Model view">
             <button id="solid" class="active">Solid</button>
-            <button id="energy">Energy</button>
+            <button id="energy" title="Show strain energy. Turn on Compare to see both shapes.">Energy</button>
             <button id="domain">Domain</button>
-            <button id="compare">
+            <button id="compare" title="Compare the original and optimized shapes in Solid or Energy">
               <svg><use href="#splitIcon" /></svg>Compare
             </button>
           </div>
@@ -294,7 +294,7 @@
               <button id="done" hidden>Done</button>
             </div>
           </div>
-          <div id="heat" hidden>Low <span></span> High <small>Relative strain energy</small></div>
+          <div id="heat" hidden>Low <span></span> High <small id="heatLabel">Relative strain energy</small></div>
           <div id="notice" role="alert" hidden></div>
           <div id="progress"></div>
         </div>

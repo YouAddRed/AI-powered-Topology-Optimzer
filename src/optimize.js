@@ -322,6 +322,13 @@ function optimize(m,c,report=()=>{}) {
       }
     } catch(error) {refinement.error=error.message}
   }
+  report({stage:'original'})
+  try {
+    evaluate(m.active,true,'Original')
+    best.originalWork=Float32Array.from(energy)
+  } catch(error) {
+    best.originalError=error.message
+  }
   const {score,...geometry}=best
   return {...score,...geometry,results,history,refinement}
 }

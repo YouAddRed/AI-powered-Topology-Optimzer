@@ -54,7 +54,7 @@ let config,
   worker,
   imported,
   iterationHistory = [],
-  mode = 'solid',
+  mode = { layer: 'solid', compare: false },
   preview,
   refreshId
 let points = { supports: [] }
@@ -187,9 +187,10 @@ view.setVector = vector => {
 }
 function placementControls() {
   const tool = view.tool, count = points.supports.length
-  $('placement').hidden = !!worker || !model || mode === 'energy' || mode === 'compare'
+  const inspecting = mode.layer === 'energy' || mode.compare
+  $('placement').hidden = !!worker || !model || inspecting
   $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
-    !$('notice').hidden || mode === 'compare' || mode === 'energy'
+    !$('notice').hidden || inspecting
   $('placeForce').setAttribute('aria-pressed', tool === 'load')
   $('moveForce').setAttribute('aria-pressed', tool === 'load')
   $('addForce').setAttribute('aria-pressed', tool === 'add')
@@ -200,7 +201,7 @@ function placementControls() {
   $('undoPoint').hidden = !actions.length
   $('done').hidden = !tool
   $('pickHint').hidden = !tool || !!model?.issue
-  $('hint').hidden = !!tool || mode === 'energy' || mode === 'compare'
+  $('hint').hidden = !!tool || inspecting
   $('fixtures').disabled = !!tool
   if (tool) $('viewport').dataset.place = tool
   else delete $('viewport').dataset.place
@@ -227,7 +228,8 @@ function selectTool(tool) {
         study.scrollTop = editor.offsetTop
     }
   }
-  setMode(tool || !result ? 'domain' : previousMode)
+  if (tool || !result) setMode('domain')
+  else setMode(previousMode.layer, previousMode.compare)
 }
 $('placeForce').onclick = $('moveForce').onclick = () => selectTool('load')
 $('addForce').onclick = $('addHere').onclick = () => selectTool('add')
@@ -306,15 +308,23 @@ $('undoPoint').onclick = () => {
   refresh()
 }
 
-function setMode(id) {
-  mode = id
+function setMode(id, compare = false) {
+  if (id === 'domain') compare = false
+  if (result?.originalError) {
+    const unavailable = compare && id === 'energy'
+    if (unavailable) compare = false
+    message(unavailable ? 'Original energy unavailable. ' + result.originalError : '')
+  }
+  mode = { layer: id, compare }
   if (id !== 'domain') view.tool = null
   for (const tab of modes) {
-    $(tab).classList.toggle('active', tab === mode)
-    $(tab).setAttribute('aria-pressed', String(tab === mode))
+    const active = tab === 'compare' ? compare : tab === id
+    $(tab).classList.toggle('active', active)
+    $(tab).setAttribute('aria-pressed', String(active))
   }
   $('heat').hidden = id !== 'energy'
-  $('comparison').hidden = id !== 'compare'
+  $('heatLabel').textContent = compare ? 'Shared strain energy scale' : 'Relative strain energy'
+  $('comparison').hidden = !compare
   placementControls()
   if (!model) return
   if (id === 'domain' || (!result && !preview)) {
@@ -327,10 +337,8 @@ function setMode(id) {
     view.set(model, config, voxelMesh(model, preview, threshold))
     return
   }
-  if (id === 'compare') domainMesh ??= voxelMesh(model, model.active, 0.5)
-  const original = id === 'compare' ? domainMesh : null
-  const energy = id === 'energy' ? result.work : null
-  view.set(model, config, result.mesh, energy, original)
+  if (compare) domainMesh ??= voxelMesh(model, model.active, 0.5)
+  view.set(model, config, result.mesh, id === 'energy' ? result : null, compare ? domainMesh : null)
 }
 
 const divider = $('divider')
@@ -442,7 +450,7 @@ function refresh(sample = false) {
       const density = decode(data.density)
       const { mesh } = surface(model, density, data.curve, data.fraction ?? config.fraction)
       const stats = validateMesh(mesh)
-      result = { ...data, ...stats, mesh, work: decode(data.work) }
+      result = { ...data, ...stats, mesh, work: decode(data.work), originalWork: decode(data.originalWork) }
       iterationHistory = data.history
       $('state').textContent = 'Solved example'
     }
@@ -577,7 +585,7 @@ $('run').onclick = () => {
       $('progress').style.width = (85 * p.iter) / config.iterations + '%'
       if (p.density) {
         preview = p.density
-        if (mode === 'solid') setMode('solid')
+        if (mode.layer === 'solid') setMode('solid')
       }
       plotCompliance(iterationHistory)
     }
@@ -589,13 +597,17 @@ $('run').onclick = () => {
       $('state').textContent = 'Testing a refined surface'
       $('progress').style.width = '99%'
     }
+    if (p.stage === 'original') $('state').textContent = 'Solving original for comparison'
     if (p.stage === 'done') finish(p.solved)
     if (p.stage === 'error') finish(null, p.message)
   }
   worker.onerror = (e) => finish(null, e.message || 'The worker stopped. Try a coarser resolution.')
   worker.postMessage({ model, config })
 }
-for (const id of modes) $(id).onclick = () => setMode(id)
+for (const id of modes) $(id).onclick = () => {
+  if (id === 'compare') setMode(mode.layer === 'domain' ? 'solid' : mode.layer, !mode.compare)
+  else setMode(id, mode.compare)
+}
 $('iso').onclick = () => view.reset()
 $('plus').onclick = () => view.zoomBy(1.18)
 $('minus').onclick = () => view.zoomBy(1 / 1.18)
@@ -700,7 +712,7 @@ $('report').onclick = () => {
     $('contents').insertBefore(note, $('json'))
   }
   $('json').onclick = () => {
-    const { mesh, fill, work, density, ...scores } = result
+    const { mesh, fill, work, originalWork, density, ...scores } = result
     download(
       JSON.stringify(
         { config, grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, ...scores },
@@ -720,8 +732,10 @@ $('help').onclick = () =>
       '<p>Choose + Force and click each new location. Forces act together. Select F1 or another row and choose Move to reposition it. Choose Fix points to replace the preset support. Click a blue patch to remove it. Press Done or Escape to finish.</p>' +
       '<p>Loads &amp; supports sets patch diameter and the optional separate side case at F1. A grid change resets supports and projects each force back onto its chosen face.</p>' +
       '<p>Set the material budget and filter radius. A wider radius favors thicker members. Auto compares five curves and tests one refinement of the best surface. It keeps the change only if compliance falls without extra material.</p>' +
-      '<p>After a run, select Compare and drag the divider to reveal the original grid on the left and the result on the right. Use the arrow keys for smaller steps. Energy shows relative strain energy per cell.</p>' +
+      '<p>Turn on Compare and drag the divider. The original is on the left and the optimized part is on the right. Use the arrow keys for smaller steps.</p>' +
+      '<p>Choose Energy with Compare to see strain energy on both shapes under the same loads. Both sides use one color scale. Choose Solid to hide the colors or Compare again to hide the divider.</p>' +
       '<p>Export STL saves a closed triangular mesh. Dimensions round to the grid and the original STL origin resets.</p>' +
       '<p>This linear elastic model estimates stiffness. It does not check failure, buckling, fatigue or printability. Validate any load-bearing part independently.</p>'
   )
 loadPreset('beam', true)
+if (location.hash === '#energy-compare' && result) setMode('energy', true)
