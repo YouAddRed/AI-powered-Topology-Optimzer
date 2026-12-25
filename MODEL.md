@@ -16,7 +16,13 @@ Patch diameter is a fraction of the shorter grid dimension in the plane of the f
 
 Dragging the dot at an arrow's tail changes the two components in the viewing plane and preserves the component pointing toward the camera, subject to rounding. Arrow lengths scale nonlinearly to keep the handles visible. Use the numbers for exact magnitudes.
 
-For each patch the solver averages the displacement along its force direction using the same nodal weights as the load. The report retains the sign, so a negative value indicates motion against the force. The main deflection readout is the largest absolute value across these patches. Other points on the part may move farther. The energy colors show relative strain energy per cell across the selected cases. The color scale clips the top half percent to keep the rest visible.
+For each patch the solver averages the displacement along its force direction using the same nodal weights as the load. The report retains the sign, so a negative value indicates motion against the force. The main deflection readout is the largest absolute value across these patches. Other points on the part may move farther.
+
+## Compare strain energy
+
+After choosing the optimized surface, the solver analyzes the original design with every active cell filled. Both solves use the same grid, material, loads and supports. For imported STLs the original is the voxelized solid. If that extra solve fails, the optimized result stays available and the app explains why it cannot show the original energy.
+
+The colors show relative strain energy per cell summed across the load cases. Both shapes use one nonlinear scale. The upper end is the larger of the two 99.5th percentiles across the active design grid. Values above it share the hottest color. Red indicates concentrated energy and does not establish that a part will fail.
 
 ## Density search
 

@@ -34,6 +34,8 @@ python tests/placement.py
 
 The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
 
+The energy checks compare the original field against a separate full-solid solve. The browser test checks both canvases for heatmap colors, switches back to solid shading, checks the divider position and opens the `#energy-compare` example. The placement test exports a two-force study while both heatmaps are visible.
+
 To compare drag responsiveness, save an earlier build as `before.html` and run the following command.
 
 ```text

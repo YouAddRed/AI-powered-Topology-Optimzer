@@ -1,10 +1,10 @@
 # Forma 3D
 
-[Open Forma 3D in your browser](https://forma-topology.pages.dev/)
+[Open Forma 3D](https://forma-topology.pages.dev/) · [Compare strain energy before and after optimization](https://forma-topology.pages.dev/#energy-compare)
 
 Forma 3D uses a 3D finite element solver to find stiff shapes within a material budget. Import a solid STL or start with a preset, compare five curved surfaces, and export the selected mesh. Your model stays in the browser.
 
-![A cantilever study showing the fixed face, applied load, and optimized struts](Preview.png)
+![Strain energy on the original cantilever on the left and the optimized struts on the right](Preview.png)
 
 ## Run a study
 
@@ -22,7 +22,7 @@ Open **Forma3D.html** in a current desktop browser. The app runs locally. The HT
 4. Set **Material budget** to the percentage of the available volume to keep. Higher **Filter radius** values favor thicker members. **Auto** compares five curves and tests one adjustment to the winner. It keeps the change only if the surface passes the same checks and lowers compliance without using more material.
 5. Start with **Quick · 24** or **Standard · 32**. Choose **Run optimization**. The stepped preview shows the evolving density. The solver then checks the curved surfaces. You can stop a run at any time.
 6. Select **Compare** and drag the divider to reveal the original grid on the left and the optimized shape on the right. Both views rotate and zoom together. Use the arrow keys to move the divider and double-click it to recenter.
-7. Check **Energy** for concentrations of strain energy. Select **Compare curves** to inspect the refinement, read the displacement along each force and save the JSON report.
+7. Turn on **Energy** and **Compare** in either order. Both shapes use one color scale under the same loads. Blue indicates low strain energy and red indicates high strain energy. Choose **Solid** to hide the colors or **Compare** again to hide the original. Select **Compare curves** to inspect the refinement, read the displacement along each force and save the JSON report.
 8. Repeat at a higher resolution to check that important members remain connected. Select **Export STL** to save the selected solid. Export before changing settings. Edits clear the result.
 
 Use the circular arrow next to **Study setup** to restore the example. While you rotate or zoom a dense result, the viewer displays a lighter preview. At rest, the viewer and STL export use the full mesh.
