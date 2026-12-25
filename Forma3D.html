@@ -12,15 +12,15 @@
     <style>
       :root {
   color-scheme: light;
-  --bg: #f5f7fb;
+  --bg: #f3f4f1;
   --card: white;
-  --line: #dfe5ee;
-  --field: #f8fafd;
-  --soft: #627289;
-  --ink: #16243b;
-  --accent: #245be1;
-  --shadow: 0 2px 5px #203a5b09, 0 6px 18px #203a5b07;
-  --sky: radial-gradient(ellipse at 50% 40%, #fff 0%, #eef3fa 75%, #e8eff8);
+  --line: #d9dedb;
+  --field: #f7f8f6;
+  --soft: #5c6969;
+  --ink: #172526;
+  --accent: #19685e;
+  --shadow: 0 1px 3px #19262515;
+  --sky: #f2f4f2;
   font:
     14px 'Segoe UI Variable',
     'Segoe UI',
@@ -43,7 +43,7 @@ form {
 body {
   height: 100dvh;
   display: grid;
-  grid-template-rows: 68px minmax(0, 1fr);
+  grid-template-rows: 56px minmax(0, 1fr);
   min-height: 540px;
 }
 button,
@@ -53,8 +53,8 @@ select {
   color: inherit;
   font: inherit;
   background: var(--field);
-  border: 1px solid #d4ddea;
-  border-radius: 7px;
+  border: 1px solid #cdd4d0;
+  border-radius: 4px;
   transition:
     background 0.15s,
     border-color 0.15s;
@@ -90,8 +90,8 @@ button {
 button:enabled:hover,
 select:enabled:hover,
 input:not([type='range']):enabled:hover {
-  border-color: #93a9c6;
-  background-color: #edf3fd;
+  border-color: #91aba6;
+  background-color: #e9f2f0;
 }
 button:disabled {
   opacity: 0.46;
@@ -115,29 +115,36 @@ summary svg,
   stroke-linejoin: round;
 }
 header {
-  background: white;
-  border-bottom: 1px solid var(--line);
-  padding: 0 26px;
+  background: #172223;
+  color: white;
+  padding: 0 20px;
 }
+header button {
+  background: transparent;
+  border-color: #64706f;
+  height: 33px;
+}
+header button:enabled:hover, header #help:hover { background: #344241 }
+header #export { background: #eef4ef; color: #122523 }
+header #export:enabled:hover { background: white }
+header .sub { color: #b1bfbb; border-color: #475354; font-size: 13px }
+header #help { color: #b9c7c3 }
+.brand svg { color: #ff764a; width: 27px; height: 27px }
 .brand {
-  font-size: 23px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.9px;
   gap: 8px;
 }
-.brand b,
-.brand svg {
-  color: var(--accent);
-}
 .brand b {
-  font-weight: 650;
+  color: #d9e6e2;
+  font-weight: 400;
   margin-left: -4px;
 }
 .sub {
   border-left: 1px solid var(--line);
   margin-left: 9px;
   padding-left: 19px;
-  color: var(--soft);
 }
 #help {
   margin-left: auto;
@@ -150,12 +157,7 @@ header {
   border: 1px solid transparent;
 }
 #export {
-  background: var(--ink);
-  color: white;
   border-color: transparent;
-}
-#export:enabled:hover {
-  background: #2b405f;
 }
 main {
   display: grid;
@@ -165,12 +167,12 @@ main {
 }
 aside {
   display: grid;
-  grid-template-rows: 64px minmax(0, 1fr) auto;
+  grid-template-rows: 49px minmax(0, 1fr) auto;
   background: var(--card);
   border-right: 1px solid var(--line);
 }
 .panel-title {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.35px;
   padding: 0 19px 0 24px;
@@ -201,14 +203,14 @@ fieldset:disabled {
 .group,
 .more {
   display: grid;
-  gap: 16px;
-  padding: 21px 24px;
+  gap: 13px;
+  padding: 15px 21px;
   border-bottom: 1px solid var(--line);
 }
 .stack,
 .row,
 .triple {
-  color: #344762;
+  color: #344342;
   font-size: 13px;
 }
 .stack {
@@ -227,13 +229,13 @@ fieldset:disabled {
 }
 .triple label {
   gap: 0;
-  border: 1px solid #d4ddea;
+  border: 1px solid #cdd4d0;
   border-radius: 6px;
   background: var(--field);
   padding-left: 10px;
   font-size: 12px;
   font-weight: 600;
-  color: #6e7f98;
+  color: #576761;
 }
 .triple input {
   border: none;
@@ -242,7 +244,7 @@ fieldset:disabled {
 }
 input:not([type='range']),
 select {
-  color: #16243b;
+  color: #172526;
   min-width: 0;
   height: 35px;
   font-size: 13px;
@@ -257,6 +259,62 @@ input:not([type='range']) {
 .row > input:not([type='range']) {
   width: 40%;
 }
+#forceEditor {
+  gap: 8px;
+}
+.forceRow {
+  display: grid;
+  grid-template-columns: 35px repeat(3, minmax(0, 1fr)) 22px;
+  align-items: center;
+  gap: 5px;
+}
+.forceRow input[type=number] {
+  height: 31px;
+  padding: 0 5px;
+  font-size: 13px;
+}
+.forceRow button {
+  padding: 0;
+  height: 30px;
+  background: transparent;
+  border-color: transparent;
+}
+.forceRow button:last-child {
+  font-size: 18px;
+  color: var(--soft);
+  font-weight: 400;
+}
+.forceRow button:disabled { visibility: hidden }
+.axes {
+  text-align: right;
+  color: var(--soft);
+  font-size: 11px;
+  margin-bottom: -4px;
+}
+.axes span { padding-right: 6px }
+#forceList {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  max-height: 176px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#addForce, #moveForce {
+  height: 30px;
+  font-size: 12px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+#addForce { color: var(--accent); background: white }
+#forceEditor [aria-pressed=true] {
+  color: #ac380c;
+  background: #ffede3;
+  border-color: #ffc9a9;
+}
+.adjust { margin-top: 3px }
+.adjust #force { height: 30px; font-size: 13px; max-width: 106px }
+#forceLabel { white-space: nowrap }
 input::-webkit-inner-spin-button {
   appearance: none;
 }
@@ -287,7 +345,7 @@ h3 {
 output {
   color: var(--accent);
   font-weight: 600;
-  background: #edf3ff;
+  background: transparent;
   border-radius: 5px;
   padding: 2px 7px;
 }
@@ -295,7 +353,7 @@ input[type='range'] {
   width: 100%;
   border: none;
   height: 4px;
-  background: linear-gradient(to right, var(--accent) var(--value), #e1e7f1 var(--value));
+  background: linear-gradient(to right, var(--accent) var(--value), #dfe3e1 var(--value));
   margin: -3px 0 6px;
 }
 input[type='range']::-webkit-slider-thumb {
@@ -319,7 +377,7 @@ details {
   border-bottom: 1px solid var(--line);
 }
 summary {
-  padding: 17px 24px;
+  padding: 13px 21px;
   list-style: none;
   font-weight: 600;
   font-size: 14px;
@@ -328,7 +386,7 @@ summary::-webkit-details-marker {
   display: none;
 }
 summary svg {
-  color: #637997;
+  color: #53726e;
 }
 summary svg:last-child {
   margin-left: auto;
@@ -348,20 +406,20 @@ details[open] summary svg:last-child {
   border: 0;
 }
 .footer {
-  padding: 18px 24px;
+  padding: 14px 21px;
   border-top: 1px solid var(--line);
 }
 #run {
   background: var(--accent);
   font-size: 14px;
   color: white;
-  height: 45px;
+  height: 41px;
   border: none;
   width: 100%;
-  box-shadow: 0 2px 6px #245be127;
+  box-shadow: 0 2px 6px #19685e27;
 }
 #run:enabled:hover {
-  background: #124bc9;
+  background: #0b5149;
 }
 #run.running {
   background: #a43923;
@@ -409,7 +467,7 @@ canvas:active {
 }
 #heading {
   left: 30px;
-  top: 26px;
+  top: 22px;
   max-width: calc(100% - 390px);
   pointer-events: none;
 }
@@ -431,7 +489,7 @@ i {
   background: currentColor;
 }
 h1 {
-  font-size: clamp(22px, 1.95vw, 30px);
+  font-size: clamp(21px, 1.77vw, 26px);
   font-weight: 670;
   letter-spacing: -0.85px;
   margin: 0 0 8px;
@@ -449,16 +507,16 @@ h1 {
   padding: 4px;
   background: #ffffffed;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 6px;
   right: 25px;
   box-shadow: var(--shadow);
 }
 .tabs {
-  top: 27px;
+  top: 22px;
 }
 .tabs button,
 .tools button {
-  color: #52657d;
+  color: #536260;
   background: none;
   border: 0;
   padding: 0 13px;
@@ -468,7 +526,7 @@ h1 {
 }
 .tabs .active {
   color: var(--accent);
-  background: #e7efff;
+  background: #dfebe7;
   box-shadow: 0 1px 3px #1429590a;
 }
 .tools {
@@ -488,7 +546,7 @@ h1 {
   right: 26px;
   font-size: 12px;
   height: 30px;
-  color: #334c6a;
+  color: #394744;
   background: #ffffffed;
   box-shadow: var(--shadow);
   border-color: var(--line);
@@ -513,7 +571,7 @@ i + i {
   transform: translateX(-50%);
   white-space: nowrap;
   bottom: 29px;
-  color: #536480;
+  color: #556663;
   pointer-events: none;
   font-size: 12px;
 }
@@ -532,9 +590,9 @@ i + i {
   gap: 4px;
   padding: 4px;
   background: #fff;
-  border: 1px solid #d2ddeb;
-  border-radius: 11px;
-  box-shadow: 0 3px 12px #253e6814, 0 1px 2px #2f436515;
+  border: 1px solid #d0d7d2;
+  border-radius: 6px;
+  box-shadow: 0 2px 6px #182c261a;
 }
 .pickbar button {
   gap: 7px;
@@ -554,8 +612,8 @@ i + i {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#placeForce, [data-place="load"] {
-  --tool-color: #dd5913;
+#placeForce, #addHere, [data-place="load"], [data-place="add"] {
+  --tool-color: #c94a12;
   --tint: #fff0e5;
 }
 #placeSupport, [data-place="support"] {
@@ -587,9 +645,9 @@ i + i {
   translate: -50% 0;
   font-size: 12px;
   padding: 7px 11px;
-  border-radius: 7px;
+  border-radius: 4px;
   white-space: nowrap;
-  background: #142941ee;
+  background: #1c2728f5;
   color: white;
   pointer-events: none;
 }
@@ -598,13 +656,47 @@ i + i {
   font-variant-numeric: tabular-nums;
   padding: 9px 11px;
   background: var(--field);
-  border-radius: 7px;
+  border-radius: 4px;
   color: var(--soft);
   line-height: 1.55;
   white-space: pre-line;
 }
 [data-place] #scene { cursor: crosshair }
 [data-place] #scene:active { cursor: grabbing }
+#vectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  touch-action: none;
+  font-size: 11px;
+  font-weight: 650;
+}
+#vectors [data-force] {
+  pointer-events: visiblePainted;
+  cursor: grab;
+  touch-action: none;
+}
+#vectors:active [data-force] { cursor: grabbing }
+[data-place] #vectors [data-force] { pointer-events: none }
+[data-place="add"] #vectors [data-force] circle { pointer-events: visiblePainted }
+#vectors[inert] [data-force] { pointer-events: none }
+#vectorHint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 72px;
+  color: var(--soft);
+  pointer-events: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#gain {
+  color: var(--accent);
+  font-size: 12px;
+}
 #ghost {
   position: absolute;
   inset: 0;
@@ -653,7 +745,7 @@ i + i {
   pointer-events: none;
 }
 #results {
-  padding: 19px 30px 25px;
+  padding: 15px 26px 19px;
   background: var(--card);
   border-top: 1px solid var(--line);
 }
@@ -677,7 +769,7 @@ i + i {
 #metrics {
   display: grid;
   grid-template-columns: 1fr 1fr 1.14fr 1.35fr;
-  margin-top: 20px;
+  margin-top: 14px;
 }
 #metrics > div {
   display: grid;
@@ -695,12 +787,12 @@ i + i {
   padding-right: 0;
 }
 #metrics > div > span {
-  color: #52657d;
+  color: #536260;
   font-size: 13px;
   font-weight: 500;
 }
 strong {
-  font-size: clamp(18px, 1.6vw, 25px);
+  font-size: clamp(17px, 1.42vw, 23px);
   letter-spacing: -0.6px;
   font-weight: 600;
   white-space: nowrap;
@@ -721,7 +813,7 @@ dialog {
   border: 1px solid var(--line);
   color: var(--ink);
   background: var(--card);
-  border-radius: 14px;
+  border-radius: 7px;
   padding: 24px;
   width: min(550px, 94vw);
   font-size: 14px;
@@ -732,7 +824,7 @@ dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 #contents {
-  color: #344762;
+  color: #344342;
 }
 #close {
   font-size: 24px;
@@ -840,9 +932,7 @@ tr.best {
     font-size: 19px;
     gap: 5px;
   }
-  .brand svg {
-    width: 27px;
-  }
+  .brand b { margin-left: -1px }
   main {
     display: flex;
     flex-direction: column-reverse;
@@ -957,7 +1047,7 @@ tr.best {
 #ring {
   position: absolute;
   right: 15%;
-  width: 44px;
+  width: 36px;
   aspect-ratio: 1;
   top: 50%;
   translate: 0 -50%;
@@ -967,7 +1057,7 @@ tr.best {
 #ring:after {
   content: '';
   position: absolute;
-  inset: 6px;
+  inset: 4px;
   border-radius: inherit;
   background: white;
 }
@@ -1066,6 +1156,9 @@ tr.best {
   }
 }
 @media (max-width: 680px) {
+  #gain { display: none }
+  #vectorHint { bottom: 90px; font-size: 11px }
+  [data-place] .pickbar #placeForce svg, [data-place] .pickbar #placeSupport svg { display: none }
   #placement { bottom: 9px; left: 50% }
   .pickbar { gap: 1px; padding: 3px }
   .pickbar button { height: 32px; font-size: 12px; padding: 0 7px; gap: 4px }
@@ -1114,6 +1207,7 @@ tr.best {
   }
 }
 @media (max-width: 380px) {
+  [data-place] #undoPoint { padding: 0 4px }
   .pickbar button { padding: 0 4px }
   .pickbar svg { width: 16px }
   #help {
@@ -1189,10 +1283,9 @@ tr.best {
     </svg>
     <header>
       <div class="brand">
-        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
-          <path fill="currentColor" d="M3 10 18 2l15 8-15 8zM3 13l13.5 7v14L3 27z" />
-          <path fill="#769efe" d="M33 13 19.5 20v6L33 19zM27 25l-7.5 4v5l7.5-4z" /></svg
-        >Forma <b>3D</b>
+        <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="currentColor" d="M2 28 12 4h18l-2.6 6H16L8.5 28Zm10-5 4-10h10l-2.5 6h-5L17 23Z"/>
+        </svg>Forma <b>3D</b>
       </div>
       <span class="sub">Topology optimizer</span>
       <button class="icon" id="help" title="How it works" aria-label="How it works">
@@ -1248,6 +1341,18 @@ tr.best {
                 </select></label
               >
             </div>
+            <section id="forceEditor" class="group">
+              <div class="row"><h3>Forces</h3>
+                <button type="button" id="addForce" aria-pressed="false">+ Add force</button>
+              </div>
+              <div class="forceRow axes" aria-hidden="true"><span></span><span>X (N)</span><span>Y (N)</span><span>Z (N)</span></div>
+              <div id="forceList"></div>
+              <div class="row adjust">
+                <label for="force" id="forceLabel">Magnitude (N)</label>
+                <input id="force" type="number" min="0" max="100000000" step="any" required />
+                <button id="moveForce" type="button">Move F1</button>
+              </div>
+            </section>
             <div class="group">
               <h3>Optimization</h3>
               <label class="row" for="fraction"
@@ -1281,17 +1386,7 @@ tr.best {
                     <option value="points" id="pickedOption" hidden>Picked points</option>
                   </select></label
                 >
-                <label class="row">Load face<select id="face"></select></label>
-                <label class="row"
-                  >Force (N)<input
-                    id="force"
-                    type="number"
-                    min=".01"
-                    max="100000000"
-                    step="any"
-                    required
-                /></label>
-                <label class="row">Direction<select id="direction"></select></label>
+                <label class="row"><span id="faceLabel">Load face</span><select id="face"></select></label>
                 <div id="contactInfo" hidden></div>
                 <label class="row" for="u"><span id="axisU"></span><output id="uOut"></output></label>
                 <input type="range" id="u" min="0" max="100" />
@@ -1369,6 +1464,7 @@ tr.best {
               Original <svg><use href="#splitIcon" /></svg> Optimized <b id="saved"></b>
             </div>
           </div>
+          <svg id="vectors" aria-label="Forces on the model"></svg>
           <div id="heading">
             <h1 id="title">Cantilever beam</h1>
             <div class="meta">
@@ -1396,18 +1492,20 @@ tr.best {
             <svg><use href="#eye" /></svg><i></i>Fixed <i></i>Load
           </button>
           <div id="hint">
-            <svg><use href="#orbit" /></svg> Drag to orbit <b>·</b> Scroll to zoom
+            <svg><use href="#orbit" /></svg> Drag to orbit
           </div>
+          <div id="vectorHint">Drag an orange handle to change the force</div>
           <div id="placement">
             <span id="pickHint" role="status" hidden></span>
             <div class="pickbar" role="group" aria-label="Place loads and supports">
-              <button id="placeForce" title="Place the force on a surface" aria-pressed="false">
-                <svg><use href="#forceIcon" /></svg>Place force
+              <button id="placeForce" title="Move the selected force" aria-pressed="false">
+                <svg><use href="#forceIcon" /></svg><span id="moveLabel">Move F1</span>
               </button>
+              <button id="addHere" title="Add a force at another point" aria-pressed="false">+ Force</button>
               <button id="placeSupport" title="Click to add or remove fixed supports" aria-pressed="false">
                 <svg><use href="#fixIcon" /></svg>Fix points<span id="pointCount" hidden></span>
               </button>
-              <button id="undoPoint" title="Undo last placement" aria-label="Undo last placement" hidden>
+              <button id="undoPoint" title="Undo last edit" aria-label="Undo last edit" hidden>
                 <svg><use href="#undoIcon" /></svg>
               </button>
               <button id="done" hidden>Done</button>
@@ -1421,6 +1519,7 @@ tr.best {
           <div class="resultHead">
             <svg><use href="#graph" /></svg>
             <h2 id="resultTitle">Study results</h2>
+            <span id="gain"></span>
             <button id="report">Compare curves <span>↗</span></button>
           </div>
           <div id="metrics">
@@ -2008,19 +2107,23 @@ function problem(c,stl) {
   return model
 }
 
+function presetForce(c) {
+  const vector=[0,0,0]
+  vector[axisOf(c.direction)]=(c.direction[0]==='+'?1:-1)*c.force
+  return {face:c.face,u:c.u,v:c.v,vector,...c.points?.load}
+}
+
 function applyContacts(grid,c) {
-  const {nx,ny,nz,active}=grid
-  const {load,supports=[]}=c.points||{}
-  const {total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
-  const keep=new Uint8Array(active.length), fixed=new Set(), loads=new Map(),pads=[]
-  const sy=nx+1,sz=sy*(ny+1)
-  const nodes=(nx+1)*(ny+1)*(nz+1)
-  const axis=axisOf(c.face), positive=c.face[0]==='+'
-  const transverse=[0,1,2].filter(d=>d!==axis)
-  const patch=Math.max(.75,c.patch*Math.min(...transverse.map(d=>dims[d]))/2)
-  const loadFaces=[]
-  let nearest=Infinity
-  function addFace(i,pos,d,high,clamped){
+  const {nx,ny,nz,active,total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
+  const keep=new Uint8Array(active.length), fixed=new Set(), pads=[]
+  const sy=nx+1,sz=sy*(ny+1), nodes=sz*(nz+1)
+  const supports=c.points?.supports||[]
+  const targets=c.loads||[presetForce(c)]
+  const loads=targets.map(({vector})=>({
+    vector, magnitude:Math.hypot(...vector), weights:new Map(),center:[0,0,0],count:0
+  }))
+
+  function addFace(i,pos,d,high,load){
     const a=(d+1)%3,b=(d+2)%3
     for(let j=0;j<4;j++){
       const r=pos.slice()
@@ -2028,55 +2131,90 @@ function applyContacts(grid,c) {
       r[a]+=j&1
       r[b]+=j>>1
       const id=r[0]+sy*r[1]+sz*r[2]
-      if(clamped) fixed.add(id)
-      else loads.set(id,(loads.get(id)||0)+1)
+      if(load) load.weights.set(id,(load.weights.get(id)||0)+1)
+      else fixed.add(id)
     }
     const center=pos.map((v,k)=>v+(k===d?Number(high):.5))
-    pads.push({center,d,clamped})
+    if(load){
+      load.count++
+      for(let k=0;k<3;k++) load.center[k]+=center[k]
+    }
+    pads.push({center,d,clamped:!load})
     keep[i]=1
   }
-  function addPatch(point,clamped) {
-    const cells=patchCells(grid,point,c.patch)
-    for(const {i,pos} of cells) addFace(i,pos,axisOf(point.face),point.face[0]==='+',clamped)
+  function addPatch(point,load) {
+    for(const {i,pos} of patchCells(grid,point,c.patch))
+      addFace(i,pos,axisOf(point.face),point.face[0]==='+',load)
   }
-  for(const point of supports) addPatch(point,true)
-  if(load) addPatch(load,false)
-  const support=supports.length?null:c.support
-  if(!load || support) for(let i=0;i<active.length;i++) if(active[i]){
+  for(const point of supports) addPatch(point)
+  if(!supports.length) for(let i=0;i<active.length;i++) if(active[i]){
     const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
     const pos=[x,y,z]
     const edgeX=Math.min(x,nx-1-x)<Math.max(1,Math.round(nx*.09))
     const edgeY=Math.min(y,ny-1-y)<Math.max(1,Math.round(ny*.16))
-    if(support==='wall' && x===0) addFace(i,pos,0,false,true)
-    if(support==='right' && x===nx-1) addFace(i,pos,0,true,true)
-    if(support==='back' && y===ny-1) addFace(i,pos,1,true,true)
-    if(z===0 && (support==='base' || (support==='bridge' && edgeX) ||
-       (support==='corners' && edgeX && edgeY))) addFace(i,pos,2,false,true)
-    if(!load && (pos[axis]===(positive?dims[axis]-1:0) || !active[i+stride[axis]*(positive?1:-1)])){
-      const [a,b]=transverse
-      const dist=(pos[a]+.5-c.u*dims[a])**2+(pos[b]+.5-c.v*dims[b])**2+
+    if(c.support==='wall' && x===0) addFace(i,pos,0,false)
+    if(c.support==='right' && x===nx-1) addFace(i,pos,0,true)
+    if(c.support==='back' && y===ny-1) addFace(i,pos,1,true)
+    if(z===0 && (c.support==='base' || (c.support==='bridge' && edgeX) ||
+       (c.support==='corners' && edgeX && edgeY))) addFace(i,pos,2,false)
+  }
+  function addProjected({face,u,v},load) {
+    const axis=axisOf(face), positive=face[0]==='+'
+    const [a,b]=[0,1,2].filter(d=>d!==axis)
+    const patch=Math.max(.75,c.patch*Math.min(dims[a],dims[b])/2)
+    const faces=[]
+    let nearest=Infinity
+    for(let i=0;i<active.length;i++) if(active[i]){
+      const pos=[i%nx,Math.floor(i/nx)%ny,Math.floor(i/nx/ny)]
+      if(pos[axis]!==(positive?dims[axis]-1:0) && active[i+stride[axis]*(positive?1:-1)]) continue
+      const dist=(pos[a]+.5-u*dims[a])**2+(pos[b]+.5-v*dims[b])**2+
         (positive?dims[axis]-1-pos[axis]:pos[axis])**2
-      loadFaces.push({i,pos,dist})
+      faces.push({i,pos,dist})
       nearest=Math.min(nearest,dist)
     }
+    for(const {i,pos,dist} of faces) if(dist<=nearest+patch**2) addFace(i,pos,axis,positive,load)
   }
-  for(const {i,pos,dist} of loadFaces) if(dist<=nearest+patch**2) addFace(i,pos,axis,positive,false)
+  const forces=[new Float64Array(3*nodes)]
+  let issue,side
+  function distribute({weights,count},vector,f) {
+    for(const [node,weight] of weights) {
+      if(fixed.has(node)) issue='Force and support share a node. Move them apart or reduce the patch diameter.'
+      for(let d=0;d<3;d++) f[3*node+d]+=vector[d]*weight/(4*count)
+    }
+  }
+  for(const [index,load] of loads.entries()){
+    const target=targets[index]
+    if(target.cell) addPatch(target,load)
+    else addProjected(target,load)
+    if(!load.count) issue='Place F'+(index+1)+' on an exposed face.'
+    else {
+      for(let d=0;d<3;d++) load.center[d]/=load.count
+      distribute(load,load.vector,forces[0])
+    }
+    if(!(load.magnitude>=.01 && load.magnitude<=1e8))
+      issue='Set F'+(index+1)+' between 0.01 and 100,000,000 N.'
+  }
   const pinned=keep.reduce((a,b)=>a+b)
-  let issue
-  if(!loads.size||!fixed.size) issue='Set a force and at least one fixed support on the model.'
-  else if([...loads.keys()].some(n=>fixed.has(n))) issue='Force and support share a node. Move them apart or reduce the patch diameter.'
-  else if(pinned+0.012*total>=total*c.fraction) issue='The solid pads need more material. Increase the budget or reduce the patch diameter.'
-  const sum=[...loads.values()].reduce((a,b)=>a+b)
-  function forceVector(axis,force) {
-    const f=new Float64Array(3*nodes)
-    for(const [n,w] of loads) f[3*n+axis]=force*w/sum
-    return f
+  if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
+  if(!issue && !forces[0].some(Boolean)) issue='The forces cancel at every node. Move a force or change its direction.'
+  if(!issue && pinned+0.012*total>=total*c.fraction)
+    issue='The solid pads need more material. Increase the budget or reduce the patch diameter.'
+  if(c.secondary>0 && loads.length) {
+    const [x,y,z]=loads[0].vector.map(Math.abs)
+    side=y>Math.max(x,z)?0:1
+    const lateral=[0,0,0]
+    lateral[side]=loads[0].magnitude*c.secondary
+    forces.push(new Float64Array(3*nodes))
+    distribute(loads[0],lateral,forces[1])
   }
-  const main=axisOf(c.direction), sign=c.direction[0]==='+'?1:-1
-  const forces=[forceVector(main,sign*c.force)]
-  const side=main===1?0:1
-  if(c.secondary>0) forces.push(forceVector(side,c.secondary*c.force))
-  return {...grid,issue,keep,pinned,pads,fixed:[...fixed],forces,side,E:c.E,nu:c.nu}
+  return {...grid,issue,keep,pinned,pads,fixed:[...fixed],loads,forces,side,E:c.E,nu:c.nu}
+}
+
+function patchMotion(load,u) {
+  let motion=0
+  for(const [node,weight] of load.weights)
+    for(let d=0;d<3;d++) motion+=weight*u[3*node+d]*load.vector[d]
+  return motion/(4*load.count*load.magnitude)
 }
 
 function filterTable(m,radius) {
@@ -2158,7 +2296,10 @@ function optimize(m,c,report=()=>{}) {
       residual=Math.max(residual,solved.residual)
       const e=fe.energies(u[k])
       for(let i=0;i<n;i++) energy[i]+=e[i]
-      cases.push({...solved,deflection:solved.compliance/(c.force*(k?c.secondary:1))})
+      if(final) {
+        const motions=k?[solved.compliance/(m.loads[0].magnitude*c.secondary)]:m.loads.map(load=>patchMotion(load,u[k]))
+        cases.push({...solved,motions,deflection:Math.max(...motions.map(Math.abs))})
+      }
     }
     return {compliance,residual,cases}
   }
@@ -2172,22 +2313,53 @@ function optimize(m,c,report=()=>{}) {
   }
   rho=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
+  function candidate(curve,density,fraction) {
+    const {mesh,fill}=surface(m,density,curve,fraction)
+    const stats=validateMesh(mesh)
+    const volumeFraction=stats.volume/(m.total*m.pitch**3)
+    const score={curve,...stats,volumeFraction,...evaluate(fill,true,curve)}
+    return {score,mesh,density,fraction,fill:Float32Array.from(fill),
+      work:Float32Array.from(energy,(e,i)=>e*fill[i])}
+  }
   let best
   for(const curve of choices) {
     report({stage:'curve',curve,index:results.length,count:choices.length})
     try {
-      const {mesh,fill}=surface(m,rho,curve,c.fraction)
-      const stats=validateMesh(mesh)
-      const volume=stats.volume/(m.total*m.pitch**3)
-      const measured=evaluate(fill,true,curve)
-      const score={curve,...stats,volumeFraction:volume,...measured}
-      results.push(score)
-      if(!best || score.compliance<best.compliance) best={...score,mesh,fill:Float32Array.from(fill),
-        work:Float32Array.from(energy,(e,i)=>e*fill[i])}
+      const item=candidate(curve,rho,c.fraction)
+      results.push(item.score)
+      if(!best || item.score.compliance<best.score.compliance) best=item
     } catch(error) {results.push({curve,error:error.message})}
   }
   if(!best) throw Error('No curve passed. '+results[0].error)
-  return {...best,results,history,density:Float32Array.from(rho)}
+  let refinement
+  if(c.curve==='Auto') {
+    const {score,work,fill}=best
+    report({stage:'refine'})
+    const mean=score.compliance/(score.volumeFraction*m.total)
+    const {rows,col,val}=filter
+    const adjusted=rho.slice()
+    for(let i=0;i<n;i++) if(m.active[i] && !m.keep[i]){
+      let sum=0, mass=0
+      for(let j=rows[i];j<rows[i+1];j++){
+        sum+=val[j]*work[col[j]]
+        mass+=val[j]*fill[col[j]]
+      }
+      if(mass>0) adjusted[i]=clamp(rho[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
+    }
+    refinement={before:score.compliance,volumeBefore:score.volumeFraction,accepted:false}
+    try {
+      const trial=candidate(score.curve,adjusted,Math.min(c.fraction,score.volumeFraction)*.9995)
+      refinement.after=trial.score.compliance
+      refinement.volumeAfter=trial.score.volumeFraction
+      if(trial.score.volumeFraction<=Math.min(c.fraction,score.volumeFraction) && trial.score.compliance<score.compliance) {
+        refinement.accepted=true
+        results[results.indexOf(score)]=trial.score
+        best=trial
+      }
+    } catch(error) {refinement.error=error.message}
+  }
+  const {score,...geometry}=best
+  return {...score,...geometry,results,history,refinement}
 }
 
     </script>
@@ -2196,7 +2368,7 @@ function optimize(m,c,report=()=>{}) {
 
 function samePoint(a, b) {
   if (!a || !b) return !a && !b
-  return a.face === b.face && a.cell.every((v, d) => v === b.cell[d])
+  return a.face === b.face && a.cell.every((v, d) => v === b.cell?.[d])
 }
 
 function pointCenter({ cell, face }, pitch) {
@@ -2448,9 +2620,44 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
 }
 
 class Viewer {
-  constructor(canvas, reference) {
+  constructor(canvas, reference, vectors) {
     this.reference = reference
     this.canvas = canvas
+    this.vectors = vectors
+    vectors.onpointerdown = e => {
+      const target = e.target.closest('[data-force]')
+      if (!target || !e.isPrimary || e.button !== 0 || this.drag || vectors.hasAttribute('inert')) return
+      const index = +target.dataset.force
+      const vector = this.m.loads[index].vector
+      vectors.setPointerCapture(e.pointerId)
+      this.drag = { id:e.pointerId, index, start:vector, vector, x:e.clientX, y:e.clientY, scale:+target.dataset.scale }
+      this.selectForce(index)
+    }
+    vectors.onpointermove = e => {
+      const { drag, basis } = this
+      if (drag?.id !== e.pointerId) return
+      const dx = drag.x-e.clientX, dy = drag.y-e.clientY
+      if (!drag.moved && Math.hypot(dx,dy) < 3) return
+      drag.moved = true
+      drag.vector = drag.start.map((n,i) => {
+        const delta = (dx*(i === 2 ? 0 : basis[i]) + dy*basis[2+i])/drag.scale
+        return +((n+delta).toPrecision(5))
+      })
+      this.arrows()
+    }
+    vectors.onpointerup = e => {
+      const { drag } = this
+      if (drag?.id !== e.pointerId) return
+      this.drag = null
+      const magnitude = Math.hypot(...drag.vector)
+      if (drag.moved && magnitude >= .01 && magnitude <= 1e8) this.setVector(drag.vector)
+      else this.arrows()
+    }
+    vectors.onlostpointercapture = () => {
+      if (!this.drag) return
+      this.drag = null
+      this.arrows()
+    }
     this.buffer = document.createElement('canvas')
     this.scratch = {}
     this.surfaces = new WeakMap()
@@ -2512,6 +2719,49 @@ class Viewer {
     if (samePoint(point, this.hovered)) return
     this.hovered = point
     this.showPatch(point)
+  }
+  arrows() {
+    if (!this.basis || !this.mesh || !this.overlays) {
+      this.vectors.replaceChildren()
+      return
+    }
+    const { m, basis, canvas, drag } = this
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    const labels = []
+    const arrow = (center, vector, index) => {
+      const [x,y] = this.project(...center.map(v => v*m.pitch))
+      const force = Math.hypot(...vector)
+      if (!force || !Number.isFinite(force)) return ''
+      const scale = drag?.index === index ? drag.scale : Math.min(80,h*.135)*clamp(Math.sqrt(force/200),.55,1.6)/force
+      const dx = scale*(vector[0]*basis[0] + vector[1]*basis[1])
+      const dy = scale*(vector[0]*basis[2] + vector[1]*basis[3] + vector[2]*basis[4])
+      const length = Math.hypot(dx,dy)
+      const a = x-dx, b = y-dy
+      const text = (index === -1 ? 'Side' : 'F'+(index+1)) + '  ' + (+force.toPrecision(4)) + ' N'
+      const width = text.length*6.6 + 12
+      const tx = clamp(a, width/2+4, w-width/2-4)
+      let ty = clamp(b+(dy<0?24:-24),20,h-20)
+      for (const label of labels) if (Math.abs(label.x-tx)<width && Math.abs(label.y-ty)<23)
+        ty = label.y+(ty>h/2?-25:25)
+      labels.push({x:tx,y:ty})
+      const color = index === -1 ? '#815226' : index === this.selected ? '#e54b12' : '#ad4316'
+      const head = length < 5 ? '' :
+        '<path transform="translate('+x+' '+y+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')" d="M0 0 -13 -5 -13 5Z"/>'
+      return '<g fill="'+color+'" '+(index===-1?'':'data-force="'+index+'" data-scale="'+scale+'"')+'>' +
+        '<line x1="'+a+'" y1="'+b+'" x2="'+x+'" y2="'+y+'" stroke="'+color+'" stroke-width="3"/>'+head+
+        '<circle cx="'+a+'" cy="'+b+'" r="7" stroke="white" stroke-width="2"/>'+
+        '<circle cx="'+a+'" cy="'+b+'" r="13" fill="transparent"/>'+
+        '<rect x="'+(tx-width/2)+'" y="'+(ty-11)+'" width="'+width+'" height="22" rx="4"/>'+
+        '<text x="'+tx+'" y="'+(ty+4)+'" fill="white" text-anchor="middle">'+text+'</text></g>'
+    }
+    const items = m.loads.map((load,i) => load.count ?
+      arrow(load.center, drag?.index === i ? drag.vector : load.vector, i) : '')
+    if (this.c.secondary && m.loads[0].count) {
+      const side = [0,0,0]
+      side[m.side] = this.c.secondary*m.loads[0].magnitude
+      items.push(arrow(m.loads[0].center,side,-1))
+    }
+    this.vectors.innerHTML = items.join('')
   }
   reset(yaw = 0.53, el = 0.32) {
     this.yaw = yaw
@@ -2659,15 +2909,10 @@ class Viewer {
     }
     ctx.drawImage(buffer, 0, 0, W, H)
     if (this.overlays) {
-      const load = [0, 0, 0]
-      let total = 0
       for (const { center, d, clamped } of m.pads) {
         const a = (d + 1) % 3,
           b = (d + 2) % 3
-        if (!clamped) {
-          total++
-          for (let k = 0; k < 3; k++) load[k] += center[k] * m.pitch
-        }
+
         ctx.beginPath()
         for (let i = 0; i < 4; i++) {
           const p = center.slice()
@@ -2698,53 +2943,10 @@ class Viewer {
         ctx.font = '600 11px Segoe UI, sans-serif'
         ctx.fillText(index + 1, x, y + 4)
       }
-      const base = total ? at(...load.map((x) => x / total)) : null
-      const arrow = (d, sign, amount) => {
-        const dx = d === 2 ? 0 : basis[d],
-          dy = basis[d + 2],
-          len = Math.hypot(dx, dy)
-        const ux = (sign * dx) / (len || 1),
-          uy = (sign * dy) / (len || 1)
-        const color = '#ff761c'
-        const x = base[0],
-          y = base[1],
-          r = Math.min(78, H * 0.145)
-        const tip = [x - r * ux, y - r * uy]
-        if (len > 0.04) {
-          line(tip, [x, y], color, 3)
-          ctx.beginPath()
-          ctx.moveTo(x, y)
-          ctx.lineTo(x - 15 * ux + 6 * uy, y - 15 * uy - 6 * ux)
-          ctx.lineTo(x - 15 * ux - 6 * uy, y - 15 * uy + 6 * ux)
-          ctx.fillStyle = color
-          ctx.fill()
-        } else {
-          ctx.beginPath()
-          ctx.arc(x, y, 6, 0, Math.PI * 2)
-          ctx.strokeStyle = color
-          ctx.stroke()
-        }
-        ctx.font = '600 13px Segoe UI, sans-serif'
-        ctx.textAlign = 'center'
-        ctx.fillStyle = color
-        const label = amount + ' N'
-        const tx = clamp(tip[0] - ux * 22, 32, W - 32),
-          ty = clamp(tip[1] - uy * 16 + 4, 26, H - 26)
-        const width = ctx.measureText(label).width + 16
-        ctx.fillStyle = '#fff3e9'
-        ctx.beginPath()
-        ctx.roundRect(tx - width / 2, ty - 16, width, 23, 6)
-        ctx.fill()
-        ctx.strokeStyle = '#ffc49e'
-        ctx.lineWidth = 1
-        ctx.stroke()
-        ctx.fillStyle = '#ad4108'
-        ctx.fillText(label, tx, ty)
-      }
-      if (total) {
-        arrow('XYZ'.indexOf(c.direction[1]), c.direction[0] === '+' ? 1 : -1, c.force)
-        if (c.secondary) arrow(m.side, 1, +(c.force * c.secondary).toFixed(2))
-      }
+    }
+    if (canvas === this.canvas) {
+      this.basis = basis
+      this.arrows()
     }
     ctx.font = 'bold 10px Consolas, monospace'
     ctx.textAlign = 'center'
@@ -2764,7 +2966,7 @@ class Viewer {
       'use strict'
 
 const $ = (id) => document.getElementById(id)
-const view = new Viewer($('scene'), $('original'))
+const view = new Viewer($('scene'), $('original'), $('vectors'))
 const modes = ['solid', 'energy', 'domain', 'compare']
 const presets = {
   beam: defaults,
@@ -2799,28 +3001,15 @@ const presets = {
 }
 const materials = { Aluminum: [69000, 0.33], Steel: [200000, 0.3], Polymer: [2500, 0.36] }
 const ranges = ['fraction', 'u', 'v', 'patch', 'radius']
-const fieldIds = [
-  'support',
-  'face',
-  'direction',
-  'resolution',
-  'force',
-  'secondary',
-  'E',
-  'nu',
-  'iterations',
-  'curve',
-  ...ranges,
-]
-const percentFields = ['fraction', 'u', 'v', 'patch']
+const fieldIds = ['support', 'resolution', 'secondary', 'E', 'nu', 'iterations', 'curve', 'fraction', 'patch', 'radius']
+const percentFields = ['fraction', 'patch']
 const dimIds = ['x', 'y', 'z']
 const pretty = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 const precision = (n) =>
   n < 0.0001 || n >= 10000 ? n.toExponential(2) : Number(n.toPrecision(4)).toString()
 for (const curve of curves) $('curve').add(new Option(curve, curve))
-for (const id of ['face', 'direction'])
-  for (const axis of ['X', 'Y', 'Z'])
-    for (const sign of ['+', '-']) $(id).add(new Option((sign === '-' ? '−' : '+') + axis, sign + axis))
+for (const axis of 'XYZ')
+  for (const sign of ['+', '-']) $('face').add(new Option((sign === '-' ? '−' : '+') + axis, sign + axis))
 
 let config,
   model,
@@ -2833,7 +3022,8 @@ let config,
   mode = 'solid',
   preview,
   refreshId
-let points = { load: null, supports: [] }
+let points = { supports: [] }
+let loads = [], selected = 0
 let supportPreset, previousMode, clearedPoints
 const actions = []
 function solveStudy({ data }) {
@@ -2866,7 +3056,8 @@ function labels() {
   const [a, b] = [...'XYZ'].filter((x) => x !== $('face').value[1])
   $('axisU').textContent = a + ' position'
   $('axisV').textContent = b + ' position'
-  $('secondLabel').textContent = 'Side case (+' + ($('direction').value[1] === 'Y' ? 'X' : 'Y') + ')'
+  const [x, y, z] = loads[0].vector.map(Math.abs)
+  $('secondLabel').textContent = 'F1 side case (+' + (y > Math.max(x, z) ? 'X' : 'Y') + ')'
   $('materialLabel').textContent = $('material').value
   $('title').textContent = $('preset').selectedOptions[0].textContent
 }
@@ -2874,10 +3065,10 @@ function labels() {
 function readConfig() {
   if (!$('study').checkValidity())
     throw Error('Check the highlighted settings and enter values within range.')
-  const c = { dimensions: dimIds.map((id) => +$(id).value), points }
+  const c = { dimensions: dimIds.map((id) => +$(id).value), points, loads }
   for (const id of fieldIds) {
     const v = $(id).value
-    if (['support', 'face', 'direction', 'curve'].includes(id)) c[id] = v
+    if (id === 'support' || id === 'curve') c[id] = v
     else c[id] = percentFields.includes(id) ? v / 100 : Number(v)
   }
   return c
@@ -2891,10 +3082,83 @@ function pointLabel(point) {
   const mm = pointCenter(point, grid.pitch)
   return point.face + '  ·  ' + mm.map((v, i) => 'XYZ'[i] + ' ' + pretty(v)).join('   ') + ' mm'
 }
+function saveEdit() {
+  actions.push({ points, loads, selected })
+}
+function selectForce(index) {
+  selected = index
+  const load = loads[index]
+  $('face').value = load.face
+  $('u').value = Math.round(load.u * 100)
+  $('v').value = Math.round(load.v * 100)
+  $('force').value = +Math.hypot(...load.vector).toPrecision(7)
+  $('force').setAttribute('aria-label', 'F' + (index+1) + ' magnitude in newtons')
+  $('faceLabel').textContent = 'F' + (index+1) + ' face'
+  $('moveLabel').textContent = $('moveForce').textContent = 'Move F' + (index+1)
+  Array.from($('forceList').children).forEach((row, i) => {
+    row.querySelector('button').setAttribute('aria-pressed', index === i)
+  })
+  const list = $('forceList'), row = list.children[index]
+  if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
+  if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+    list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
+  labels()
+  view.selected = index
+  view.arrows()
+}
+function editLoads() {
+  const list = $('forceList')
+  if (list.children.length !== loads.length) {
+    list.replaceChildren()
+    loads.forEach((load, i) => {
+      const row = document.createElement('div')
+      row.className = 'forceRow'
+      row.innerHTML = '<button type="button" title="Select F' + (i+1) + '">F' + (i+1) + '</button>' +
+        [...'XYZ'].map((axis, d) => '<input type="number" data-axis="' + d +
+          '" min="-100000000" max="100000000" required step="any" aria-label="F' + (i+1) + ' ' + axis + ' in newtons">').join('') +
+        '<button type="button" aria-label="Remove F' + (i+1) + '" title="Remove force">×</button>'
+      row.firstElementChild.onclick = () => selectForce(i)
+      row.lastElementChild.disabled = loads.length === 1
+      row.lastElementChild.onclick = () => {
+        saveEdit()
+        loads = loads.filter((_, k) => k !== i)
+        selected = Math.max(0, selected - Number(i <= selected))
+        editLoads()
+        refresh()
+      }
+      row.onfocusin = e => {
+        if (e.target.tagName === 'INPUT' && i !== selected) selectForce(i)
+      }
+      list.append(row)
+    })
+  }
+  loads.forEach((load, i) => {
+    load.vector.forEach((n, d) => {
+      list.children[i].children[d+1].value = +n.toPrecision(7)
+    })
+  })
+  selectForce(selected)
+}
+function updateLoad(change) {
+  loads = loads.map((load, i) => i === selected ? { ...load, ...change } : load)
+}
+view.selectForce = selectForce
+view.setVector = vector => {
+  if (worker) return
+  saveEdit()
+  updateLoad({vector})
+  editLoads()
+  refresh()
+}
 function placementControls() {
   const tool = view.tool, count = points.supports.length
   $('placement').hidden = !!worker || !model || mode === 'energy' || mode === 'compare'
+  $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
+    !$('notice').hidden || mode === 'compare' || mode === 'energy'
   $('placeForce').setAttribute('aria-pressed', tool === 'load')
+  $('moveForce').setAttribute('aria-pressed', tool === 'load')
+  $('addForce').setAttribute('aria-pressed', tool === 'add')
+  $('addHere').setAttribute('aria-pressed', tool === 'add')
   $('placeSupport').setAttribute('aria-pressed', tool === 'support')
   $('pointCount').hidden = !count
   $('pointCount').textContent = count
@@ -2905,9 +3169,10 @@ function placementControls() {
   $('fixtures').disabled = !!tool
   if (tool) $('viewport').dataset.place = tool
   else delete $('viewport').dataset.place
-  $('contactInfo').hidden = !grid || (!points.load && !count)
+  const placed = loads.filter(f => f.cell)
+  $('contactInfo').hidden = !grid || (!placed.length && !count)
   if (!$('contactInfo').hidden) {
-    const lines = points.load ? ['Force on ' + pointLabel(points.load)] : []
+    const lines = loads.flatMap((f,i) => f.cell ? ['Force on ' + pointLabel(f) + ' · F' + (i+1)] : [])
     points.supports.forEach((p, i) => lines.push('Fixed ' + (i + 1) + ' on ' + pointLabel(p)))
     $('contactInfo').textContent = lines.join('\n')
   }
@@ -2920,12 +3185,17 @@ function selectTool(tool) {
   if (tool) {
     view.overlays = true
     $('fixtures').setAttribute('aria-pressed', 'true')
-    $('loads').open = true
-    if (innerWidth > 860) $('study').scrollTop = $('loads').offsetTop
+    if (innerWidth <= 860) $('viewport').scrollIntoView({block:'center'})
+    else if (tool !== 'support') {
+      const editor = $('forceEditor'), study = $('study')
+      if (editor.offsetTop < study.scrollTop || editor.offsetTop + editor.offsetHeight > study.scrollTop + study.clientHeight)
+        study.scrollTop = editor.offsetTop
+    }
   }
   setMode(tool || !result ? 'domain' : previousMode)
 }
-$('placeForce').onclick = () => selectTool('load')
+$('placeForce').onclick = $('moveForce').onclick = () => selectTool('load')
+$('addForce').onclick = $('addHere').onclick = () => selectTool('add')
 $('placeSupport').onclick = () => selectTool('support')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
@@ -2946,7 +3216,8 @@ function supportIndex(point, cells) {
 view.showPatch = (point) => {
   if (!point) {
     $('patchOutline').removeAttribute('d')
-    $('pickHint').textContent = view.tool === 'load' ? 'Click a face to move the force · Drag to orbit'
+    $('pickHint').textContent = view.tool === 'load' ? 'Click a face to move F' + (selected+1) + ' · Drag to orbit'
+      : view.tool === 'add' ? 'Click a face to add F' + (loads.length+1) + ' · Drag to orbit'
       : points.supports.length ? 'Click to add or remove a fixed point · Drag to orbit'
         : 'Click a face to replace the preset support'
     return
@@ -2972,16 +3243,18 @@ view.showPatch = (point) => {
 }
 view.place = (point) => {
   if (worker || !grid) return
-  if (view.tool === 'load' && samePoint(point, points.load)) return
-  actions.push({ points, face: $('face').value, u: $('u').value, v: $('v').value })
-  if (view.tool === 'load') {
+  if (view.tool === 'load' && samePoint(point, loads[selected])) return
+  saveEdit()
+  if (view.tool !== 'support') {
     const dims = [grid.nx, grid.ny, grid.nz]
-    const [u, v] = point.cell.map((n, i) => Math.round((n + 0.5) * 100 / dims[i]))
+    const [u, v] = point.cell.map((n, i) => (n + 0.5) / dims[i])
       .filter((_, i) => i !== axisOf(point.face))
-    $('face').value = point.face
-    $('u').value = u
-    $('v').value = v
-    setPoints({ ...points, load: point })
+    const load = { ...point, u, v, vector: loads[selected].vector }
+    if (view.tool === 'add') {
+      selected = loads.length
+      loads = [...loads,load]
+    } else updateLoad(load)
+    editLoads()
   } else {
     const { supports } = points
     const index = supportIndex(point, patchCells(grid, point, config.patch))
@@ -2992,7 +3265,9 @@ view.place = (point) => {
 $('undoPoint').onclick = () => {
   const previous = actions.pop()
   setPoints(previous.points)
-  for (const id of ['face', 'u', 'v']) $(id).value = previous[id]
+  loads = previous.loads
+  selected = previous.selected
+  editLoads()
   refresh()
 }
 
@@ -3085,7 +3360,10 @@ function metrics() {
   $('saved').textContent = result ? pretty(100 * (1 - fraction)) + '% less material' : ''
   $('deflect').textContent = result ? precision(result.cases[0].deflection) : '—'
   $('deflectUnit').hidden = !result
-  $('defText').textContent = result?.cases.length > 1 ? 'Primary load patch' : 'At load patch'
+  $('defText').textContent = loads.length > 1 ? 'Largest along a force' : 'At load patch'
+  const refinement = result?.refinement
+  $('gain').textContent = refinement?.accepted ?
+    (100*(1-refinement.after/refinement.before)).toFixed(2) + '% lower compliance after refinement' : ''
   $('winner').textContent = result?.curve ?? '—'
   $('triangles').textContent = result ? pretty(result.triangles) + ' triangles' : 'Awaiting solve'
   $('resultTitle').textContent = worker ? 'Optimizing' : result ? 'Study results' : 'Study targets'
@@ -3095,6 +3373,7 @@ function metrics() {
 
 function busy(running) {
   for (const id of ['import', 'settings', 'restore']) $(id).disabled = running
+  $('vectors').toggleAttribute('inert', running)
   $('runLabel').textContent = running ? 'Stop optimization' : 'Run optimization'
   $('run').classList.toggle('running', running)
   $('progress').style.width = '0%'
@@ -3116,7 +3395,7 @@ function refresh(sample = false) {
       message(model.issue)
       $('state').textContent = 'Check setup'
     } else if (clearedPoints) {
-      message('The grid changed. Pick the force and support positions again.')
+      message('Grid changed. Check force locations and reselect fixed points.')
     }
     clearedPoints = false
     const { nx, ny, nz, total, pitch } = model
@@ -3126,7 +3405,7 @@ function refresh(sample = false) {
       const data = JSON.parse($('sample').textContent)
       const decode = (s) => new Float32Array(Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0)).buffer)
       const density = decode(data.density)
-      const { mesh } = surface(model, density, data.curve, config.fraction)
+      const { mesh } = surface(model, density, data.curve, data.fraction ?? config.fraction)
       const stats = validateMesh(mesh)
       result = { ...data, ...stats, mesh, work: decode(data.work) }
       iterationHistory = data.history
@@ -3141,6 +3420,7 @@ function refresh(sample = false) {
     view.tool = null
     setMode('domain')
     view.mesh = null
+    view.arrows()
     $('scene').width = $('scene').width
   }
   $('run').disabled = !model || !!model.issue
@@ -3150,7 +3430,7 @@ function refresh(sample = false) {
 function clearGrid() {
   grid = domainMesh = null
   actions.length = 0
-  setPoints({load: null, supports: []})
+  setPoints({supports: []})
   view.tool = null
   view.hit = null
 }
@@ -3160,6 +3440,9 @@ function loadPreset(name, sample = false) {
   clearedPoints = false
   clearGrid()
   fields(presets[name])
+  loads = [presetForce(presets[name])]
+  selected = 0
+  editLoads()
   if (sample) {
     $('loads').open = false
     $('study').scrollTop = 0
@@ -3173,15 +3456,32 @@ $('study').oninput = (e) => {
     loadPreset(e.target.value)
     return
   }
-  if (dimIds.includes(id) || id === 'resolution') {
-    if (points.load || points.supports.length) clearedPoints = true
+  if (e.target.dataset.axis !== undefined) {
+    const vector = loads[selected].vector.slice()
+    vector[+e.target.dataset.axis] = Number(e.target.value)
+    updateLoad({vector})
+    $('force').value = +Math.hypot(...vector).toPrecision(7)
+    actions.length = 0
+  } else if (id === 'force') {
+    if (e.target.validity.valid) {
+      const current = loads[selected].vector
+      const n = Math.hypot(...current)
+      const vector = n ? current.map(v => v*Number(e.target.value)/n) : [0,0,-Number(e.target.value)]
+      updateLoad({vector})
+      const row = $('forceList').children[selected]
+      vector.forEach((v,i) => row.children[i+1].value = +v.toPrecision(7))
+      actions.length = 0
+    }
+  } else if (dimIds.includes(id) || id === 'resolution') {
+    if (loads.some(f => f.cell) || points.supports.length) clearedPoints = true
+    loads = loads.map(({vector,face,u,v}) => ({vector,face,u,v}))
     clearGrid()
   } else if (id === 'support') {
     supportPreset = $('support').value
     setPoints({ ...points, supports: [] })
     actions.length = 0
   } else if (id === 'face' || id === 'u' || id === 'v') {
-    setPoints({ ...points, load: null })
+    updateLoad({cell:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
     actions.length = 0
   }
   if (id === 'material' && materials[e.target.value]) {
@@ -3195,7 +3495,14 @@ $('study').oninput = (e) => {
   $('run').disabled = true
   toggleResultActions(false)
   clearTimeout(refreshId)
-  refreshId = setTimeout(() => refresh(), e.target.type === 'range' ? 65 : 0)
+  const delay = e.target.type === 'range' ? 65 : e.target.validity.valid ? 0 : 500
+  refreshId = setTimeout(() => refresh(), delay)
+}
+$('force').onblur = () => {
+  if (!$('force').validity.valid) {
+    $('force').value = +Math.hypot(...loads[selected].vector).toPrecision(7)
+    refresh()
+  }
 }
 $('study').onsubmit = (e) => e.preventDefault()
 $('restore').onclick = () => loadPreset('beam', true)
@@ -3243,6 +3550,10 @@ $('run').onclick = () => {
       $('state').textContent = 'Checking ' + p.curve
       $('progress').style.width = 85 + (14 * p.index) / p.count + '%'
     }
+    if (p.stage === 'refine') {
+      $('state').textContent = 'Testing a refined surface'
+      $('progress').style.width = '99%'
+    }
     if (p.stage === 'done') finish(p.solved)
     if (p.stage === 'error') finish(null, p.message)
   }
@@ -3259,6 +3570,7 @@ $('fitView').onclick = () => {
 }
 $('fixtures').onclick = () => {
   view.overlays = !view.overlays
+  placementControls()
   $('fixtures').setAttribute('aria-pressed', view.overlays)
   view.draw()
 }
@@ -3320,15 +3632,23 @@ $('report').onclick = () => {
   )
   modal(
     'Curve comparison',
-    '<p>Lower compliance means less movement under the specified loads. Each candidate gets a new elasticity solve on the same grid.</p>' +
+    '<p>Lower compliance means a stiffer response to the same forces. The solver applies all numbered forces together.</p>' +
       '<table><tr><th>Curve</th><th>Material</th><th>Compliance (N·mm)</th></tr>' +
       rows.join('') +
       '</table>' +
+      (result.refinement ? '<p>Refinement ' +
+        (result.refinement.accepted ? 'reduced compliance from ' + precision(result.refinement.before) +
+          ' to ' + precision(result.refinement.after) + ' N·mm at equal or lower volume.'
+          : 'kept the original surface. The trial ' + (result.refinement.error ?
+            'failed the geometry or solver checks.' : 'did not improve stiffness within the material budget.')) + '</p>' : '') +
+      (loads.length > 1 ? result.cases[0].motions.map((v,i) =>
+        '<p>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) +
+        ' N · Displacement along force ' + Number(v.toPrecision(5)) + ' mm</p>').join('') : '') +
       result.cases
         .map(
           (r, k) =>
             '<p>' +
-            (k ? 'Side' : 'Primary') +
+            (k ? 'Side' : loads.length>1 ? 'Largest primary' : 'Primary') +
             ' load deflection &nbsp; ' +
             precision(r.deflection) +
             ' mm</p>'
@@ -3361,9 +3681,10 @@ $('help').onclick = () =>
   modal(
     'Run a study',
     '<p>Choose a design space or import a single closed STL in millimeters. Grid resolution sets the number of cells along its longest side. Thin details may disappear.</p>' +
-      '<p>Choose Place force or Fix points. Click the original shape to place a patch. Drag to rotate it. The first fixed point replaces the preset support. Click the same cell again to remove it. Select Done or press Escape to exit.</p>' +
-      '<p>Use Loads &amp; supports to change force, direction and patch diameter. Blue patches stay fixed. Orange shows the load. Changing the grid clears picked points. The optional side force runs as a separate load case.</p>' +
-      '<p>Set the material budget and filter radius. A wider radius favors thicker members. Auto compares five curved surfaces after the density search. Fine grids and extra load cases take longer.</p>' +
+      '<p>Drag the orange dot to change a force in the current view. Rotate the part to change the third component, or type signed X, Y and Z values in newtons.</p>' +
+      '<p>Choose + Force and click each new location. Forces act together. Select F1 or another row and choose Move to reposition it. Choose Fix points to replace the preset support. Click a blue patch to remove it. Press Done or Escape to finish.</p>' +
+      '<p>Loads &amp; supports sets patch diameter and the optional separate side case at F1. A grid change resets supports and projects each force back onto its chosen face.</p>' +
+      '<p>Set the material budget and filter radius. A wider radius favors thicker members. Auto compares five curves and tests one refinement of the best surface. It keeps the change only if compliance falls without extra material.</p>' +
       '<p>After a run, select Compare and drag the divider to reveal the original grid on the left and the result on the right. Use the arrow keys for smaller steps. Energy shows relative strain energy per cell.</p>' +
       '<p>Export STL saves a closed triangular mesh. Dimensions round to the grid and the original STL origin resets.</p>' +
       '<p>This linear elastic model estimates stiffness. It does not check failure, buckling, fatigue or printability. Validate any load-bearing part independently.</p>'

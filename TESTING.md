@@ -7,21 +7,21 @@ Run these commands in the project folder. Opening the finished HTML requires no 
 Use a current Node.js runtime. No npm packages are required.
 
 ```text
-node tests/sample.cjs
 node build.cjs
 ```
 
-The first command reruns the default study and replaces the cantilever example and cached density field. The second embeds all source files and the saved example in Forma3D.html. Run the first command again after changing the solver or default settings.
+The build embeds all source files and the saved example in Forma3D.html and public/index.html. The supplied example predates the refinement pass and stays fixed for the orbit benchmark. Run a new optimization to include refinement. To replace the reference example deliberately, run `node tests/sample.cjs` before rebuilding and update the benchmark fixture.
 
 ## Run numerical checks
 
 ```text
 node tests/check.cjs
+node tests/check.cjs refine
 node tests/check.cjs presets
 node tests/check.cjs fine
 ```
 
-The default suite checks a stretched bar against its analytical solution, load scaling, an off-axis compliance derivative, five reconstructed volumes, STL round trips, and a two-load optimization. The preset checks also test a deliberately disconnected coarse import. The fine case runs a 64 × 16 × 20 bridge grid.
+The default suite checks a stretched bar against its analytical solution, load scaling, an off-axis compliance derivative, five reconstructed volumes, STL round trips, simultaneous forces, cancellation and a separate side case. The refinement suite checks the accepted volume and compliance against the original winner, verifies that the signed work of the individual forces sums to the combined compliance, and reproduces the final surface from the saved field. The preset checks also test a deliberately disconnected coarse import. The fine case runs a 64 × 16 × 20 bridge grid.
 
 ## Check the app and the example files
 
@@ -32,7 +32,7 @@ python tests/ui.py
 python tests/placement.py
 ```
 
-The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. The placement test directs mouse input at the grid, checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
+The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
 
 To compare drag responsiveness, save an earlier build as `before.html` and run the following command.
 

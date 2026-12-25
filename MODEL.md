@@ -6,13 +6,17 @@ The objective is the sum of compliance over one or two static load cases at a sp
 
 The model uses millimeters, newtons, and MPa. It assumes a homogeneous isotropic material, linear elasticity, and small displacements. The material presets are approximate examples.
 
-Blue supports constrain all three translations at the nodes of each selected cell face. The solver divides the specified total force among the orange faces. Each face shares its load equally among its four nodes. Force and support patches cannot share a node. The optional side load acts on the same patch as a separate load case in +Y, or +X for a primary Y force.
+Blue supports constrain all three translations at the nodes of each selected cell face. For each numbered force the solver splits its signed XYZ vector evenly across its orange faces. Each face shares its load equally among its four nodes. Forces add at shared nodes. All numbered forces act simultaneously. Opposing forces at different points can bend or twist the part even when the net force is zero. The solver rejects a case that cancels at every node and rejects loads that share nodes with a support.
+
+The optional side case applies the selected fraction of F1's magnitude at F1 alone. It acts along +Y, or +X when the absolute Y component of F1 exceeds both other components. This case has its own equilibrium solve.
 
 A mouse pick records the visible cell and its outward face on the original voxel grid. Each patch grows across connected, exposed faces in that plane. A recess or gap can clip the patch. The coordinate readout identifies the selected face center. The arrow points to the centroid of the loaded faces. The position sliders instead target the nearest exposed patch from the selected side of the bounding box.
 
 Patch diameter is a fraction of the shorter grid dimension in the plane of the face. The patch changes in whole cell increments. The study report stores picks in `config.points` as zero-based cell coordinates and signed axis labels. The first picked support replaces the preset. The first pick always covers at least one cell face.
 
-The deflection readout is the primary case's force-weighted mean displacement along the force direction. It is not the maximum displacement of the part. The energy colors show relative strain energy per cell across the selected cases. The color scale clips the top half percent to keep the rest visible.
+Dragging the dot at an arrow's tail changes the two components in the viewing plane and preserves the component pointing toward the camera, subject to rounding. Arrow lengths scale nonlinearly to keep the handles visible. Use the numbers for exact magnitudes.
+
+For each patch the solver averages the displacement along its force direction using the same nodal weights as the load. The report retains the sign, so a negative value indicates motion against the force. The main deflection readout is the largest absolute value across these patches. Other points on the part may move farther. The energy colors show relative strain energy per cell across the selected cases. The color scale clips the top half percent to keep the rest visible.
 
 ## Density search
 
@@ -23,6 +27,8 @@ The density search uses solid isotropic material with penalization, often called
 ## Curved surfaces
 
 Auto evaluates Catmull-Rom, cubic B-spline, monotone cubic Bézier, cosine, and Gaussian reconstructions. These fit a scalar density field along each axis. They affect the final shape and its score. The density search itself uses voxel variables.
+
+After ranking the five surfaces, Auto tries one refinement of the winner. It compares filtered strain energy per occupied volume against the global mean and shifts the density toward higher-energy regions. The step is bounded by the density search move limit of 0.18 and leaves contact cells solid. The trial targets 99.95% of the smaller of the budget and the winner's volume to leave room for contour rounding. The app reconstructs the surface again and repeats the geometry and equilibrium checks. It keeps the trial only if compliance falls and volume stays at or below both limits. A manually chosen curve skips this extra solve.
 
 Each reconstruction uses two intervals per cell along each axis. Adjacent tetrahedra share intersection vertices. The solver adjusts the contour level to match the material budget, integrates the corresponding cut volumes, and rejects surfaces with more than 0.6% relative volume error. It checks triangle area, edge pairing, winding, positive signed volume, and a single connected surface. This conservative rule also rejects enclosed separate cavity shells.
 
