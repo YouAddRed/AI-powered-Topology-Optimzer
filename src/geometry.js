@@ -170,7 +170,7 @@ function surface(m,density,curve,fraction) {
   }
   setLevel(high)
   const actual=integrate(true)
-  if(!faces.length || Math.abs(actual-target)>target*.006) throw Error('Cannot match the material budget. Change the fraction or increase the resolution.')
+  if(!faces.length || Math.abs(actual-target)>target*.006) throw Error('This surface missed the target volume. Try a finer grid or another curve.')
   const mesh={positions:new Float32Array(points),indices:new Uint32Array(faces)}
   return {mesh,fill}
 }
@@ -204,7 +204,7 @@ function validateMesh({positions:p,indices:f}) {
   }
   for(const v of edges.values()) if(v!==0) throw Error('Open surface.')
   if(!(vol>0)) throw Error('Invalid mesh volume.')
-  for(let i=1;i<nv;i++) if(root(i)!==root(0)) throw Error('Separate shells detected. Raise the material fraction or change the curve.')
+  for(let i=1;i<nv;i++) if(root(i)!==root(0)) throw Error('This curve left separate shells. Try a finer grid or keep more volume.')
   return {volume:vol,triangles:f.length/3}
 }
 
@@ -251,8 +251,8 @@ function readSTL(bytes) {
 function voxelize({p,min,dims},resolution){
   const pitch=Math.max(...dims)/resolution
   const [nx,ny,nz]=dims.map(v=>Math.round(v/pitch))
-  if(Math.min(nx,ny,nz)<3) throw Error('Thin STL. Increase resolution or import a thicker solid.')
-  if(nx*ny*nz>160000) throw Error('The grid exceeds 160,000 cells. Lower the resolution.')
+  if(Math.min(nx,ny,nz)<3) throw Error('This part is too thin for the grid. Try more cells or a thicker solid.')
+  if(nx*ny*nz>160000) throw Error('This grid has more than 160,000 cells. Choose a coarser grid.')
   const rows=Array.from({length:ny*nz},()=>[]), active=new Uint8Array(nx*ny*nz)
   const v=new Float64Array(9)
   for(let i=0;i<p.length;i+=9){
@@ -269,12 +269,12 @@ function voxelize({p,min,dims},resolution){
   }
   rows.forEach((hits,i)=>{
     hits.sort((a,b)=>a-b)
-    if(hits.length%2) throw Error('STL has unmatched ray crossings. Check for holes or duplicate faces.')
+    if(hits.length%2) throw Error('Check the STL for holes or duplicate faces.')
     for(let j=0;j<hits.length;j+=2){
       const start=Math.max(0,Math.ceil(hits[j]-.5))
       for(let x=start;x<nx&&x+.5<hits[j+1];x++) active[x+nx*i]=1
     }
   })
-  if(!active.includes(1)) throw Error('Empty STL. Use a closed solid.')
+  if(!active.includes(1)) throw Error('The grid missed the solid. Try more cells or check that the STL is closed.')
   return {nx,ny,nz,pitch,active}
 }

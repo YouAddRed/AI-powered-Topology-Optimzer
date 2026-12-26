@@ -7,8 +7,8 @@ const defaults={resolution:48, dimensions:[144,36,66], support:'wall', face:'+X'
 function rectangular(dimensions,resolution){
   const pitch=Math.max(...dimensions)/resolution
   const [nx,ny,nz]=dimensions.map(x=>Math.round(x/pitch))
-  if(Math.min(nx,ny,nz)<3) throw Error('The thinnest axis needs 3 cells. Increase resolution.')
-  if(nx*ny*nz>160000) throw Error('The grid exceeds 160,000 cells. Lower the resolution.')
+  if(Math.min(nx,ny,nz)<3) throw Error('The grid needs at least three cells across the thinnest side. Choose a finer grid.')
+  if(nx*ny*nz>160000) throw Error('This grid has more than 160,000 cells. Choose a coarser grid.')
   return {nx,ny,nz,pitch,active:new Uint8Array(nx*ny*nz).fill(1)}
 }
 
@@ -29,7 +29,7 @@ function checkConnected({nx,ny,nz,active}) {
     if(z>0) visit(i-nx*ny)
     if(z<nz-1) visit(i+nx*ny)
   }
-  if(count!==active.reduce((a,b)=>a+b)) throw Error('The voxel grid has separate solids. Increase resolution or import a single body.')
+  if(count!==active.reduce((a,b)=>a+b)) throw Error('The grid shows separate solids. Try a finer grid to capture thin connections, or import a single part.')
   return count
 }
 
@@ -142,7 +142,7 @@ function applyContacts(grid,c) {
   let issue,side
   function distribute({weights,count},vector,f) {
     for(const [node,weight] of weights) {
-      if(fixed.has(node)) issue='Force and support share a node. Move them apart or reduce the patch diameter.'
+      if(fixed.has(node)) issue='A force touches a fixed point. Move it away or make the contact patch smaller.'
       for(let d=0;d<3;d++) f[3*node+d]+=vector[d]*weight/(4*count)
     }
   }
@@ -160,9 +160,16 @@ function applyContacts(grid,c) {
   }
   const pinned=keep.reduce((a,b)=>a+b)
   if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
-  if(!issue && !forces[0].some(Boolean)) issue='The forces cancel at every node. Move a force or change its direction.'
-  if(!issue && pinned+0.012*total>=total*c.fraction)
-    issue='The solid pads need more material. Increase the budget or reduce the patch diameter.'
+  if(!issue && !forces[0].some(Boolean)) issue='These forces cancel at every contact. Move one or change its direction.'
+  const minPercent=Math.max(12,Math.floor(100*(pinned/total+.012))+1)
+  if(!issue && minPercent>80)
+    issue='The contacts leave too little room to shape the part. Use smaller patches or fewer fixed points.'
+  let goalIssue
+  if(!issue && c.goal==='movement' && !(Number.isFinite(c.limit) && c.limit>0))
+    goalIssue='Enter how far each loaded contact can move. Use a distance greater than zero.'
+  if(!issue && !searchMaterial(c) && (c.fraction*100<minPercent-1e-8 || c.fraction>.8 ||
+     !Number.isFinite(c.fraction) || Math.abs(c.fraction*100-Math.round(c.fraction*100))>1e-8))
+    goalIssue='Enter a whole percentage from '+minPercent+' to 80. The contacts need enough material to stay solid.'
   if(c.secondary>0 && loads.length) {
     const [x,y,z]=loads[0].vector.map(Math.abs)
     side=y>Math.max(x,z)?0:1
@@ -171,7 +178,23 @@ function applyContacts(grid,c) {
     forces.push(new Float64Array(3*nodes))
     distribute(loads[0],lateral,forces[1])
   }
-  return {...grid,issue,keep,pinned,pads,fixed:[...fixed],loads,forces,side,E:c.E,nu:c.nu}
+  return {...grid,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,E:c.E,nu:c.nu}
+}
+
+function searchMaterial(c) {
+  return c.goal==='efficient' || c.goal==='movement'
+}
+
+function smoothingRadius({nx,ny,nz}) {
+  return clamp(Math.min(nx,ny,nz)/8,1.55,3)
+}
+
+function materialTargets(m,c) {
+  if(!searchMaterial(c)) return [c.fraction]
+  const start=Math.max(Math.round(c.fraction*100),m.minPercent)
+  const levels=[start,m.minPercent,start+7,start+19,start+32]
+  if(c.goal==='movement') levels.push(start+50)
+  return [...new Set(levels.map(v=>Math.min(v,80)/100))]
 }
 
 function patchMotion(load,u) {
@@ -238,7 +261,8 @@ function update(m,filter,rho,energy,target) {
 }
 
 function optimize(m,c,report=()=>{}) {
-  const fe=new Elasticity(m,m.fixed), n=m.active.length, target=c.fraction*m.total
+  const targets=materialTargets(m,c), seed=targets[0]
+  const fe=new Elasticity(m,m.fixed), n=m.active.length, target=seed*m.total
   const filter=filterTable(m,c.radius)
   const u=m.forces.map(f=>new Float64Array(f.length))
   const stiffness=new Float64Array(n),energy=new Float64Array(n)
@@ -277,51 +301,80 @@ function optimize(m,c,report=()=>{}) {
   }
   rho=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
+  const seedEnergy=targets.length>1 ? energy.slice() : null
   function candidate(curve,density,fraction) {
     const {mesh,fill}=surface(m,density,curve,fraction)
     const stats=validateMesh(mesh)
     const volumeFraction=stats.volume/(m.total*m.pitch**3)
-    const score={curve,...stats,volumeFraction,...evaluate(fill,true,curve)}
+    const score={curve,target:fraction,...stats,volumeFraction,...evaluate(fill,true,curve)}
+    score.movement=Math.max(...score.cases.map(item=>item.deflection))
     return {score,mesh,density,fraction,fill:Float32Array.from(fill),
       work:Float32Array.from(energy,(e,i)=>e*fill[i])}
   }
-  let best
-  for(const curve of choices) {
-    report({stage:'curve',curve,index:results.length,count:choices.length})
-    try {
-      const item=candidate(curve,rho,c.fraction)
-      results.push(item.score)
-      if(!best || item.score.compliance<best.score.compliance) best=item
-    } catch(error) {results.push({curve,error:error.message})}
+  function cost(score) {
+    if(c.goal==='efficient') return score.compliance*score.volumeFraction
+    if(c.goal==='movement') return score.movement<=c.limit ? score.volumeFraction : Infinity
+    return score.compliance
   }
-  if(!best) throw Error('No curve passed. '+results[0].error)
+  let best
+  for(const fraction of targets) {
+    // Reuse the density search. Large changes need intermediate steps to move material into the new members.
+    let density=rho
+    const steps=Math.floor(Math.abs(fraction-seed)/.12)
+    try {
+      for(let j=1;j<=steps;j++) {
+        if(j>1) evaluate(density,false,'Redistributing material')
+        const amount=seed+(fraction-seed)*j/(steps+1)
+        density=update(m,filter,density,j===1?seedEnergy:energy,amount*m.total)
+      }
+    } catch(error) {
+      results.push({target:fraction,error:error.message})
+      continue
+    }
+    if(steps) density=Float32Array.from(density)
+    const options=best ? [best.score.curve] : choices
+    for(const curve of options) {
+      report({stage:'curve',curve,fraction,index:targets.indexOf(fraction),count:targets.length})
+      try {
+        const item=candidate(curve,density,fraction)
+        results.push(item.score)
+        const rank=cost(item.score), current=best && cost(best.score)
+        if(!best || rank<current || (rank===current && item.score.movement<best.score.movement)) best=item
+      } catch(error) {results.push({curve,target:fraction,error:error.message})}
+    }
+  }
+  if(!best) throw Error('No connected shape passed the checks. '+results[0].error)
   let refinement
   if(c.curve==='Auto') {
-    const {score,work,fill}=best
+    const {score,work,fill,density}=best
     report({stage:'refine'})
     const mean=score.compliance/(score.volumeFraction*m.total)
     const {rows,col,val}=filter
-    const adjusted=rho.slice()
+    const adjusted=density.slice()
     for(let i=0;i<n;i++) if(m.active[i] && !m.keep[i]){
       let sum=0, mass=0
       for(let j=rows[i];j<rows[i+1];j++){
         sum+=val[j]*work[col[j]]
         mass+=val[j]*fill[col[j]]
       }
-      if(mass>0) adjusted[i]=clamp(rho[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
+      if(mass>0) adjusted[i]=clamp(density[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
     }
     refinement={before:score.compliance,volumeBefore:score.volumeFraction,accepted:false}
     try {
-      const trial=candidate(score.curve,adjusted,Math.min(c.fraction,score.volumeFraction)*.9995)
+      const trial=candidate(score.curve,adjusted,Math.min(score.target,score.volumeFraction)*.9995)
       refinement.after=trial.score.compliance
       refinement.volumeAfter=trial.score.volumeFraction
-      if(trial.score.volumeFraction<=Math.min(c.fraction,score.volumeFraction) && trial.score.compliance<score.compliance) {
+      if(trial.score.volumeFraction<=Math.min(score.target,score.volumeFraction) &&
+         trial.score.compliance<score.compliance && Number.isFinite(cost(trial.score))) {
         refinement.accepted=true
+        trial.score.target=score.target
         results[results.indexOf(score)]=trial.score
         best=trial
       }
     } catch(error) {refinement.error=error.message}
   }
+  if(c.goal==='movement' && best.score.movement>c.limit)
+    throw Error('No tested shape met '+c.limit+' mm. The smallest movement was '+best.score.movement.toPrecision(4)+' mm. Check the supports or try a different shape.')
   report({stage:'original'})
   try {
     evaluate(m.active,true,'Original')

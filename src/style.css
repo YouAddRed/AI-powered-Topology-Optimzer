@@ -1,14 +1,14 @@
 :root {
   color-scheme: light;
-  --bg: #f3f4f1;
-  --card: white;
-  --line: #d9dedb;
-  --field: #f7f8f6;
-  --soft: #5c6969;
-  --ink: #172526;
-  --accent: #19685e;
-  --shadow: 0 1px 3px #19262515;
-  --sky: #f2f4f2;
+  --bg: #f7f6f2;
+  --card: #fffefa;
+  --line: #ddded6;
+  --field: #fbfbf7;
+  --soft: #5d6c68;
+  --ink: #263a38;
+  --accent: #23665b;
+  --shadow: 0 1px 1px #433b2c0b, 0 4px 16px #433b2c0a;
+  --sky: #f0efe9;
   font:
     14px 'Segoe UI Variable',
     'Segoe UI',
@@ -41,9 +41,10 @@ select {
   color: inherit;
   font: inherit;
   background: var(--field);
-  border: 1px solid #cdd4d0;
-  border-radius: 4px;
+  border: 1px solid #d6d9d0;
+  border-radius: 6px;
   transition:
+    transform 0.14s ease,
     background 0.15s,
     border-color 0.15s;
 }
@@ -86,7 +87,7 @@ button:disabled {
   cursor: default;
 }
 :focus-visible {
-  outline: 2px solid #a0c6f9;
+  outline: 2px solid #438174;
   outline-offset: 3px;
 }
 button svg,
@@ -103,21 +104,17 @@ summary svg,
   stroke-linejoin: round;
 }
 header {
-  background: #172223;
-  color: white;
-  padding: 0 20px;
+  background: var(--card);
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
 }
 header button {
   background: transparent;
-  border-color: #64706f;
-  height: 33px;
+  height: 34px;
 }
-header button:enabled:hover, header #help:hover { background: #344241 }
-header #export { background: #eef4ef; color: #122523 }
-header #export:enabled:hover { background: white }
-header .sub { color: #b1bfbb; border-color: #475354; font-size: 13px }
-header #help { color: #b9c7c3 }
-.brand svg { color: #ff764a; width: 27px; height: 27px }
+header #export { background: #304e49; color: white }
+header #export:enabled:hover { background: var(--accent) }
+.brand svg { color: #d86534; width: 27px; height: 27px }
 .brand {
   font-size: 20px;
   font-weight: 700;
@@ -125,17 +122,22 @@ header #help { color: #b9c7c3 }
   gap: 8px;
 }
 .brand b {
-  color: #d9e6e2;
+  color: var(--accent);
   font-weight: 400;
   margin-left: -4px;
 }
 .sub {
+  color: var(--soft);
+  font-size: 13px;
   border-left: 1px solid var(--line);
   margin-left: 9px;
   padding-left: 19px;
 }
 #help {
   margin-left: auto;
+  width: auto;
+  gap: 6px;
+  padding: 0 10px;
 }
 .icon {
   width: 34px;
@@ -177,7 +179,7 @@ aside {
   position: relative;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #cdd6e4 transparent;
+  scrollbar-color: #d6d8d1 transparent;
 }
 fieldset {
   border: 0;
@@ -191,8 +193,8 @@ fieldset:disabled {
 .group,
 .more {
   display: grid;
-  gap: 13px;
-  padding: 15px 21px;
+  gap: 12px;
+  padding: 18px 22px;
   border-bottom: 1px solid var(--line);
 }
 .stack,
@@ -217,7 +219,7 @@ fieldset:disabled {
 }
 .triple label {
   gap: 0;
-  border: 1px solid #cdd4d0;
+  border: 1px solid #d6d9d0;
   border-radius: 6px;
   background: var(--field);
   padding-left: 10px;
@@ -247,9 +249,31 @@ input:not([type='range']) {
 .row > input:not([type='range']) {
   width: 40%;
 }
-#forceEditor {
-  gap: 8px;
+#objectives {
+  gap: 9px;
+  padding-block: 18px 20px;
+  background: #eef2eb;
 }
+#objectives > label[for=goal] {
+  font-size: 15px;
+  font-weight: 650;
+}
+#goal {
+  background-color: var(--card);
+  height: 38px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+#goalHint, .note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #52645f;
+}
+#goalHint.prompt { color: #884326 }
+#forceEditor { gap: 9px }
+#forceEditor .adjust { gap: 7px }
 .forceRow {
   display: grid;
   grid-template-columns: 35px repeat(3, minmax(0, 1fr)) 22px;
@@ -294,7 +318,7 @@ input:not([type='range']) {
   padding: 0 10px;
   white-space: nowrap;
 }
-#addForce { color: var(--accent); background: white }
+#addForce { color: var(--accent); background: none; border-color: transparent; padding: 0 5px }
 #forceEditor [aria-pressed=true] {
   color: #ac380c;
   background: #ffede3;
@@ -377,6 +401,7 @@ summary svg {
   color: #53726e;
 }
 summary svg:last-child {
+  transition: transform 0.18s;
   margin-left: auto;
   width: 15px;
 }
@@ -477,9 +502,8 @@ i {
   background: currentColor;
 }
 h1 {
-  font-size: clamp(21px, 1.77vw, 26px);
-  font-weight: 670;
-  letter-spacing: -0.85px;
+  font: 500 clamp(24px, 2.1vw, 32px)/1.15 Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.95px;
   margin: 0 0 8px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -493,9 +517,9 @@ h1 {
 .tools {
   gap: 3px;
   padding: 4px;
-  background: #ffffffed;
+  background: #fffefaf7;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 9px;
   right: 25px;
   box-shadow: var(--shadow);
 }
@@ -514,7 +538,7 @@ h1 {
 }
 .tabs .active {
   color: var(--accent);
-  background: #dfebe7;
+  background: #e6efe8;
   box-shadow: 0 1px 3px #1429590a;
 }
 #compare {
@@ -551,7 +575,7 @@ h1 {
   font-size: 12px;
   height: 30px;
   color: #394744;
-  background: #ffffffed;
+  background: #fffefaf7;
   box-shadow: var(--shadow);
   border-color: var(--line);
   font-weight: 400;
@@ -595,8 +619,8 @@ i + i {
   padding: 4px;
   background: #fff;
   border: 1px solid #d0d7d2;
-  border-radius: 6px;
-  box-shadow: 0 2px 6px #182c261a;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
 }
 .pickbar button {
   gap: 7px;
@@ -780,14 +804,12 @@ i + i {
   gap: 5px;
   align-content: start;
   padding: 0 clamp(12px, 2vw, 38px);
-  border-right: 1px solid var(--line);
   min-width: 0;
 }
 #metrics > div:first-child {
   padding-left: 0;
 }
 #metrics > div:last-child {
-  border: 0;
   padding-right: 0;
 }
 #metrics > div > span {
@@ -813,23 +835,35 @@ strong small {
   width: 100%;
   height: 55px;
 }
+#results .resultHead > svg { display: none }
+#results .resultHead h2 { font-size: 18px; letter-spacing: -.45px }
+#gain { color: var(--soft) }
 dialog {
   border: 1px solid var(--line);
   color: var(--ink);
   background: var(--card);
   border-radius: 7px;
   padding: 24px;
-  width: min(550px, 94vw);
+  width: min(590px, 94vw);
+  max-height: 86dvh;
   font-size: 14px;
   line-height: 1.5;
 }
 dialog::backdrop {
-  background: #080b0f99;
+  background: #2334327a;
   backdrop-filter: blur(4px);
 }
-#contents {
-  color: #344342;
+#dialogTitle {
+  font: 500 26px/1.25 Georgia, serif;
+  letter-spacing: -.6px;
 }
+#contents { color: #394b47; line-height: 1.6 }
+#contents p { margin: 8px 0 14px }
+#contents h3 { margin-top: 20px }
+#contents ul { padding-left: 18px }
+#contents summary { padding: 9px 0; color: var(--accent) }
+#contents details { margin-bottom: 14px }
+#json { color: white; background: var(--accent); border: none }
 #close {
   font-size: 24px;
   color: var(--soft);
@@ -851,7 +885,31 @@ th:first-child {
   text-align: left;
 }
 tr.best {
-  color: var(--accent);
+  font-weight: 650;
+  color: #185c4f;
+  background: #e7f1e8;
+}
+th {
+  vertical-align: bottom;
+  font-weight: 600;
+  color: var(--soft);
+  font-size: 12px;
+}
+button:enabled:active { transform: translateY(1px) }
+#report span, #divider span, #vectors circle:first-of-type {
+  transition: transform .18s ease, stroke-width .18s, box-shadow .18s;
+}
+#report:enabled:hover span { transform: translate(2px,-2px) }
+#divider:is(:hover,:active) span { transform: scale(1.1) }
+#vectors [data-force]:hover circle:first-of-type { stroke-width: 4px }
+#objectives .row:not([hidden]), details[open] > .more, dialog[open] {
+  animation: reveal .16s ease-out;
+}
+@keyframes reveal {
+  from { opacity: .55; transform: translateY(-3px) }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *:before { transition: none !important; animation: none !important }
 }
 [hidden] {
   display: none !important;
@@ -865,8 +923,8 @@ tr.best {
   }
   .group,
   .more {
-    gap: 13px;
-    padding: 15px 21px;
+    gap: 10px;
+    padding: 13px 20px;
   }
   summary {
     padding: 14px 21px;
@@ -928,6 +986,7 @@ tr.best {
     padding: 0 9px;
     gap: 5px;
   }
+  #help span,
   .sub,
   header button svg:not(#help svg) {
     display: none;
@@ -1048,26 +1107,6 @@ tr.best {
   stroke-linecap: round;
   fill: none;
 }
-#ring {
-  position: absolute;
-  right: 15%;
-  width: 36px;
-  aspect-ratio: 1;
-  top: 50%;
-  translate: 0 -50%;
-  border-radius: 50%;
-  background: conic-gradient(var(--accent) var(--used), #e1e9fa var(--used));
-}
-#ring:after {
-  content: '';
-  position: absolute;
-  inset: 4px;
-  border-radius: inherit;
-  background: white;
-}
-.materialMetric {
-  position: relative;
-}
 #comparison {
   position: absolute;
   inset: 0;
@@ -1132,11 +1171,6 @@ tr.best {
   font-weight: 600;
   color: var(--soft);
 }
-#comparisonCaption b {
-  color: var(--accent);
-  border-left: 1px solid #c2cfdf;
-  padding-left: 12px;
-}
 #comparison:not([hidden]) ~ #heat {
   bottom: 10px;
   left: 50%;
@@ -1146,11 +1180,6 @@ tr.best {
 }
 #study input:invalid {
   outline: 1px solid #bb4222;
-}
-@media (max-width: 1220px) {
-  #ring {
-    display: none;
-  }
 }
 @media (min-width: 861px) and (max-width: 990px) {
   .meta {
@@ -1162,12 +1191,16 @@ tr.best {
     border: none;
     padding: 0;
   }
-  #comparisonCaption b {
-    display: none;
-  }
 }
 @media (max-width: 680px) {
   #gain { display: none }
+  #results .resultHead h2 { font-size: 15px }
+  #report { gap: 4px; font-size: 12px }
+  #help { padding: 0 3px }
+  dialog { padding: 15px 13px }
+  #contents table { font-size: clamp(10px, 3.2vw, 13px) }
+  #contents th { font-size: clamp(10px, 3vw, 12px) }
+  td,th { padding: 7px 2px }
   #vectorHint { bottom: 90px; font-size: 11px }
   [data-place] .pickbar #placeForce svg, [data-place] .pickbar #placeSupport svg { display: none }
   #placement { bottom: 9px; left: 50% }
@@ -1193,9 +1226,6 @@ tr.best {
     bottom: 15px;
     font-size: 11px;
     gap: 5px;
-  }
-  #comparisonCaption b {
-    display: none;
   }
   #divider {
     top: 27%;
@@ -1228,12 +1258,9 @@ tr.best {
   [data-place] #undoPoint { padding: 0 4px }
   .pickbar button { padding: 0 4px }
   .pickbar svg { width: 16px }
-  #help {
-    display: none;
-  }
-  #import {
-    margin-left: auto;
-  }
+  header button { font-size: 11px; padding: 0 5px }
+  .brand { gap: 3px; font-size: 17px }
+  .brand svg { width: 22px }
   .tabs button {
     padding: 0 7px;
   }

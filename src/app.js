@@ -35,8 +35,8 @@ const presets = {
   custom: { ...defaults, resolution: 32, fraction: 0.4 },
 }
 const materials = { Aluminum: [69000, 0.33], Steel: [200000, 0.3], Polymer: [2500, 0.36] }
-const ranges = ['fraction', 'u', 'v', 'patch', 'radius']
-const fieldIds = ['support', 'resolution', 'secondary', 'E', 'nu', 'iterations', 'curve', 'fraction', 'patch', 'radius']
+const ranges = ['u', 'v', 'patch']
+const fieldIds = ['support', 'resolution', 'secondary', 'E', 'nu', 'iterations', 'curve', 'fraction', 'patch']
 const percentFields = ['fraction', 'patch']
 const dimIds = ['x', 'y', 'z']
 const pretty = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
@@ -72,7 +72,16 @@ function solveStudy({ data }) {
 const source = $('engine').textContent + '\nself.onmessage = ' + solveStudy.toString()
 const workerURL = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
 
+function goalFields() {
+  const goal = $('goal').value
+  $('moveLimit').hidden = $('limit').disabled = goal !== 'movement'
+  $('keepVolume').hidden = $('fraction').disabled = goal !== 'volume'
+}
+
 function fields(c) {
+  $('goal').value = 'efficient'
+  $('limit').value = ''
+  goalFields()
   for (const id of fieldIds) $(id).value = percentFields.includes(id) ? Math.round(100 * c[id]) : c[id]
   $('material').value = 'Aluminum'
   const fromSTL = $('preset').value === 'custom'
@@ -84,28 +93,29 @@ function fields(c) {
 function labels() {
   for (const id of ranges) {
     const el = $(id)
-    $(id + 'Out').textContent =
-      id === 'radius' ? Number(el.value).toFixed(2) + ' cells' : el.value + '%'
+    $(id + 'Out').textContent = el.value + '%'
     el.style.setProperty('--value', (100 * (el.value - el.min)) / (el.max - el.min) + '%')
   }
   const [a, b] = [...'XYZ'].filter((x) => x !== $('face').value[1])
   $('axisU').textContent = a + ' position'
   $('axisV').textContent = b + ' position'
   const [x, y, z] = loads[0].vector.map(Math.abs)
-  $('secondLabel').textContent = 'F1 side case (+' + (y > Math.max(x, z) ? 'X' : 'Y') + ')'
+  $('secondLabel').textContent = 'F1 side load (+' + (y > Math.max(x, z) ? 'X' : 'Y') + ')'
   $('materialLabel').textContent = $('material').value
   $('title').textContent = $('preset').selectedOptions[0].textContent
 }
 
 function readConfig() {
-  if (!$('study').checkValidity())
-    throw Error('Check the highlighted settings and enter values within range.')
-  const c = { dimensions: dimIds.map((id) => +$(id).value), points, loads }
+  if ($('study').querySelector('input:invalid:not(#fraction), select:invalid'))
+    throw Error('Check the outlined field. Enter a number within its range.')
+  const c = { dimensions: dimIds.map((id) => +$(id).value), points, loads, goal: $('goal').value }
   for (const id of fieldIds) {
     const v = $(id).value
     if (id === 'support' || id === 'curve') c[id] = v
     else c[id] = percentFields.includes(id) ? v / 100 : Number(v)
   }
+  if (searchMaterial(c)) c.fraction = presets[$('preset').value].fraction
+  if (c.goal === 'movement') c.limit = Number($('limit').value)
   return c
 }
 
@@ -127,6 +137,7 @@ function selectForce(index) {
   $('u').value = Math.round(load.u * 100)
   $('v').value = Math.round(load.v * 100)
   $('force').value = +Math.hypot(...load.vector).toPrecision(7)
+  $('forceLabel').textContent = 'F' + (index+1) + ' force (N)'
   $('force').setAttribute('aria-label', 'F' + (index+1) + ' magnitude in newtons')
   $('faceLabel').textContent = 'F' + (index+1) + ' face'
   $('moveLabel').textContent = $('moveForce').textContent = 'Move F' + (index+1)
@@ -253,10 +264,10 @@ function supportIndex(point, cells) {
 view.showPatch = (point) => {
   if (!point) {
     $('patchOutline').removeAttribute('d')
-    $('pickHint').textContent = view.tool === 'load' ? 'Click a face to move F' + (selected+1) + ' · Drag to orbit'
-      : view.tool === 'add' ? 'Click a face to add F' + (loads.length+1) + ' · Drag to orbit'
-      : points.supports.length ? 'Click to add or remove a fixed point · Drag to orbit'
-        : 'Click a face to replace the preset support'
+    $('pickHint').textContent = view.tool === 'load' ? 'Pick a face for F' + (selected+1) + ' · Drag to rotate'
+      : view.tool === 'add' ? 'Choose a spot for F' + (loads.length+1) + ' · Drag to rotate'
+      : points.supports.length ? 'Pick a spot to fix it. Pick it again to undo.'
+        : 'Pick the first point to hold in place.'
     return
   }
   const cells = patchCells(grid, point, config.patch)
@@ -333,7 +344,7 @@ function setMode(id, compare = false) {
     return
   }
   if (!result) {
-    const threshold = Math.min(config.fraction * 0.96, 0.47)
+    const threshold = Math.min(materialTargets(model, config)[0] * 0.96, 0.47)
     view.set(model, config, voxelMesh(model, preview, threshold))
     return
   }
@@ -395,21 +406,31 @@ function toggleResultActions(available) {
 }
 function metrics() {
   toggleResultActions(!!result)
-  const fraction = result?.volumeFraction ?? config?.fraction
-  $('materialTitle').textContent = result ? 'Material used' : 'Material target'
-  $('used').textContent = fraction ? (100 * fraction).toFixed(1) + '%' : '—'
-  $('ring').style.setProperty('--used', 100 * (fraction ?? 0) + '%')
-  $('volume').textContent = result ? pretty(result.volume / 1000) + ' cm³' : 'Of design space'
-  $('saved').textContent = result ? pretty(100 * (1 - fraction)) + '% less material' : ''
-  $('deflect').textContent = result ? precision(result.cases[0].deflection) : '—'
-  $('deflectUnit').hidden = !result
-  $('defText').textContent = loads.length > 1 ? 'Largest along a force' : 'At load patch'
-  const refinement = result?.refinement
-  $('gain').textContent = refinement?.accepted ?
-    (100*(1-refinement.after/refinement.before)).toFixed(2) + '% lower compliance after refinement' : ''
-  $('winner').textContent = result?.curve ?? '—'
-  $('triangles').textContent = result ? pretty(result.triangles) + ' triangles' : 'Awaiting solve'
-  $('resultTitle').textContent = worker ? 'Optimizing' : result ? 'Study results' : 'Study targets'
+  const automatic = config && searchMaterial(config)
+  const fraction = result?.volumeFraction ?? (automatic ? null : config?.fraction)
+  const targets = model ? materialTargets(model, config) : []
+  $('materialTitle').textContent = result ? 'Volume kept' : 'Volume to keep'
+  $('used').textContent = fraction ? (100 * fraction).toFixed(1) + '%' : automatic ? 'Auto' : '—'
+  $('volume').textContent = result ? pretty(result.volume / 1000) + ' cm³' :
+    automatic && targets.length ? targets.length + (targets.length === 1 ? ' amount' : ' amounts to try') : 'Of original volume'
+  $('deflect').textContent = result ? precision(result.movement) :
+    config?.limit > 0 ? '≤ ' + precision(config.limit) : '—'
+  $('deflectUnit').hidden = !result && !(config?.limit > 0)
+  $('defText').textContent = loads.length > 1 || config?.secondary ? 'Largest at any load' : 'Along the force'
+  $('winner').textContent = result?.curve ?? (config?.curve === 'Auto' ? 'Auto' : config?.curve || '—')
+  $('triangles').textContent = result ? pretty(result.triangles) + ' triangles' :
+    config?.curve === 'Auto' ? 'Five curves to try' : 'One curve'
+  $('resultTitle').textContent = worker ? 'Finding a shape' : result ? (100 * (1 - fraction)).toFixed(1) + '% less material' : 'Study settings'
+  $('gain').textContent = result && automatic ? 'Chosen from ' + result.results.filter(r => !r.error).length + ' shapes' : ''
+  $('smoothing').textContent = model ? pretty(config.radius * model.pitch) + ' mm · auto' : 'Auto'
+  const goal = $('goal').value
+  $('fraction').min = model?.minPercent ?? 12
+  $('goalHint').classList.toggle('prompt', !!model?.goalIssue)
+  $('goalHint').textContent = model?.goalIssue || (goal === 'movement'
+    ? 'Keep the lightest shape that meets your limit. We check movement along each force.'
+    : goal === 'volume'
+      ? 'Keep ' + (model?.minPercent ?? 12) + '–80% of the starting volume. The contacts need room to stay solid.'
+      : 'Try several amounts of material. Keep the shape that gives you the most stiffness per cm³.')
   $('state').classList.toggle('solved', !!result)
   plotCompliance(iterationHistory)
 }
@@ -433,12 +454,13 @@ function refresh(sample = false) {
   try {
     config = readConfig()
     grid ??= designGrid(config, $('preset').value === 'custom' ? imported : null)
+    config.radius = smoothingRadius(grid)
     model = applyContacts(grid, config)
     if (model.issue) {
-      message(model.issue)
+      if (!model.goalIssue) message(model.issue)
       $('state').textContent = 'Check setup'
     } else if (clearedPoints) {
-      message('Grid changed. Check force locations and reselect fixed points.')
+      message('The grid changed. Check the forces and pick your fixed points again.')
     }
     clearedPoints = false
     const { nx, ny, nz, total, pitch } = model
@@ -487,7 +509,7 @@ function loadPreset(name, sample = false) {
   selected = 0
   editLoads()
   if (sample) {
-    $('loads').open = false
+    for (const panel of $('study').querySelectorAll('details')) panel.open = false
     $('study').scrollTop = 0
   }
   view.reset()
@@ -499,6 +521,7 @@ $('study').oninput = (e) => {
     loadPreset(e.target.value)
     return
   }
+  if (id === 'goal') goalFields()
   if (e.target.dataset.axis !== undefined) {
     const vector = loads[selected].vector.slice()
     vector[+e.target.dataset.axis] = Number(e.target.value)
@@ -574,7 +597,8 @@ $('run').onclick = () => {
   busy(true)
   metrics()
   setMode('solid')
-  $('state').textContent = 'Assembling model'
+  if (innerWidth <= 860) $('viewport').scrollIntoView({ block: 'start' })
+  $('state').textContent = 'Setting up the grid'
   worker.onmessage = ({ data: p }) => {
     if (p.stage === 'equilibrium') {
       $('state').textContent = p.phase + ' · case ' + p.load + ' · step ' + p.steps
@@ -590,18 +614,18 @@ $('run').onclick = () => {
       plotCompliance(iterationHistory)
     }
     if (p.stage === 'curve') {
-      $('state').textContent = 'Checking ' + p.curve
+      $('state').textContent = 'Trying ' + Math.round(100 * p.fraction) + '% · ' + p.curve
       $('progress').style.width = 85 + (14 * p.index) / p.count + '%'
     }
     if (p.stage === 'refine') {
-      $('state').textContent = 'Testing a refined surface'
+      $('state').textContent = 'Checking one last adjustment'
       $('progress').style.width = '99%'
     }
-    if (p.stage === 'original') $('state').textContent = 'Solving original for comparison'
+    if (p.stage === 'original') $('state').textContent = 'Checking the original under the same loads'
     if (p.stage === 'done') finish(p.solved)
     if (p.stage === 'error') finish(null, p.message)
   }
-  worker.onerror = (e) => finish(null, e.message || 'The worker stopped. Try a coarser resolution.')
+  worker.onerror = (e) => finish(null, e.message || 'The calculation stopped. Try a coarser grid.')
   worker.postMessage({ model, config })
 }
 for (const id of modes) $(id).onclick = () => {
@@ -657,59 +681,65 @@ function modal(title, body) {
   $('dialogTitle').textContent = title
   $('contents').innerHTML = body
   $('modal').showModal()
+  $('modal').scrollTop = 0
 }
 $('close').onclick = () => $('modal').close()
 $('report').onclick = () => {
   if (!result) return
-  const rows = result.results.map(
-    (r) =>
-      '<tr class="' +
-      (r.curve === result.curve ? 'best' : '') +
-      '"><td>' +
-      r.curve +
-      '</td>' +
-      (r.error
-        ? '<td colspan="2">Rejected</td>'
-        : '<td>' +
-          (100 * r.volumeFraction).toFixed(3) +
-          '%</td><td>' +
-          r.compliance.toPrecision(7) +
-          '</td>') +
-      '</tr>'
-  )
+  const trials = result.results.filter(r => !r.error).sort((a,b) => a.volumeFraction-b.volumeFraction)
+  const lightest = trials[0]
+  const efficiency = r => 1 / (r.compliance * r.volumeFraction)
+  const gain = Math.round(100 * (efficiency(result) / efficiency(lightest) - 1))
+  const reason = config.goal === 'movement'
+    ? 'This is the lightest shape we found that stayed within ' + config.limit + ' mm at the loaded contacts.'
+    : config.goal === 'volume'
+      ? 'You asked to keep ' + Math.round(100 * config.fraction) + '%. This shape had the lowest compliance at that target.'
+      : gain > 0 && lightest.target !== result.target
+        ? 'Keeping ' + (100 * result.volumeFraction).toFixed(1) + '% gave you ' + gain +
+          '% more stiffness per cm³ than the lightest shape we checked, which kept ' + (100 * lightest.volumeFraction).toFixed(1) + '%.'
+        : 'This shape gave you the most stiffness per cm³ among the options we checked.'
+  const rows = trials.map(r => {
+    const chosen = r.curve === result.curve && r.volume === result.volume
+    return '<tr' + (chosen ? ' class="best"' : '') + '><td>' + (chosen ? '✓ ' : '') + r.curve +
+      '</td><td>' + (100 * r.volumeFraction).toFixed(2) + '%</td><td>' + precision(r.movement) +
+      '</td><td>' + precision(r.compliance) + '</td></tr>'
+  })
+  const check = result.refinement
+  const refinement = !check ? '' : check.accepted
+    ? 'Refinement lowered compliance from ' + precision(check.before) + ' to ' + precision(check.after) +
+      ' N·mm without using more material.'
+    : 'Refinement kept the previous shape. The adjustment ' + (check.error
+      ? 'didn’t pass the mesh or solver checks.' : 'didn’t improve stiffness within the design limits.')
+  const forces = result.cases[0].motions.map((v,i) =>
+    '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
+      Number(v.toPrecision(5)) + ' mm along the force</li>')
+  if (result.cases[1]) forces.push('<li>Separate side load · ' + precision(result.cases[1].deflection) + ' mm</li>')
   modal(
-    'Curve comparison',
-    '<p>Lower compliance means a stiffer response to the same forces. The solver applies all numbered forces together.</p>' +
-      '<table><tr><th>Curve</th><th>Material</th><th>Compliance (N·mm)</th></tr>' +
-      rows.join('') +
-      '</table>' +
-      (result.refinement ? '<p>Refinement ' +
-        (result.refinement.accepted ? 'reduced compliance from ' + precision(result.refinement.before) +
-          ' to ' + precision(result.refinement.after) + ' N·mm at equal or lower volume.'
-          : 'kept the original surface. The trial ' + (result.refinement.error ?
-            'failed the geometry or solver checks.' : 'did not improve stiffness within the material budget.')) + '</p>' : '') +
-      (loads.length > 1 ? result.cases[0].motions.map((v,i) =>
-        '<p>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) +
-        ' N · Displacement along force ' + Number(v.toPrecision(5)) + ' mm</p>').join('') : '') +
-      result.cases
-        .map(
-          (r, k) =>
-            '<p>' +
-            (k ? 'Side' : loads.length>1 ? 'Largest primary' : 'Primary') +
-            ' load deflection &nbsp; ' +
-            precision(r.deflection) +
-            ' mm</p>'
-        )
-        .join('') +
-      '<p>Maximum relative residual &nbsp; ' +
-      result.residual.toExponential(2) +
-      '</p>' +
-      '<p>The chart tracks the density search. This table uses the reconstructed solids. Small differences may change with grid resolution.</p><button id="json">Save study report</button>'
+    'Why this shape?',
+    '<p>' + reason + '</p><p>Lower compliance means a stiffer part under the same forces.' +
+    (config.goal === 'efficient' ? ' To compare stiffness per cm³, we multiply compliance by volume. The smallest product wins.' : '') + '</p>' +
+    '<table><thead><tr><th>Surface</th><th>Kept</th><th>Movement<br>mm</th><th>Compliance<br>N·mm</th></tr></thead><tbody>' +
+    rows.join('') + '</tbody></table>' +
+    '<p class="note">✓ Selected shape. We average movement across each contact along its force and show the largest absolute value.</p>' +
+    '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
+    '<p>' + refinement + '</p>' +
+    '<p class="note">The smoothing radius was ' + pretty(config.radius * model.pitch) +
+      ' mm. The largest relative residual was ' + result.residual.toExponential(2) + '.</p>' +
+    '<p>Small differences can change on a finer grid. Check strength, fatigue and buckling separately before building a load-bearing part.</p>' +
+    '<button id="json">Save report (.json)</button>'
   )
-  for (const row of result.results.filter((r) => r.error)) {
-    const note = document.createElement('p')
-    note.textContent = row.curve + ' · ' + row.error
-    $('contents').insertBefore(note, $('json'))
+  const failures = result.results.filter(r => r.error)
+  if (failures.length) {
+    const details = document.createElement('details')
+    const summary = document.createElement('summary')
+    summary.textContent = 'Why some shapes were skipped (' + failures.length + ')'
+    details.append(summary)
+    for (const row of failures) {
+      const note = document.createElement('p')
+      note.textContent = Math.round(row.target * 100) + '% · ' + (row.curve || 'Density search') + ' · ' + row.error
+      details.append(note)
+    }
+    $('contents').insertBefore(details, $('json'))
   }
   $('json').onclick = () => {
     const { mesh, fill, work, originalWork, density, ...scores } = result
@@ -726,16 +756,20 @@ $('report').onclick = () => {
 }
 $('help').onclick = () =>
   modal(
-    'Run a study',
-    '<p>Choose a design space or import a single closed STL in millimeters. Grid resolution sets the number of cells along its longest side. Thin details may disappear.</p>' +
-      '<p>Drag the orange dot to change a force in the current view. Rotate the part to change the third component, or type signed X, Y and Z values in newtons.</p>' +
-      '<p>Choose + Force and click each new location. Forces act together. Select F1 or another row and choose Move to reposition it. Choose Fix points to replace the preset support. Click a blue patch to remove it. Press Done or Escape to finish.</p>' +
-      '<p>Loads &amp; supports sets patch diameter and the optional separate side case at F1. A grid change resets supports and projects each force back onto its chosen face.</p>' +
-      '<p>Set the material budget and filter radius. A wider radius favors thicker members. Auto compares five curves and tests one refinement of the best surface. It keeps the change only if compliance falls without extra material.</p>' +
-      '<p>Turn on Compare and drag the divider. The original is on the left and the optimized part is on the right. Use the arrow keys for smaller steps.</p>' +
-      '<p>Choose Energy with Compare to see strain energy on both shapes under the same loads. Both sides use one color scale. Choose Solid to hide the colors or Compare again to hide the divider.</p>' +
-      '<p>Export STL saves a closed triangular mesh. Dimensions round to the grid and the original STL origin resets.</p>' +
-      '<p>This linear elastic model estimates stiffness. It does not check failure, buckling, fatigue or printability. Validate any load-bearing part independently.</p>'
+    'Set up a study',
+    '<h3>Start with the space you have.</h3>' +
+    '<p>Pick a shape or import one closed STL in millimeters. Your file stays in this browser. Choose Original to check which details the grid captured. If a thin connection disappears, try more cells.</p>' +
+    '<h3>Where does the part attach?</h3>' +
+    '<p>Blue marks what stays fixed. Choose Fix points to replace the preset supports. Click a patch again to remove it. Adjust its size in Supports &amp; contacts.</p>' +
+    '<h3>Where will you push or pull?</h3>' +
+    '<p>Choose Move F1, then click a face. Drag its orange dot to change the direction and size. Rotate the part to adjust a different axis, or type X, Y and Z in newtons.</p>' +
+    '<p>Use + Force for loads that act together. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
+    '<h3>What matters for this part?</h3>' +
+    '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
+    '<p>The search tests a limited set of shapes. Smoothing follows the grid and part size. Check thin features again at a finer setting and measure the finished mesh before manufacturing.</p>' +
+    '<h3>Read the result.</h3>' +
+    '<p>Choose Energy and Compare together. Drag the divider to compare the original on the left with the lighter shape on the right. Red marks high strain energy. The colors share a scale.</p>' +
+    '<p>Save the STL before editing. The export uses the grid origin and millimeters. This model estimates stiffness under steady loads. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'
   )
 loadPreset('beam', true)
 if (location.hash === '#energy-compare' && result) setMode('energy', true)

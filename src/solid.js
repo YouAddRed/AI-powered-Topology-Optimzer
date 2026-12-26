@@ -124,7 +124,7 @@ class Elasticity {
   solve(f,u,tol=0.0001,limit=1400,onStep=null) {
     const [r,z,p,Ap]=this.tmp, inv=this.inv
     const norm=dot(f,f)
-    if(!norm) throw Error('Place a load away from the fixed nodes.')
+    if(!norm) throw Error('Move the force away from the fixed points.')
     this.multiply(u,Ap)
     for(let i=0;i<f.length;i++){
       r[i]=f[i]-Ap[i]
@@ -134,7 +134,7 @@ class Elasticity {
     while(dot(r,r)>norm*tol*tol && steps<limit){
       this.multiply(p,Ap)
       const denom=dot(p,Ap)
-      if(!(denom>0)) throw Error('Unstable model. Check the supports and the connected material.')
+      if(!(denom>0)) throw Error('The model is unstable. Check where the part attaches and look for gaps.')
       const alpha=rz/denom
       let next=0
       for(let i=0;i<f.length;i++){
@@ -153,7 +153,7 @@ class Elasticity {
     for(let i=0;i<f.length;i++) r[i]=f[i]-Ap[i]
     const residual=Math.sqrt(dot(r,r)/norm), compliance=dot(f,u)
     if(!(residual<=tol*1.05 && compliance>0 && Number.isFinite(compliance)))
-      throw Error('The equilibrium solve did not converge. Widen the supports or increase material.')
+      throw Error('The solver could not balance the forces. Try wider supports or keep more volume.')
     return {compliance,residual,steps}
   }
 

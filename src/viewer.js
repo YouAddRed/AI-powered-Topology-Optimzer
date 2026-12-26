@@ -192,9 +192,9 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
       for (let d = 0; d < 3; d++) lit[i + d] = colors[i + d] * (0.54 + tone / 450)
     } else {
       const light = 0.59 * key + 0.28 * rim + 0.14 * z + 0.28 * gleam
-      lit[i] = 24 + 155 * light
-      lit[i + 1] = 40 + 167 * light
-      lit[i + 2] = 66 + 166 * light
+      lit[i] = 35 + 158 * light
+      lit[i + 1] = 55 + 165 * light
+      lit[i + 2] = 69 + 163 * light
     }
   }
   if (scratch.image?.width !== w || scratch.image.height !== h) {
@@ -504,8 +504,8 @@ class Viewer {
     const step = grid * scale < 15 ? grid * 5 : grid
     const radius = Math.min(90, Math.ceil((W + H) / (scale * step)))
     const gradient = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.59)
-    gradient.addColorStop(0, '#6386a84d')
-    gradient.addColorStop(1, '#6386a800')
+    gradient.addColorStop(0, '#70887e40')
+    gradient.addColorStop(1, '#70887e00')
     for (let i = -radius; i <= radius; i++) {
       const k = i * step,
         R = radius * step
@@ -518,8 +518,8 @@ class Viewer {
     ctx.transform(co, si * s, si, -co * s, 0, 0)
     ctx.scale(sx * scale * 0.8, sy * scale * 1.15)
     const shadow = ctx.createRadialGradient(0, 0, 0.12, 0, 0, 1)
-    shadow.addColorStop(0, '#172d4b6e')
-    shadow.addColorStop(1, '#172d4b00')
+    shadow.addColorStop(0, '#3d4b4568')
+    shadow.addColorStop(1, '#3d4b4500')
     ctx.fillStyle = shadow
     ctx.fillRect(-1, -1, 2, 2)
     ctx.restore()
