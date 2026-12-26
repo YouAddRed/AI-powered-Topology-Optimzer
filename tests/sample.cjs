@@ -1,8 +1,9 @@
 const fs=require('node:fs'), vm=require('node:vm')
 for(const name of ['solid','geometry','optimize'])
   vm.runInThisContext(fs.readFileSync('src/'+name+'.js','utf8'),{filename:name})
-const c={...defaults,...JSON.parse(process.argv[2]||'{}')}
+const c={...defaults,goal:'efficient',...JSON.parse(process.argv[2]||'{}')}
 const m=problem(c)
+c.radius=smoothingRadius(m)
 console.log(m.nx,m.ny,m.nz)
 const result=optimize(m,c,s=>{
   if(s.iter%6===0||s.curve) console.log(s.iter||s.curve,s.compliance||'')

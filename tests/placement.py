@@ -58,7 +58,7 @@ def placement(cdp, js):
     js("""function change(id,v){$(id).value=v;$(id).dispatchEvent(new Event('input',{bubbles:true}))}
         change('force',0)""")
     wait("!!model?.issue && $('run').disabled && !!view.mesh")
-    js("change('force',200);change('resolution',16);change('fraction',40);change('iterations',15)")
+    js("change('force',200);change('resolution',16);change('iterations',15)")
     wait("!$('run').disabled && config.resolution===16")
     button('addHere')
     click(900,266)
@@ -139,7 +139,7 @@ def placement(cdp, js):
     js("change('force',310)")
     wait("!$('run').disabled && model.forces[0].reduce((a,b)=>a+b,0)<-309.99")
     assert js("$('pointCount').textContent==='2'")
-    js("change('resolution',16);change('fraction',45);change('iterations',10)")
+    js("change('resolution',16);change('goal','volume');change('fraction',45);change('iterations',10)")
     wait("!$('run').disabled && $('pointCount').hidden")
     button('placeForce')
     click(1060,412)

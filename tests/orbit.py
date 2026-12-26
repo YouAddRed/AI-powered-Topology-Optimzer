@@ -16,7 +16,7 @@ def trial(cdp,js,page):
         if js("location.href")==page.resolve().as_uri() and js("document.readyState==='complete' && document.getElementById('state')?.textContent==='Solved example'"): break
         time.sleep(.05)
     else: raise RuntimeError('Example did not load in '+str(page))
-    assert js("result.triangles===116704 && !$('export').disabled")
+    assert js("result.triangles===116808 && !$('export').disabled")
     js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))")
     x,y=js("(()=>{const r=$('scene').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()")
     cdp('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='left',buttons=1,clickCount=1)
