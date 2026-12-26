@@ -1,0 +1,57 @@
+# Forma 3D
+
+A study compares ways to distribute material inside a starting part under a specified set of loads and supports.
+
+## Language
+
+**Starting part**
+
+The closed shape available before any material is removed. It can be an imported STL or a preset.
+
+**Design grid**
+
+The small cubes used to approximate the **starting part** for analysis. A thin feature of the original can fall between cells.
+
+**Contact**
+
+An area where a force acts or a support holds the part fixed.
+
+**Load case**
+
+A group of forces that act at the same time. The numbered forces share one case. An optional side force acts separately.
+
+**Contact movement**
+
+The average motion of a loaded **contact** along its force. The movement limit applies to the largest absolute value across **load cases**.
+
+**Iteration**
+
+One step of the material search. Its densities show how material is distributed at that step.
+
+**Replay**
+
+A short, interactive view of the material search after it finishes. It connects shapes from saved **iterations** and ends on the **selected design**.
+
+**Analysis map**
+
+A color view of a calculated quantity on the **starting part** or **selected design**. Both parts share one scale for that quantity.
+
+**Candidate**
+
+A curved shape checked for connectivity, volume and response to the loads.
+
+**Selected design**
+
+The **candidate** that best meets the study goal among the shapes checked, including any accepted final adjustment. It supplies the exported STL.
+
+**Strain energy**
+
+Elastic energy stored under load, measured here in N·mm.
+
+**Von Mises stress**
+
+A measure of stress associated with distortion, measured in MPa. Uniform pressure alone contributes zero.
+
+**Principal strain**
+
+Relative extension or contraction along a direction with no shear. One microstrain is a change of one part per million.

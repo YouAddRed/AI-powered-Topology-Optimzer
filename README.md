@@ -1,8 +1,14 @@
 # Forma 3D
 
-[Open Forma 3D](https://forma-topology.pages.dev/) · [Compare strain energy before and after optimization](https://forma-topology.pages.dev/#energy-compare)
+[Open Forma 3D](https://forma-topology.pages.dev/) · [Watch the beam change](https://forma-topology.pages.dev/#replay) · [Energy](https://forma-topology.pages.dev/#energy-compare) · [Stress](https://forma-topology.pages.dev/#stress-compare) · [Strain](https://forma-topology.pages.dev/#strain-compare)
 
 Where can you take material out of a part, and how much more will it move? Place forces and supports on a solid, then compare several lighter versions under the same loads. The 3D finite element solver runs in your browser. Your model stays there too.
+
+## Watch a finished study
+
+The original part stays in view during a run. Once the solver selects a design, a short replay shows how material moved through the search. Pause it, drag the timeline, or rotate the part. Choose **Skip** or press Escape to see the finished design. Use **Replay** to watch it again. With reduced motion enabled, playback waits for you to start it.
+
+The intermediate shapes are visual approximations. **Export STL** always saves the selected design. Choose **Compare** with **Energy**, **Stress**, or **Strain** to inspect the two solved shapes on a shared scale.
 
 ## Choose a design goal
 
@@ -18,7 +24,7 @@ Open **Why this shape?** to compare the actual volumes and movements, see skippe
 
 Open **Forma3D.html** in a current desktop browser. The app runs locally. The HTML file includes the solver, viewer, and a completed example.
 
-1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Inspect **Original** to see the voxelized shape.
+1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Use **Original** to inspect the input, then **Move F1** to see the grid used for placement.
 2. Set forces and supports on the model. Drag the part to orbit and scroll to zoom.
    - Select **Move F1** and click a surface on the original grid. The preview gives the contact coordinates in millimeters.
    - Choose **+ Force** and click each additional location. Each new force starts with the selected vector. All numbered forces act together. Choose **Done** or press Escape when finished.
@@ -28,9 +34,9 @@ Open **Forma3D.html** in a current desktop browser. The app runs locally. The HT
    - The face and position sliders move the selected force. Changing dimensions or resolution projects each force onto its chosen face and resets picked supports. Check the new locations before running.
 3. Open **Material** to choose approximate elastic properties or enter your own values in MPa.
 4. Pick a **Design goal**. For a first run, try a 24 or 32 cell grid. **Solver settings** shows the smoothing radius in millimeters. It follows the part size and grid spacing. Measure thin walls on the finished shape separately.
-5. Choose **Run optimization**. Watch the grid change as the solver redistributes material. By default it compares five curves at the starting volume and checks a final adjustment to the winning shape. You can stop a run at any time.
+5. Choose **Run optimization**. Track the iteration count and compliance while the solver works. By default it compares five curves at the starting volume and checks a final adjustment to the winning shape. You can stop a run at any time.
 6. Select **Compare** and drag the divider to reveal the original grid on the left and the optimized shape on the right. Both views rotate and zoom together. Use the arrow keys to move the divider and double-click it to recenter.
-7. Turn on **Energy** and **Compare** in either order. Both shapes use one color scale under the same loads. Blue indicates low strain energy and red indicates high strain energy. Choose **Solid** to hide the colors or **Compare** again to hide the original. Open **Why this shape?** to read how far each contact moved.
+7. Choose **Energy** for strain energy per cell, **Stress** for von Mises stress, or **Strain** for the largest absolute principal strain. Red marks the top of the display scale. Open **Why this shape?** for the values before and after optimization.
 8. Repeat at a higher resolution to check that important members remain connected. Select **Export STL** to save the selected solid. Export before changing settings. Edits clear the result.
 
 Use the circular arrow next to **Set up your part** to restore the example. While you rotate or zoom a dense result, the viewer displays a lighter preview. At rest, the viewer and STL export use the full mesh.
@@ -62,6 +68,8 @@ To deploy a separate copy with [Cloudflare Pages Git integration](https://develo
 - [Cantilever STL](examples/Cantilever.stl) and [study report](examples/Cantilever.json)
 - [Bridge STL](examples/Bridge.stl) and [earlier fixed-volume report](examples/Bridge.json)
 - [Model assumptions and limitations](MODEL.md)
+- [What the terms mean](GLOSSARY.md)
+- [Solver audit](AUDIT.md) and [replay design decision](docs/adr/0001-study-replay.md)
 - [Rebuild and verification instructions](TESTING.md)
 
 Treat results as design candidates. Check the final geometry, material, supports, and loading independently before physical use.

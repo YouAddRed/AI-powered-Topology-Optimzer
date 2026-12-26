@@ -12,7 +12,7 @@ The lower end of the search is the larger of 12% and the first whole percentage 
 
 Forma starts at the preset percentage or the lower limit, whichever is higher. It also tries the lower limit and targets 7, 19 and 32 percentage points above the start. The movement goal adds a 50-point step. Targets are capped at 80% and duplicates are skipped.
 
-The solver runs the full density search once. It checks the requested curves at the starting target and reuses the leading curve for subsequent amounts. For each full 12-point change in volume it adds an intermediate density update before fitting the new surface. Every candidate goes through geometry and equilibrium checks. The search can miss a better volume or curve, especially between widely spaced targets. A failed movement search only rules out the shapes tested.
+The solver runs the full density search once. It checks the requested curves at the starting target and tries the leading curve first at each subsequent amount. If it fails the geometry or solve checks, the search tries other requested curves until one passes. For each full 12-point change in volume it adds an intermediate density update before fitting the new surface. Every candidate goes through geometry and equilibrium checks. The search can miss a better volume or curve, especially between widely spaced targets. A failed movement search only rules out the shapes tested.
 
 The JSON report records the starting fraction in `config.fraction`, each trial’s target in `results[].target`, the selected contour target in `fraction` and the measured volume share in `volumeFraction`.
 
@@ -32,11 +32,23 @@ Dragging the dot at an arrow's tail changes the two components in the viewing pl
 
 For each patch the solver averages the displacement along its force direction using the same nodal weights as the load. The report retains the sign, so a negative value indicates motion against the force. The main deflection readout is the largest absolute value across these patches. Other points on the part may move farther.
 
-## Compare strain energy
+## Replay and solved maps
 
-After choosing the optimized surface, the solver analyzes the original design with every active cell filled. Both solves use the same grid, material, loads and supports. For imported STLs the original is the voxelized solid. If that extra solve fails, the optimized result stays available and the app explains why it cannot show the original energy.
+A study saves up to 14 density snapshots at one byte per cell, with closer spacing near the start. Progress messages carry counts and scores. The worker transfers the arrays once when it finishes. A 300-iteration study at the cell limit uses at most 2,240,000 bytes for these snapshots.
 
-The colors show relative strain energy per cell summed across the load cases. Both shapes use one nonlinear scale. The upper end is the larger of the two 99.5th percentiles across the active design grid. Values above it share the hottest color. Red indicates concentrated energy and does not establish that a part will fail.
+Playback starts with the original triangles and ends with the selected mesh. Between them, the viewer interpolates signed fields and builds a surface net, placing a vertex in each cube crossed by the contour. The display threshold rises to reveal material redistribution. The final interval accounts for volume selection and refinement. The timeline estimates iteration numbers. These intermediate surfaces can include temporary gaps or disconnected pieces. They have no solved physical values or export path.
+
+The solver retains the selected displacement vectors and analyzes the original with all active cells filled. Both designs use the same grid, elastic properties, supports and forces. An imported STL appears in its original shape with its minimum coordinates shifted to zero. Its analysis still uses the sampled grid. If the original solve fails, the selected maps and export remain available with a message explaining why comparison is unavailable.
+
+**Energy** shows strain energy per cell in N·mm. For each load case the value is half the cell displacement vector dotted with its internal force. The cell's occupied fraction scales its stiffness. Energy adds across cases, so twice the sum across cells matches total compliance within solver tolerance.
+
+**Stress** shows the largest von Mises stress in each occupied cell in MPa. At each of the eight integration points, Forma takes the symmetric part of the displacement gradient to get the small strain tensor. For the isotropic elastic model, the stress that changes shape equals twice the shear modulus times the strain with its mean normal component removed. The [Abaqus stress definitions](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEOUTRefMap/simaout-c-std-elementintegrationpointvariables.htm) describe the von Mises measure.
+
+**Strain** shows the largest absolute principal strain in microstrain. The [principal strains](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_results.37.174.html) are the eigenvalues of the strain tensor. One microstrain is one part per million. The magnitude includes both stretching and compression.
+
+Stress and strain take the largest value across the integration points and load cases. The numbered loads act together. The separate side load never adds directly to that stress. Values describe the material in partially filled bricks. Their local peaks are particularly sensitive to grid resolution and restraint placement.
+
+Both sides of each map use the higher of their 99.5th percentiles over occupied cells. A nonlinear scale keeps smaller changes visible. The upper color includes all higher values. The report lists the uncut peak stress and strain and total energy. The viewer samples nearby cells on the original triangles and weights stress and strain by occupancy. Gray areas have no nearby material sample. Sparse original triangles can limit display detail on very large files.
 
 ## Density search
 
@@ -58,7 +70,7 @@ The final solve scales each brick's stiffness linearly by the fraction of that b
 
 ## Limits
 
-- Import accepts binary or ASCII STL files up to 40 MiB. The app uses ray crossings at voxel centers and assumes a clean, closed input. It shifts the origin to the bounding box minimum. The longest axis sets cell size. Other dimensions round to whole cells. The triangulated contour sits slightly inside voxel boundaries.
+- Import accepts binary or ASCII STL files up to 40 MiB. The importer checks that each directed triangle edge has one opposite edge, then counts ray crossings at voxel centers. Use clean, closed geometry with consistent winding. It shifts the origin to the bounding box minimum. The longest axis sets cell size. Other dimensions round to whole cells. The triangulated contour sits slightly inside voxel boundaries.
 - Grid resolution, filtering, and reconstruction can change hole sizes and attachment faces. Recheck mating dimensions. Importing a previously optimized part uses that part as a new design space.
 - STL stores triangles without physical units, material, loads, or exact analytic curves. Interpret the output coordinates in millimeters.
 - A local web worker runs the CPU solver. The grid limit is 160,000 cells. Memory and runtime increase with resolution. The limit does not guarantee that every device can finish every study.

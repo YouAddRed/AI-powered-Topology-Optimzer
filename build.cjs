@@ -3,7 +3,7 @@ const read=name=>fs.readFileSync('src/'+name,'utf8')
 const files={
   STYLE:read('style.css'),SAMPLE:read('sample.json'),
   ENGINE:['solid','geometry','optimize'].map(name=>read(name+'.js')).join('\n'),
-  VIEWER:read('viewer.js'),APP:read('app.js')
+  VIEWER:read('viewer.js')+'\n'+read('replay.js'),APP:read('app.js')
 }
 const page=read('index.html').replace(/\/\* (\w+) \*\//g,(_,key)=>files[key])
 fs.writeFileSync('Forma3D.html',page)
