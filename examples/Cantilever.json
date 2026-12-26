@@ -19,25 +19,33 @@
     "radius": 1.55,
     "iterations": 45,
     "curve": "Auto",
-    "patch": 0.26
+    "patch": 0.26,
+    "goal": "efficient"
   },
   "curve": "Cubic Bézier",
-  "volume": 78691.70735619297,
-  "triangles": 116704,
-  "volumeFraction": 0.22999587120099424,
-  "compliance": 2.5302352223178923,
-  "residual": 0.00000989461325605945,
+  "target": 0.23,
+  "volume": 78652.09216681849,
+  "triangles": 116808,
+  "volumeFraction": 0.2298800860655703,
+  "compliance": 2.5234350917522796,
+  "residual": 0.000009992672088080115,
   "cases": [
     {
-      "compliance": 2.5302352223178923,
-      "residual": 0.00000989461325605945,
+      "compliance": 2.5234350917522796,
+      "residual": 0.000009992672088080115,
       "steps": 960,
-      "deflection": 0.012651176111589462
+      "motions": [
+        0.0126171754587614
+      ],
+      "deflection": 0.0126171754587614
     }
   ],
+  "movement": 0.0126171754587614,
+  "fraction": 0.22988087326539375,
   "results": [
     {
       "curve": "Catmull-Rom",
+      "target": 0.23,
       "volume": 78691.74590782833,
       "triangles": 117044,
       "volumeFraction": 0.22999598387763143,
@@ -48,12 +56,17 @@
           "compliance": 2.5308784796358657,
           "residual": 0.000009892721859234847,
           "steps": 963,
-          "deflection": 0.012654392398179328
+          "motions": [
+            0.012654392398179325
+          ],
+          "deflection": 0.012654392398179325
         }
-      ]
+      ],
+      "movement": 0.012654392398179325
     },
     {
       "curve": "Cubic B-spline",
+      "target": 0.23,
       "volume": 78693.08085418057,
       "triangles": 115404,
       "volumeFraction": 0.22999988558671372,
@@ -64,28 +77,38 @@
           "compliance": 2.5508598090164525,
           "residual": 0.000009007555106430798,
           "steps": 957,
-          "deflection": 0.012754299045082263
+          "motions": [
+            0.012754299045082268
+          ],
+          "deflection": 0.012754299045082268
         }
-      ]
+      ],
+      "movement": 0.012754299045082268
     },
     {
       "curve": "Cubic Bézier",
-      "volume": 78691.70735619297,
-      "triangles": 116704,
-      "volumeFraction": 0.22999587120099424,
-      "compliance": 2.5302352223178923,
-      "residual": 0.00000989461325605945,
+      "target": 0.23,
+      "volume": 78652.09216681849,
+      "triangles": 116808,
+      "volumeFraction": 0.2298800860655703,
+      "compliance": 2.5234350917522796,
+      "residual": 0.000009992672088080115,
       "cases": [
         {
-          "compliance": 2.5302352223178923,
-          "residual": 0.00000989461325605945,
+          "compliance": 2.5234350917522796,
+          "residual": 0.000009992672088080115,
           "steps": 960,
-          "deflection": 0.012651176111589462
+          "motions": [
+            0.0126171754587614
+          ],
+          "deflection": 0.0126171754587614
         }
-      ]
+      ],
+      "movement": 0.0126171754587614
     },
     {
       "curve": "Cosine",
+      "target": 0.23,
       "volume": 78689.53541732706,
       "triangles": 115556,
       "volumeFraction": 0.22998952317540877,
@@ -96,12 +119,17 @@
           "compliance": 2.5493743538611597,
           "residual": 0.000009946598871748608,
           "steps": 956,
-          "deflection": 0.0127468717693058
+          "motions": [
+            0.012746871769305798
+          ],
+          "deflection": 0.012746871769305798
         }
-      ]
+      ],
+      "movement": 0.012746871769305798
     },
     {
       "curve": "Gaussian",
+      "target": 0.23,
       "volume": 78691.96861812768,
       "triangles": 113828,
       "volumeFraction": 0.22999663480326318,
@@ -112,9 +140,97 @@
           "compliance": 2.5855513351429553,
           "residual": 0.000009930588334874369,
           "steps": 962,
-          "deflection": 0.012927756675714776
+          "motions": [
+            0.01292775667571477
+          ],
+          "deflection": 0.01292775667571477
         }
-      ]
+      ],
+      "movement": 0.01292775667571477
+    },
+    {
+      "curve": "Cubic Bézier",
+      "target": 0.12,
+      "volume": 41055.29385732888,
+      "triangles": 96944,
+      "volumeFraction": 0.11999419500949564,
+      "compliance": 5.640780295981126,
+      "residual": 0.000009739339867509357,
+      "cases": [
+        {
+          "compliance": 5.640780295981126,
+          "residual": 0.000009739339867509357,
+          "steps": 1579,
+          "motions": [
+            0.02820390147990563
+          ],
+          "deflection": 0.02820390147990563
+        }
+      ],
+      "movement": 0.02820390147990563
+    },
+    {
+      "curve": "Cubic Bézier",
+      "target": 0.3,
+      "volume": 102643.16573740136,
+      "triangles": 126580,
+      "volumeFraction": 0.2999998998591276,
+      "compliance": 1.954001795554128,
+      "residual": 0.000009901354763908743,
+      "cases": [
+        {
+          "compliance": 1.954001795554128,
+          "residual": 0.000009901354763908743,
+          "steps": 849,
+          "motions": [
+            0.00977000897777064
+          ],
+          "deflection": 0.00977000897777064
+        }
+      ],
+      "movement": 0.00977000897777064
+    },
+    {
+      "curve": "Cubic Bézier",
+      "target": 0.42,
+      "volume": 143688.83107857482,
+      "triangles": 140844,
+      "volumeFraction": 0.419965953161753,
+      "compliance": 1.4362424754194123,
+      "residual": 0.00000935546459451596,
+      "cases": [
+        {
+          "compliance": 1.4362424754194123,
+          "residual": 0.00000935546459451596,
+          "steps": 821,
+          "motions": [
+            0.00718121237709706
+          ],
+          "deflection": 0.00718121237709706
+        }
+      ],
+      "movement": 0.00718121237709706
+    },
+    {
+      "curve": "Cubic Bézier",
+      "target": 0.55,
+      "volume": 188173.87626340965,
+      "triangles": 141164,
+      "volumeFraction": 0.549984440070291,
+      "compliance": 1.1387354866464012,
+      "residual": 0.000009306783485140649,
+      "cases": [
+        {
+          "compliance": 1.1387354866464012,
+          "residual": 0.000009306783485140649,
+          "steps": 663,
+          "motions": [
+            0.005693677433232006
+          ],
+          "deflection": 0.005693677433232006
+        }
+      ],
+      "movement": 0.005693677433232006
     }
   ],
   "history": [
@@ -163,5 +279,12 @@
     3.455267954769561,
     3.449078159816639,
     3.4434898358022523
-  ]
+  ],
+  "refinement": {
+    "before": 2.5302352223178923,
+    "volumeBefore": 0.22999587120099424,
+    "accepted": true,
+    "after": 2.5234350917522796,
+    "volumeAfter": 0.2298800860655703
+  }
 }
