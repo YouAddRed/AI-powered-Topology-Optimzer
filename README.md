@@ -2,7 +2,15 @@
 
 [Open Forma 3D](https://forma-topology.pages.dev/) · [Compare strain energy before and after optimization](https://forma-topology.pages.dev/#energy-compare)
 
-Forma 3D uses a 3D finite element solver to find stiff shapes within a material budget. Import a solid STL or start with a preset, compare five curved surfaces, and export the selected mesh. Your model stays in the browser.
+Where can you take material out of a part, and how much more will it move? Place forces and supports on a solid, then compare several lighter versions under the same loads. The 3D finite element solver runs in your browser. Your model stays there too.
+
+## Choose a design goal
+
+- **Best stiffness per volume** is the starting point. Forma tests several amounts of material and picks the shape that gives you the most stiffness per cubic centimeter. On the example beam the 23% design beat the 12% design on this measure.
+- **Limit movement** takes a distance in millimeters. You get the lightest tested shape that meets it. Forma checks the average movement of each loaded patch along its force, including the separate side case if enabled. If none passes, the app reports the smallest movement it found and leaves export off.
+- **Keep a set percentage** is useful when you have a volume allowance. Pick a whole percentage up to 80%. The minimum starts at 12% and rises when the contacts take up more space.
+
+Open **Why this shape?** to compare the actual volumes and movements, see skipped trials and save the study as JSON. These are estimates for the tested designs. A point elsewhere on the part can move farther.
 
 ![Strain energy on the original cantilever on the left and the optimized struts on the right](Preview.png)
 
@@ -10,28 +18,28 @@ Forma 3D uses a 3D finite element solver to find stiff shapes within a material 
 
 Open **Forma3D.html** in a current desktop browser. The app runs locally. The HTML file includes the solver, viewer, and a completed example.
 
-1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Inspect **Domain** to see the voxelized shape.
+1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Inspect **Original** to see the voxelized shape.
 2. Set forces and supports on the model. Drag the part to orbit and scroll to zoom.
    - Select **Move F1** and click a surface on the original grid. The preview gives the contact coordinates in millimeters.
    - Choose **+ Force** and click each additional location. Each new force starts with the selected vector. All numbered forces act together. Choose **Done** or press Escape when finished.
-   - Drag an orange dot to change its force in the current view. The arrow points from the dot toward the load patch. Rotate the part to edit from a different angle. For exact forces, enter signed X, Y and Z components in newtons under **Forces**. Select a row to change its magnitude or position. Use **×** to remove it.
+   - Drag an orange dot to change its force in the current view. The arrow points from the dot toward the load patch. Rotate the part to edit from a different angle. For exact forces, enter signed X, Y and Z components in newtons under **Applied forces**. Select a row to change its magnitude or position. Use **×** to remove it.
    - Select **Fix points**. The first click replaces the preset support. Click again elsewhere to add another numbered blue support. Click a blue patch to remove it. Removing the last point restores the preset.
-   - Use **Undo** to reverse a placement, removal or drag. Adjust **Patch diameter** under **Loads & supports** to resize all patches. Keep loads and supports apart.
+   - Use **Undo** to reverse a placement, removal or drag. Adjust **Contact diameter** under **Supports & contacts** to resize all patches. Keep loads and supports apart.
    - The face and position sliders move the selected force. Changing dimensions or resolution projects each force onto its chosen face and resets picked supports. Check the new locations before running.
 3. Open **Material** to choose approximate elastic properties or enter your own values in MPa.
-4. Set **Material budget** to the percentage of the available volume to keep. Higher **Filter radius** values favor thicker members. **Auto** compares five curves and tests one adjustment to the winner. It keeps the change only if the surface passes the same checks and lowers compliance without using more material.
-5. Start with **Quick · 24** or **Standard · 32**. Choose **Run optimization**. The stepped preview shows the evolving density. The solver then checks the curved surfaces. You can stop a run at any time.
+4. Pick a **Design goal**. For a first run, try a 24 or 32 cell grid. **Solver settings** shows the smoothing radius in millimeters. It follows the part size and grid spacing. Measure thin walls on the finished shape separately.
+5. Choose **Run optimization**. Watch the grid change as the solver redistributes material. By default it compares five curves at the starting volume and checks a final adjustment to the winning shape. You can stop a run at any time.
 6. Select **Compare** and drag the divider to reveal the original grid on the left and the optimized shape on the right. Both views rotate and zoom together. Use the arrow keys to move the divider and double-click it to recenter.
-7. Turn on **Energy** and **Compare** in either order. Both shapes use one color scale under the same loads. Blue indicates low strain energy and red indicates high strain energy. Choose **Solid** to hide the colors or **Compare** again to hide the original. Select **Compare curves** to inspect the refinement, read the displacement along each force and save the JSON report.
+7. Turn on **Energy** and **Compare** in either order. Both shapes use one color scale under the same loads. Blue indicates low strain energy and red indicates high strain energy. Choose **Solid** to hide the colors or **Compare** again to hide the original. Open **Why this shape?** to read how far each contact moved.
 8. Repeat at a higher resolution to check that important members remain connected. Select **Export STL** to save the selected solid. Export before changing settings. Edits clear the result.
 
-Use the circular arrow next to **Study setup** to restore the example. While you rotate or zoom a dense result, the viewer displays a lighter preview. At rest, the viewer and STL export use the full mesh.
+Use the circular arrow next to **Set up your part** to restore the example. While you rotate or zoom a dense result, the viewer displays a lighter preview. At rest, the viewer and STL export use the full mesh.
 
 ## Fix a rejected study
 
 - **Separate solids on import**. Inspect the grid at a finer resolution. A coarse grid can erase thin struts. For example, use 32 or 48 cells for the included cantilever.
 - **Overlapping load and support**. Move the load inward on its face, shrink the patch, or change the support.
-- **Separate shells after reconstruction**. Choose Auto, increase the material budget, or try a different filter radius.
+- **Separate shells after reconstruction**. Choose **Try five curves**, use a finer grid or increase the percentage you keep.
 - **Forces cancel**. Equal and opposite loads on the same nodes can cancel completely. Move one patch to a different point to apply a couple.
 - **Slow solve**. Reduce resolution or iterations. Selecting one curve reduces the final checks. The optional F1 side case adds a solve to each iteration. The numbered forces share one solve per iteration.
 - **Grid exceeds 160,000 cells**. Reduce resolution. A nearly cubic design uses more cells than a long beam at the same resolution.
@@ -52,7 +60,7 @@ To deploy a separate copy with [Cloudflare Pages Git integration](https://develo
 ## Files
 
 - [Cantilever STL](examples/Cantilever.stl) and [study report](examples/Cantilever.json)
-- [Bridge STL](examples/Bridge.stl) and [study report](examples/Bridge.json)
+- [Bridge STL](examples/Bridge.stl) and [earlier fixed-volume report](examples/Bridge.json)
 - [Model assumptions and limitations](MODEL.md)
 - [Rebuild and verification instructions](TESTING.md)
 

@@ -10,7 +10,7 @@ Use a current Node.js runtime. No npm packages are required.
 node build.cjs
 ```
 
-The build embeds all source files and the saved example in Forma3D.html and public/index.html. The supplied example predates the refinement pass and stays fixed for the orbit benchmark. Run a new optimization to include refinement. To replace the reference example deliberately, run `node tests/sample.cjs` before rebuilding and update the benchmark fixture.
+The build embeds all source files and the saved example in Forma3D.html and public/index.html. The supplied cantilever uses the stiffness-per-volume goal. To regenerate the saved example, its STL and the JSON report, run `node tests/sample.cjs` before rebuilding. Check the triangle count in the orbit benchmark if the geometry changes.
 
 ## Run numerical checks
 
@@ -21,7 +21,7 @@ node tests/check.cjs presets
 node tests/check.cjs fine
 ```
 
-The default suite checks a stretched bar against its analytical solution, load scaling, an off-axis compliance derivative, five reconstructed volumes, STL round trips, simultaneous forces, cancellation and a separate side case. The refinement suite checks the accepted volume and compliance against the original winner, verifies that the signed work of the individual forces sums to the combined compliance, and reproduces the final surface from the saved field. The preset checks also test a deliberately disconnected coarse import. The fine case runs a 64 × 16 × 20 bridge grid.
+The default suite checks a stretched bar against its analytical solution, load scaling, an off-axis compliance derivative, five reconstructed volumes, STL round trips, simultaneous forces, cancellation and a separate side case. It also compares the automatic choice with the recorded scores, exercises a movement limit that can be met and one that cannot, verifies fixed volume, and checks the contact-dependent lower bound, smoothing radius and surface replay. The refinement suite checks the accepted volume and compliance against the original winner, verifies that the signed work of the individual forces sums to the combined compliance, and reproduces the final surface from the saved field. The preset checks also test a deliberately disconnected coarse import. The fine case runs a 64 × 16 × 20 bridge grid.
 
 ## Check the app and the example files
 
@@ -32,17 +32,17 @@ python tests/ui.py
 python tests/placement.py
 ```
 
-The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
+The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. It checks the chosen row in the report, the narrow layout, the manual volume range, and export behavior when a movement limit succeeds or fails. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
 
 The energy checks compare the original field against a separate full-solid solve. The browser test checks both canvases for heatmap colors, switches back to solid shading, checks the divider position and opens the `#energy-compare` example. The placement test exports a two-force study while both heatmaps are visible.
 
-To compare drag responsiveness, save an earlier build as `before.html` and run the following command.
+To compare drag responsiveness, use the same saved example for both builds, save the earlier build as `before.html`, and run the following command.
 
 ```text
 python tests/orbit.py before.html Forma3D.html --output orbit.json
 ```
 
-The test alternates five runs per build using the 116,704-triangle example in headless Chrome at 1440 × 920 with GPU acceleration disabled. Each run warms up four frames, measures 20 pointer moves through the next animation frame, and checks for visible motion. The report gives the median and range of the five run medians. Use `--profile` separately to sample the first build. The test excludes solver time.
+The test alternates five runs per build using the 116,808-triangle example in headless Chrome at 1440 × 920 with GPU acceleration disabled. Each run warms up four frames, measures 20 pointer moves through the next animation frame, and checks for visible motion. The report gives the median and range of the five run medians. Use `--profile` separately to sample the first build. The test excludes solver time.
 
 Run Blender in background mode to import the actual example files and check the triangles, edge orientation, vertex manifoldness, signed volumes, and nonadjacent triangle intersections.
 
