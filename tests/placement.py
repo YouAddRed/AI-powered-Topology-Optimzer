@@ -85,7 +85,7 @@ def placement(cdp, js):
     button('energy')
     button('compare')
     screen('forces-energy')
-    assert js("!$('comparison').hidden && !$('heat').hidden && result.originalWork.length===model.active.length")
+    assert js("!$('comparison').hidden && !$('heat').hidden && result.originalFields.energy.length===model.active.length")
     with tempfile.TemporaryDirectory() as out:
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=out)
         button('export')
@@ -97,7 +97,8 @@ def placement(cdp, js):
             if '.stl' in files and '.json' in files: break
             time.sleep(.1)
         report=json.loads(files['.json'].read_bytes())
-        assert 'originalWork' not in report and 'work' not in report
+        assert not set(report).intersection({'originalFields','fields','frames','mesh','fill','density'})
+        assert report['maps']['selected']['maxVonMisesMPa']>0 and report['maps']['original']['energyNmm']>0
         assert report['config']['loads']==js("config.loads")
         assert report['cases'][0]['motions']==js("result.cases[0].motions")
         stl=files['.stl'].read_bytes()

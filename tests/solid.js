@@ -16,7 +16,15 @@
   fe.assemble(rho)
   const result=fe.solve(f,u,1e-10)
   near(result.compliance,exact)
-  near(fe.energies(u).reduce((a,b)=>a+b),exact)
+  const work=fe.energies(u)
+  near(work.reduce((a,b)=>a+b),exact)
+  const fields=fe.fields([u],rho,work)
+  const pressure=F/(ny*nz*pitch*pitch)
+  for(let i=0;i<rho.length;i++){
+    near(fields.stress[i],pressure)
+    near(fields.strain[i],pressure/E*1e6)
+  }
+  near(fields.energy.reduce((a,b)=>a+b),exact/2)
   for(const n of fixed) near(u[3*n+3*nx],exact/F)
   rho.fill(.25)
   fe.assemble(rho)
