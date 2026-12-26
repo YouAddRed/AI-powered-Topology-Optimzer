@@ -63,8 +63,33 @@ const cuts=Array.from({length:16},(_,mask)=>{
 })
 const crossing=(a,b)=>clamp(a/(a-b),.012,.988)
 
+function contourBounds({nx,ny,nz,active,keep}) {
+  const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
+  const forced=new Uint8Array(plane*sz), boundary=new Uint8Array(plane*sz)
+  for(let z=0;z<sz;z++) for(let y=0;y<sy;y++) for(let x=0;x<sx;x++){
+    const i=x+sx*y+plane*z
+    if(x*y*z===0 || x===sx-1 || y===sy-1 || z===sz-1) boundary[i]=1
+  }
+  for(let e=0;e<active.length;e++) if(!active[e] || keep[e]){
+    const i=2*((e%nx)+sx*(Math.floor(e/nx)%ny)+plane*Math.floor(e/(nx*ny)))
+    for(let z=0;z<3;z++) for(let y=0;y<3;y++) for(let x=0;x<3;x++){
+      const j=i+x+y*sx+z*plane
+      if(!active[e]) boundary[j]=1
+      else forced[j]=1
+    }
+  }
+  return {forced,boundary}
+}
+
+function contourLevel(field,{forced,boundary},level,g){
+  for(let i=0;i<g.length;i++){
+    const v=forced[i]?Math.max(.35,field[i]-level):field[i]-level
+    g[i]=!boundary[i]?v:v<-.34?v-.002:-.002-Math.max(0,.34-v)**2/1.36
+  }
+}
+
 function surface(m,density,curve,fraction) {
-  const {nx,ny,nz,active,keep,pitch}=m
+  const {nx,ny,nz,active,pitch}=m
   const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
   const field=interpolate(m,density,curve)
   const g=new Float64Array(field.length)
@@ -139,40 +164,20 @@ function surface(m,density,curve,fraction) {
     }
     return total
   }
-  const forced=new Uint8Array(g.length), boundary=new Uint8Array(g.length)
-  for(let z=0;z<sz;z++) for(let y=0;y<sy;y++) for(let x=0;x<sx;x++){
-    const i=x+sx*y+plane*z
-    if(x*y*z===0 || x===sx-1 || y===sy-1 || z===sz-1) boundary[i]=1
-  }
-  // Bound the reconstruction to the voxelized domain and preserve attachment interiors.
-  for(let e=0;e<active.length;e++) if(!active[e] || keep[e]){
-    const i=2*((e%nx)+sx*(Math.floor(e/nx)%ny)+plane*Math.floor(e/(nx*ny)))
-    for(let z=0;z<3;z++) for(let y=0;y<3;y++) for(let x=0;x<3;x++){
-      const j=i+x+y*sx+z*plane
-      if(!active[e]) boundary[j]=1
-      else forced[j]=1
-    }
-  }
-  function setLevel(level){
-    for(let i=0;i<g.length;i++){
-      const v=forced[i]?Math.max(.35,field[i]-level):field[i]-level
-      // Blend the implicit surface into the domain wall without extending outside it.
-      g[i]=!boundary[i]?v:v<-.34?v-.002:-.002-Math.max(0,.34-v)**2/1.36
-    }
-  }
+  const bounds=contourBounds(m)
   const target=fraction*active.reduce((a,b)=>a+b,0)
   let low=-.05,high=1.1
   for(let iter=0;iter<15;iter++){
     const mid=(low+high)/2
-    setLevel(mid)
+    contourLevel(field,bounds,mid,g)
     if(integrate(false)>target) low=mid
     else high=mid
   }
-  setLevel(high)
+  contourLevel(field,bounds,high,g)
   const actual=integrate(true)
   if(!faces.length || Math.abs(actual-target)>target*.006) throw Error('This surface missed the target volume. Try a finer grid or another curve.')
   const mesh={positions:new Float32Array(points),indices:new Uint32Array(faces)}
-  return {mesh,fill}
+  return {mesh,fill,level:high}
 }
 
 function validateMesh({positions:p,indices:f}) {
@@ -226,6 +231,30 @@ function writeSTL({positions:p,indices:f}) {
   return bytes
 }
 
+function checkSTLEdges(p) {
+  const n=p.length/3
+  const order=Uint32Array.from({length:n},(_,i)=>i)
+  const compare=(a,b)=>p[3*a]-p[3*b] || p[3*a+1]-p[3*b+1] || p[3*a+2]-p[3*b+2]
+  order.sort(compare)
+  const id=new Uint32Array(n)
+  let vertex=0
+  for(let i=0;i<n;i++){
+    if(i && compare(order[i-1],order[i])) vertex++
+    id[order[i]]=vertex
+  }
+  const edges=new Float64Array(n)
+  for(let i=0;i<n;i++){
+    const a=id[i],b=id[i%3===2?i-2:i+1]
+    if(a===b) throw Error('The STL has a collapsed triangle. Repair the mesh before importing.')
+    edges[i]=2*(Math.min(a,b)*n+Math.max(a,b))+Number(a>b)
+  }
+  edges.sort()
+  for(let i=0;i<n;i+=2) {
+    if(edges[i]%2 || edges[i+1]!==edges[i]+1)
+      throw Error('The STL needs a closed surface. Check for holes, duplicate faces or reversed triangles.')
+  }
+}
+
 function readSTL(bytes) {
   const d=new DataView(bytes), count=bytes.byteLength>=84?d.getUint32(80,true):0
   let p
@@ -245,6 +274,7 @@ function readSTL(bytes) {
   }
   const dims=max.map((v,i)=>v-min[i])
   if(!dims.every(v=>Number.isFinite(v)&&v>0)) throw Error('STL needs a finite 3D volume.')
+  checkSTLEdges(p)
   return {p,min,dims}
 }
 

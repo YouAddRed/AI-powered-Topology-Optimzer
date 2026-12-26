@@ -41,13 +41,14 @@ function designGrid(c,stl) {
 
 const axisOf=face=>'XYZ'.indexOf(face[1])
 
-function patchCells({nx,ny,nz,active}, {cell,face}, diameter) {
+function patchCells({nx,ny,nz,active}, {cell,face}, diameter, center=cell, reachSquared) {
   const dims=[nx,ny,nz],stride=[1,nx,nx*ny],d=axisOf(face),sign=face[0]==='+'?1:-1
   const a=(d+1)%3,b=(d+2)%3, radius=diameter*Math.min(dims[a],dims[b])/2
+  const maxDistance=reachSquared ?? radius**2
   const cells=[], seen=new Set()
   function visit(pos) {
     if(pos[a]<0 || pos[a]>=dims[a] || pos[b]<0 || pos[b]>=dims[b]) return
-    if((pos[a]-cell[a])**2+(pos[b]-cell[b])**2>radius**2) return
+    if((pos[a]-center[a])**2+(pos[b]-center[b])**2>maxDistance) return
     const i=pos[0]+nx*(pos[1]+ny*pos[2])
     if(seen.has(i) || !active[i]) return
     if(pos[d]+sign>=0 && pos[d]+sign<dims[d] && active[i+sign*stride[d]]) return
@@ -111,39 +112,57 @@ function applyContacts(grid,c) {
       addFace(i,pos,axisOf(point.face),point.face[0]==='+',load)
   }
   for(const point of supports) addPatch(point)
+  let left=0,right=nx-1,front=0,back=ny-1,base=0
+  if(!supports.length && total!==active.length){
+    left=nx; right=-1; front=ny; back=-1; base=nz
+    for(let i=0;i<active.length;i++) if(active[i]){
+      const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
+      left=Math.min(left,x); right=Math.max(right,x)
+      front=Math.min(front,y); back=Math.max(back,y)
+      base=Math.min(base,z)
+    }
+  }
   if(!supports.length) for(let i=0;i<active.length;i++) if(active[i]){
     const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
     const pos=[x,y,z]
-    const edgeX=Math.min(x,nx-1-x)<Math.max(1,Math.round(nx*.09))
-    const edgeY=Math.min(y,ny-1-y)<Math.max(1,Math.round(ny*.16))
-    if(c.support==='wall' && x===0) addFace(i,pos,0,false)
-    if(c.support==='right' && x===nx-1) addFace(i,pos,0,true)
-    if(c.support==='back' && y===ny-1) addFace(i,pos,1,true)
-    if(z===0 && (c.support==='base' || (c.support==='bridge' && edgeX) ||
+    const edgeX=Math.min(x-left,right-x)<Math.max(1,Math.round(nx*.09))
+    const edgeY=Math.min(y-front,back-y)<Math.max(1,Math.round(ny*.16))
+    if(c.support==='wall' && x===left) addFace(i,pos,0,false)
+    if(c.support==='right' && x===right) addFace(i,pos,0,true)
+    if(c.support==='back' && y===back) addFace(i,pos,1,true)
+    if(z===base && (c.support==='base' || (c.support==='bridge' && edgeX) ||
        (c.support==='corners' && edgeX && edgeY))) addFace(i,pos,2,false)
   }
   function addProjected({face,u,v},load) {
     const axis=axisOf(face), positive=face[0]==='+'
     const [a,b]=[0,1,2].filter(d=>d!==axis)
     const patch=Math.max(.75,c.patch*Math.min(dims[a],dims[b])/2)
-    const faces=[]
-    let nearest=Infinity
+    const center=[0,0,0]
+    center[a]=u*dims[a]-.5
+    center[b]=v*dims[b]-.5
+    center[axis]=positive?dims[axis]-1:0
+    let cell, nearest=Infinity
     for(let i=0;i<active.length;i++) if(active[i]){
       const pos=[i%nx,Math.floor(i/nx)%ny,Math.floor(i/nx/ny)]
       if(pos[axis]!==(positive?dims[axis]-1:0) && active[i+stride[axis]*(positive?1:-1)]) continue
-      const dist=(pos[a]+.5-u*dims[a])**2+(pos[b]+.5-v*dims[b])**2+
-        (positive?dims[axis]-1-pos[axis]:pos[axis])**2
-      faces.push({i,pos,dist})
-      nearest=Math.min(nearest,dist)
+      const dist=(pos[a]-center[a])**2+(pos[b]-center[b])**2+(pos[axis]-center[axis])**2
+      if(dist<nearest){cell=pos;nearest=dist}
     }
-    for(const {i,pos,dist} of faces) if(dist<=nearest+patch**2) addFace(i,pos,axis,positive,load)
+    const reachSquared=nearest+patch**2-(cell[axis]-center[axis])**2
+    for(const {i,pos} of patchCells(grid,{cell,face},c.patch,center,reachSquared))
+      addFace(i,pos,axis,positive,load)
   }
   const forces=[new Float64Array(3*nodes)]
+  const sums=loads.length>1 ? new Float64Array(3*nodes) : null
   let issue,side
-  function distribute({weights,count},vector,f) {
+  function distribute({weights,count},vector,f,absolute) {
     for(const [node,weight] of weights) {
       if(fixed.has(node)) issue='A force touches a fixed point. Move it away or make the contact patch smaller.'
-      for(let d=0;d<3;d++) f[3*node+d]+=vector[d]*weight/(4*count)
+      for(let d=0;d<3;d++){
+        const value=vector[d]*weight/(4*count)
+        f[3*node+d]+=value
+        if(absolute) absolute[3*node+d]+=Math.abs(value)
+      }
     }
   }
   for(const [index,load] of loads.entries()){
@@ -153,10 +172,13 @@ function applyContacts(grid,c) {
     if(!load.count) issue='Place F'+(index+1)+' on an exposed face.'
     else {
       for(let d=0;d<3;d++) load.center[d]/=load.count
-      distribute(load,load.vector,forces[0])
+      distribute(load,load.vector,forces[0],sums)
     }
     if(!(load.magnitude>=.01 && load.magnitude<=1e8))
       issue='Set F'+(index+1)+' between 0.01 and 100,000,000 N.'
+  }
+  if(sums) for(let i=0;i<sums.length;i++) {
+    if(Math.abs(forces[0][i])<=Number.EPSILON*(loads.length+2)*sums[i]) forces[0][i]=0
   }
   const pinned=keep.reduce((a,b)=>a+b)
   if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
@@ -291,25 +313,30 @@ function optimize(m,c,report=()=>{}) {
     }
     return {compliance,residual,cases}
   }
-  const history=[]
+  const history=[],frames=[]
+  const checkpoints=new Set([2])
+  for(let i=0;i<=12;i++) checkpoints.add(1+Math.round((c.iterations-1)*(i/12)**2))
   for(let iter=1;iter<=c.iterations;iter++){
     const {compliance,residual}=evaluate(rho,false,'Iteration '+iter)
     history.push(compliance)
-    report({stage:'density',iter,compliance,residual,volume:rho.reduce((a,b)=>a+b)/m.total,
-            density:iter===1||iter%3===0||iter===c.iterations?Float32Array.from(rho):null})
+    if(checkpoints.has(iter)) frames.push({iter,values:Uint8Array.from(rho,d=>Math.round(d*255))})
+    report({stage:'density',iter,compliance,residual,volume:rho.reduce((a,b)=>a+b)/m.total})
     if(iter<c.iterations) rho=update(m,filter,rho,energy,target)
   }
   rho=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
   const seedEnergy=targets.length>1 ? energy.slice() : null
   function candidate(curve,density,fraction) {
-    const {mesh,fill}=surface(m,density,curve,fraction)
+    const {mesh,fill,level}=surface(m,density,curve,fraction)
     const stats=validateMesh(mesh)
     const volumeFraction=stats.volume/(m.total*m.pitch**3)
     const score={curve,target:fraction,...stats,volumeFraction,...evaluate(fill,true,curve)}
     score.movement=Math.max(...score.cases.map(item=>item.deflection))
-    return {score,mesh,density,fraction,fill:Float32Array.from(fill),
-      work:Float32Array.from(energy,(e,i)=>e*fill[i])}
+    return {score,mesh,density,fraction,level,fill}
+  }
+  function retain(item) {
+    const work=Float32Array.from(energy,(e,i)=>e*item.fill[i])
+    return {...item,work,fill:Float32Array.from(item.fill),solutions:u.map(v=>v.slice())}
   }
   function cost(score) {
     if(c.goal==='efficient') return score.compliance*score.volumeFraction
@@ -332,14 +359,16 @@ function optimize(m,c,report=()=>{}) {
       continue
     }
     if(steps) density=Float32Array.from(density)
-    const options=best ? [best.score.curve] : choices
+    const leading=best?.score.curve
+    const options=leading ? [leading,...choices.filter(x=>x!==leading)] : choices
     for(const curve of options) {
       report({stage:'curve',curve,fraction,index:targets.indexOf(fraction),count:targets.length})
       try {
         const item=candidate(curve,density,fraction)
         results.push(item.score)
         const rank=cost(item.score), current=best && cost(best.score)
-        if(!best || rank<current || (rank===current && item.score.movement<best.score.movement)) best=item
+        if(!best || rank<current || (rank===current && item.score.movement<best.score.movement)) best=retain(item)
+        if(leading) break
       } catch(error) {results.push({curve,target:fraction,error:error.message})}
     }
   }
@@ -369,19 +398,20 @@ function optimize(m,c,report=()=>{}) {
         refinement.accepted=true
         trial.score.target=score.target
         results[results.indexOf(score)]=trial.score
-        best=trial
+        best=retain(trial)
       }
     } catch(error) {refinement.error=error.message}
   }
   if(c.goal==='movement' && best.score.movement>c.limit)
     throw Error('No tested shape met '+c.limit+' mm. The smallest movement was '+best.score.movement.toPrecision(4)+' mm. Check the supports or try a different shape.')
+  const {score,solutions,work,...geometry}=best
+  const fields=fe.fields(solutions,best.fill,work)
   report({stage:'original'})
   try {
     evaluate(m.active,true,'Original')
-    best.originalWork=Float32Array.from(energy)
+    geometry.originalFields=fe.fields(u,m.active,energy)
   } catch(error) {
-    best.originalError=error.message
+    geometry.originalError=error.message
   }
-  const {score,...geometry}=best
-  return {...score,...geometry,results,history,refinement}
+  return {...score,...geometry,fields,results,history,refinement,frames}
 }

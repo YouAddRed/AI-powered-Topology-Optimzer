@@ -5,19 +5,21 @@ function brickMatrix(h, E, nu) {
   const mu=E/(2*(1+nu)), lambda=2*mu*nu/(1-2*nu)
   const K=new Float64Array(24*24)
   const sign=(i,d)=>((i>>d)&1)*2-1
+  const gradients=[]
   for(let q=0;q<8;q++) {
     const grad=Array.from({length:8},(_,i)=>[0,1,2].map(d=>{
       let x=sign(i,d)/(4*h)
       for(let k=0;k<3;k++) if(k!==d) x*=1+sign(i,k)*sign(q,k)/Math.sqrt(3)
       return x
     }))
+    gradients.push(grad)
     for(let a=0;a<24;a++) for(let b=0;b<24;b++){
       const u=grad[(a/3)|0], v=grad[(b/3)|0], i=a%3, j=b%3
       const dot=u[0]*v[0]+u[1]*v[1]+u[2]*v[2]
       K[a*24+b]+=h**3/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot:0)))
     }
   }
-  return K
+  return {K,gradients,mu}
 }
 
 function dot(a,b) {
@@ -29,7 +31,10 @@ function dot(a,b) {
 class Elasticity {
   constructor({nx,ny,nz,pitch,E,nu,active},fixed) {
     const sy=nx+1, sz=sy*(ny+1), count=sz*(nz+1), dofs=3*count
-    this.local=brickMatrix(pitch,E,nu)
+    const {K,gradients,mu}=brickMatrix(pitch,E,nu)
+    this.local=K
+    this.gradients=gradients
+    this.mu=mu
     const locked=new Uint8Array(count)
     for(const n of fixed) locked[n]=1
     this.elements=new Int32Array(active.length*8).fill(-1)
@@ -155,6 +160,40 @@ class Elasticity {
     if(!(residual<=tol*1.05 && compliance>0 && Number.isFinite(compliance)))
       throw Error('The solver could not balance the forces. Try wider supports or keep more volume.')
     return {compliance,residual,steps}
+  }
+
+  fields(solutions,fill,work) {
+    const stress=new Float32Array(fill.length), strain=new Float32Array(fill.length)
+    const energy=Float32Array.from(work,v=>Math.max(0,.5*v))
+    for(let e=0;e<fill.length;e++) if(fill[e]>0) {
+      let peakStress=0,peakStrain=0
+      for(const u of solutions) for(const gradient of this.gradients) {
+        let xx=0,yy=0,zz=0,xy=0,xz=0,yz=0
+        for(let a=0;a<8;a++){
+          const k=this.elements[8*e+a]
+          if(k<0) continue
+          const g=gradient[a],x=u[k],y=u[k+1],z=u[k+2]
+          xx+=x*g[0]; yy+=y*g[1]; zz+=z*g[2]
+          xy+=(x*g[1]+y*g[0])*.5
+          xz+=(x*g[2]+z*g[0])*.5
+          yz+=(y*g[2]+z*g[1])*.5
+        }
+        const mean=(xx+yy+zz)/3
+        xx-=mean; yy-=mean; zz-=mean
+        const norm2=xx*xx+yy*yy+zz*zz+2*(xy*xy+xz*xz+yz*yz)
+        peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
+        // Extreme eigenvalues of the symmetric strain tensor, shifted by its mean.
+        const p=Math.sqrt(norm2/6)
+        const det=xx*yy*zz+2*xy*xz*yz-xx*yz*yz-yy*xz*xz-zz*xy*xy
+        const angle=p ? Math.acos(clamp(det/(2*p*p*p),-1,1))/3 : 0
+        const high=mean+2*p*Math.cos(angle)
+        const low=mean+2*p*Math.cos(angle+2*Math.PI/3)
+        peakStrain=Math.max(peakStrain,high,-low)
+      }
+      stress[e]=peakStress
+      strain[e]=peakStrain*1e6
+    }
+    return {energy,stress,strain}
   }
 
   energies(u) {

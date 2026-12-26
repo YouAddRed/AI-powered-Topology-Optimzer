@@ -10,21 +10,52 @@ function pointCenter({ cell, face }, pitch) {
   return cell.map((v, k) => (v + (k === axis ? Number(face[0] === '+') : 0.5)) * pitch)
 }
 
-// Exposed cell faces for the design domain and the live density preview.
-function voxelMesh({ nx, ny, nz, active, pitch }, rho, level) {
+function sourceSTL({p,min}) {
+  const positions=Float32Array.from(p,(v,i)=>v-min[i%3])
+  return {positions,indices:Uint32Array.from({length:p.length/3},(_,i)=>i),flat:true}
+}
+
+// Long STL triangles need interior samples for the color map. Splits stay on the original face.
+function mapSurface(mesh, pitch) {
+  const p=mesh.positions, size=1.5*pitch
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])
+  const midpoint=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2]
+  const extra=[]
+  let splits=250000-p.length/9
+  if(splits<=0) return mesh
+  function triangle(a,b,c){
+    const ab=distance(a,b),bc=distance(b,c),ca=distance(c,a)
+    const longest=Math.max(ab,bc,ca)
+    if(longest<=size || !splits) {
+      extra.push(...a,...b,...c)
+      return
+    }
+    splits--
+    if(longest===bc) [a,b,c]=[b,c,a]
+    else if(longest===ca) [a,b,c]=[c,a,b]
+    const mid=midpoint(a,b)
+    triangle(a,mid,c)
+    triangle(mid,b,c)
+  }
+  for(let i=0;i<p.length;i+=9) triangle(p.subarray(i,i+3),p.subarray(i+3,i+6),p.subarray(i+6,i+9))
+  if(extra.length===p.length) return mesh
+  return {positions:Float32Array.from(extra),indices:Uint32Array.from({length:extra.length/3},(_,i)=>i),flat:true}
+}
+
+function voxelMesh({ nx, ny, nz, active, pitch }) {
   const p = [],
     f = [],
-    faces = rho === active ? [] : null,
+    faces = [],
     steps = [1, nx, nx * ny],
     dims = [nx, ny, nz]
   for (let i = 0; i < active.length; i++)
-    if (active[i] && rho[i] >= level) {
+    if (active[i]) {
       const v = [i % nx, Math.floor(i / nx) % ny, Math.floor(i / nx / ny)]
       for (let d = 0; d < 3; d++)
         for (const s of [-1, 1]) {
           const j = i + s * steps[d]
-          if (v[d] + s >= 0 && v[d] + s < dims[d] && active[j] && rho[j] >= level) continue
-          if (faces) faces.push(6 * i + 2 * d + Number(s > 0))
+          if (v[d] + s >= 0 && v[d] + s < dims[d] && active[j]) continue
+          faces.push(6 * i + 2 * d + Number(s > 0))
           const a = (d + 1) % 3,
             b = (d + 2) % 3,
             k = p.length / 3
@@ -42,7 +73,7 @@ function voxelMesh({ nx, ny, nz, active, pitch }, rho, level) {
   return { positions: new Float32Array(p), indices: new Uint32Array(f), voxels: true, faces }
 }
 
-function vertexNormals({ positions: p, indices: f, voxels }) {
+function vertexNormals({ positions: p, indices: f, voxels, flat, transient }) {
   let normals = new Float32Array(p.length)
   for (let i = 0; i < f.length; i += 3) {
     const a = f[i] * 3,
@@ -59,7 +90,7 @@ function vertexNormals({ positions: p, indices: f, voxels }) {
     }
   }
   // Area-weighted neighboring normals remove triangulation seams in the lighting.
-  for (let pass = 0; !voxels && pass < 3; pass++) {
+  for (let pass = 0; !voxels && !flat && pass < (transient ? 1 : 3); pass++) {
     const smooth = new Float32Array(normals.length)
     for (let i = 0; i < f.length; i += 3) {
       const a = f[i] * 3,
@@ -81,13 +112,13 @@ function vertexNormals({ positions: p, indices: f, voxels }) {
   return normals
 }
 
-function energyLimit(field, active) {
+function fieldLimit(field, active) {
   if (!field) return 0
   const values = field.filter((_, i) => active[i]).sort()
   return values[Math.floor(values.length * 0.995)] || values.at(-1)
 }
 
-function energyColors({ nx, ny, nz, pitch }, p, work, max) {
+function fieldColors({ nx, ny, nz, pitch }, p, values, max, fill) {
   const colors = new Float32Array(p.length)
   const ramp = [
     [40, 72, 147],
@@ -104,15 +135,22 @@ function energyColors({ nx, ny, nz, pitch }, p, work, max) {
     const a = Math.floor(x),
       b = Math.floor(y),
       c = Math.floor(z)
-    let sum = 0
+    let sum = 0, weight = 0
     for (let k = 0; k < 8; k++) {
       const u = a + (k & 1),
         v = b + ((k >> 1) & 1),
         w = c + (k >> 2)
       const index = clamp(u, 0, nx - 1) + nx * (clamp(v, 0, ny - 1) + ny * clamp(w, 0, nz - 1))
-      sum += work[index] * (1 - Math.abs(x - u)) * (1 - Math.abs(y - v)) * (1 - Math.abs(z - w))
+      const wgt = (1 - Math.abs(x - u)) * (1 - Math.abs(y - v)) * (1 - Math.abs(z - w))
+        * (fill ? fill[index] : 1)
+      sum += values[index] * wgt
+      weight += wgt
     }
-    const t = 4.999 * Math.pow(clamp(sum / max, 0, 1), 0.36),
+    if (!weight) {
+      colors.set([157,166,166],i)
+      continue
+    }
+    const t = 4.999 * Math.pow(clamp(sum / weight / max, 0, 1), 0.36),
       j = Math.floor(t)
     for (let d = 0; d < 3; d++) colors[i + d] = ramp[j][d] + (t - j) * (ramp[j + 1][d] - ramp[j][d])
   }
@@ -121,7 +159,7 @@ function energyColors({ nx, ny, nz, pitch }, p, work, max) {
 
 function orbitMesh(mesh, normals, colors, pitch) {
   const { positions, indices } = mesh
-  if (mesh.voxels || indices.length < 60000) return { mesh, normals, colors }
+  if (mesh.voxels || mesh.transient || indices.length < 60000) return { mesh, normals, colors }
   const bins = new Map(), ids = new Uint32Array(positions.length / 3)
   const points = new Float32Array(positions.length), light = new Float32Array(positions.length)
   const tint = colors && new Float32Array(positions.length)
@@ -360,7 +398,7 @@ class Viewer {
     this.showPatch(point)
   }
   arrows() {
-    if (!this.basis || !this.mesh || !this.overlays) {
+    if (!this.basis || !this.mesh || !this.overlays || this.playback) {
       this.vectors.replaceChildren()
       return
     }
@@ -414,30 +452,27 @@ class Viewer {
     clearTimeout(this.t)
     this.t = setTimeout(() => this.draw(), 115)
   }
-  surface(mesh, work, limit) {
+  surface(mesh, field, limit, fill) {
     let data = this.surfaces.get(mesh)
     if (!data) {
       data = { mesh, normals: vertexNormals(mesh) }
-      this.surfaces.set(mesh, data)
+      if (!mesh.transient) this.surfaces.set(mesh, data)
     }
-    if (!work) return data
-    if (data.energy?.work !== work) {
-      data.energy = { mesh, normals: data.normals, work, colors: energyColors(this.m, mesh.positions, work, limit) }
+    if (!field) return data
+    if (data.map?.field !== field || data.map.limit !== limit) {
+      const colors = fieldColors(this.m, mesh.positions, field, limit, fill)
+      data.map = { mesh, normals: data.normals, field, limit, colors }
     }
-    return data.energy
+    return data.map
   }
-  set(m, config, mesh, energy, original) {
+  set(m, config, mesh, map, original) {
     if (this.mesh !== mesh) this.hit = null
     this.m = m
     this.c = config
     this.mesh = mesh
-    if (energy && this.energyWork !== energy.work) {
-      this.energyWork = energy.work
-      this.energyLimit = Math.max(energyLimit(energy.work, m.active), energyLimit(energy.originalWork, m.active)) || 1
-    }
-    this.solid = this.surface(mesh, energy?.work, this.energyLimit)
-    this.original = original && this.surface(original, energy?.originalWork, this.energyLimit)
-    this.draw()
+    this.solid = this.surface(mesh, map?.after, map?.limit, map?.fill)
+    this.original = original && this.surface(original, map?.before, map?.limit, m.active)
+    this.draw(!!mesh.transient)
   }
   draw(fast = false) {
     this.hover(null)
@@ -523,7 +558,7 @@ class Viewer {
     ctx.fillStyle = shadow
     ctx.fillRect(-1, -1, 2, 2)
     ctx.restore()
-    if (this.overlays) {
+    if (this.overlays && !this.playback) {
       ctx.setLineDash([4, 5])
       for (let corner = 0; corner < 8; corner++)
         for (let d = 0; d < 3; d++)
@@ -553,7 +588,7 @@ class Viewer {
       )
     }
     ctx.drawImage(buffer, 0, 0, W, H)
-    if (this.overlays) {
+    if (this.overlays && !this.playback) {
       for (const { center, d, clamped } of m.pads) {
         const a = (d + 1) % 3,
           b = (d + 2) % 3
@@ -595,6 +630,7 @@ class Viewer {
     }
     ctx.font = 'bold 10px Consolas, monospace'
     ctx.textAlign = 'center'
+    if (this.playback && W < 630) return
     for (const d of [0, 1, 2]) {
       const x = d === 2 ? 0 : basis[d],
         y = basis[d + 2],

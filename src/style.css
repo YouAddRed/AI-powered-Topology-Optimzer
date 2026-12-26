@@ -481,7 +481,7 @@ canvas:active {
 #heading {
   left: 30px;
   top: 22px;
-  max-width: calc(100% - 390px);
+  max-width: calc(100% - 510px);
   pointer-events: none;
 }
 #state {
@@ -746,6 +746,7 @@ i + i {
   vertical-align: middle;
   margin: 0 5px;
 }
+#heat b { font-weight: 600 }
 #heat small {
   display: block;
   margin-top: 4px;
@@ -835,6 +836,73 @@ strong small {
   width: 100%;
   height: 55px;
 }
+#replay { gap: 5px }
+#replay svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#replay:not([hidden]) + #report {
+  margin-left: 6px;
+  padding-left: 15px;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+}
+#playback {
+  position: absolute;
+  left: 50%;
+  bottom: 15px;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 38px minmax(0,1fr) auto;
+  align-items: center;
+  width: min(470px, 90%);
+  gap: 15px;
+  padding: 10px 12px;
+  border: 1px solid #c7d4ca;
+  border-radius: 12px;
+  background: #fffefaf7;
+  box-shadow: var(--shadow);
+}
+#playback button {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--accent);
+  border: none;
+  background: transparent;
+}
+#playback #play {
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 15px;
+  color: white;
+  background: var(--accent);
+}
+#playback button:hover { filter: brightness(.85) }
+#playback #skip:hover { background: var(--bg) }
+.timeline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.timeline span { font-size: 11px; color: var(--soft) }
+#frameLabel { font-size: 13px; font-weight: 600 }
+@media (max-width: 860px) {
+  #viewport:has(#playback:not([hidden])) .tools { bottom: 72px }
+}
+#scrub {
+  display: block;
+  margin: 11px 0 6px;
+  touch-action: none;
+}
+#scrub::-webkit-slider-thumb { width: 15px; height: 15px; background: var(--accent) }
 #results .resultHead > svg { display: none }
 #results .resultHead h2 { font-size: 18px; letter-spacing: -.45px }
 #gain { color: var(--soft) }
@@ -964,7 +1032,7 @@ button:enabled:active { transform: translateY(1px) }
     padding: 0 9px;
   }
   #heading {
-    max-width: calc(100% - 335px);
+    max-width: calc(100% - 425px);
   }
   #heat {
     bottom: 66px;
@@ -1005,7 +1073,7 @@ button:enabled:active { transform: translateY(1px) }
   }
   #heading {
     top: 15px;
-    max-width: calc(100% - 330px);
+    max-width: calc(100% - 400px);
   }
   #heading h1 {
     font-size: 20px;
@@ -1181,6 +1249,11 @@ button:enabled:active { transform: translateY(1px) }
 #study input:invalid {
   outline: 1px solid #bb4222;
 }
+@media (min-width: 861px) and (max-width: 1150px) {
+  .tabs button { padding: 0 7px; font-size: 12px }
+  #heading { max-width: calc(100% - 410px) }
+  #gain { display: none }
+}
 @media (min-width: 861px) and (max-width: 990px) {
   .meta {
     align-items: start;
@@ -1193,7 +1266,14 @@ button:enabled:active { transform: translateY(1px) }
   }
 }
 @media (max-width: 680px) {
-  #gain { display: none }
+  #gain, #replay svg, .timeline span { display: none }
+  #results .resultHead { gap: 7px }
+  #replay:not([hidden]) + #report { margin: 0; padding-left: 8px }
+  #replay { font-size: 12px }
+  #playback { bottom: 8px; padding: 6px 8px; gap: 8px }
+  #heat b { font-size: 10px }
+  #heat small { max-width: 158px; white-space: normal; margin-top: 2px }
+  #viewport:has(#heat:not([hidden])) .tools { bottom: 62px }
   #results .resultHead h2 { font-size: 15px }
   #report { gap: 4px; font-size: 12px }
   #help { padding: 0 3px }
@@ -1208,20 +1288,25 @@ button:enabled:active { transform: translateY(1px) }
   .pickbar button { height: 32px; font-size: 12px; padding: 0 7px; gap: 4px }
   #pickHint { font-size: 11px }
   #fixtures { top: 15px; height: 29px; padding: 0 8px; font-size: 11px }
-  #heading { padding-right: 92px }
+  #heading { width: calc(100% - 32px) }
+  #heading h1 { max-width: calc(100% - 118px) }
+  body:has(#run.running) #cells { display: none }
   #viewport .tools { bottom: 51px; right: 10px }
   [data-place] #pickHint { bottom: calc(100% + 43px) }
   [data-place] #notice { bottom: 132px }
-  #heading {
-    max-width: 92%;
-  }
+  #heading { max-width: none }
   .tabs {
     top: 77px;
-    left: 16px;
-    right: auto;
+    left: 10px;
+    right: 10px;
+    justify-content: space-between;
+    gap: 1px;
+    padding: 3px;
   }
+  .tabs button { padding: 0 5px; font-size: 11px; height: 29px }
+  #compare svg { display:none }
   #comparisonCaption {
-    left: 18px;
+    left: 12px;
     translate: none;
     bottom: 15px;
     font-size: 11px;
@@ -1245,7 +1330,8 @@ button:enabled:active { transform: translateY(1px) }
     transform: none;
     text-align: center;
   }
-  #heat small { font-size: 11px }
+  #heat b { font-weight: 600 }
+#heat small { font-size: 11px }
   #metrics > div > span,
   #metrics small {
     font-size: 11px;
@@ -1262,8 +1348,14 @@ button:enabled:active { transform: translateY(1px) }
   .brand { gap: 3px; font-size: 17px }
   .brand svg { width: 22px }
   .tabs button {
-    padding: 0 7px;
+    padding: 0 4px;
   }
+  #results .resultHead h2 { font-size: 13px }
+  #report span { display: none }
+  #results { padding-inline: 10px }
+  #replay, #report { font-size: 11px }
+  .tabs button { font-size: 10px; padding: 0 3px }
+  #heat span { width: 36px }
   #metrics strong {
     font-size: 12px;
   }

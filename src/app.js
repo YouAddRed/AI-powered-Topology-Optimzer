@@ -2,7 +2,12 @@
 
 const $ = (id) => document.getElementById(id)
 const view = new Viewer($('scene'), $('original'), $('vectors'))
-const modes = ['solid', 'energy', 'domain', 'compare']
+const layers = {
+  energy: { name: 'Strain energy per cell', unit: 'N·mm' },
+  stress: { name: 'von Mises stress', unit: 'MPa' },
+  strain: { name: 'Principal strain magnitude', unit: 'µε' },
+}
+const modes = ['solid', ...Object.keys(layers), 'domain', 'compare']
 const presets = {
   beam: defaults,
   bridge: {
@@ -50,12 +55,13 @@ let config,
   model,
   grid,
   domainMesh,
+  mappedOriginal,
   result,
   worker,
   imported,
   iterationHistory = [],
   mode = { layer: 'solid', compare: false },
-  preview,
+  player,
   refreshId
 let points = { supports: [] }
 let loads = [], selected = 0
@@ -64,7 +70,10 @@ const actions = []
 function solveStudy({ data }) {
   try {
     const solved = optimize(data.model, data.config, (progress) => self.postMessage(progress))
-    self.postMessage({ stage: 'done', solved })
+    const arrays = [solved.mesh.positions,solved.mesh.indices,solved.fill,solved.density,
+      ...Object.values(solved.fields),...Object.values(solved.originalFields || {}),
+      ...solved.frames.map(frame=>frame.values)]
+    self.postMessage({ stage: 'done', solved }, arrays.map(a=>a.buffer))
   } catch (error) {
     self.postMessage({ stage: 'error', message: error.message })
   }
@@ -198,7 +207,7 @@ view.setVector = vector => {
 }
 function placementControls() {
   const tool = view.tool, count = points.supports.length
-  const inspecting = mode.layer === 'energy' || mode.compare
+  const inspecting = !!layers[mode.layer] || mode.compare || mode.layer === 'replay'
   $('placement').hidden = !!worker || !model || inspecting
   $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
     !$('notice').hidden || inspecting
@@ -247,7 +256,9 @@ $('addForce').onclick = $('addHere').onclick = () => selectTool('add')
 $('placeSupport').onclick = () => selectTool('support')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
-  if (view.tool && e.key === 'Escape' && !$('modal').open) selectTool(null)
+  if (e.key !== 'Escape' || $('modal').open) return
+  if (view.tool) selectTool(null)
+  else if (player) setMode('solid')
 })
 function setPoints(next) {
   points = next
@@ -319,12 +330,25 @@ $('undoPoint').onclick = () => {
   refresh()
 }
 
+function originalMesh(picking = false) {
+  if (!picking && $('preset').value === 'custom') return imported.mesh ??= sourceSTL(imported)
+  return domainMesh ??= voxelMesh(model)
+}
+
 function setMode(id, compare = false) {
-  if (id === 'domain') compare = false
+  if (player) cancelAnimationFrame(player.request)
+  player = null
+  const replaying = id === 'replay'
+  $('replay').hidden = !result || replaying
+  view.playback = replaying
+  $('playback').hidden = !replaying
+  $('fixtures').hidden = replaying
+  if (id === 'domain' || replaying) compare = false
+  const layer = layers[id]
   if (result?.originalError) {
-    const unavailable = compare && id === 'energy'
+    const unavailable = compare && layer
     if (unavailable) compare = false
-    message(unavailable ? 'Original energy unavailable. ' + result.originalError : '')
+    message(unavailable ? 'Original map unavailable. ' + result.originalError : '')
   }
   mode = { layer: id, compare }
   if (id !== 'domain') view.tool = null
@@ -333,24 +357,89 @@ function setMode(id, compare = false) {
     $(tab).classList.toggle('active', active)
     $(tab).setAttribute('aria-pressed', String(active))
   }
-  $('heat').hidden = id !== 'energy'
-  $('heatLabel').textContent = compare ? 'Shared strain energy scale' : 'Relative strain energy'
+  $('heat').hidden = !layer
   $('comparison').hidden = !compare
   placementControls()
   if (!model) return
-  if (id === 'domain' || (!result && !preview)) {
-    domainMesh ??= voxelMesh(model, model.active, 0.5)
-    view.set(model, config, domainMesh)
+  if (id === 'domain' || !result || replaying) {
+    view.set(model, config, originalMesh(!!view.tool))
     return
   }
-  if (!result) {
-    const threshold = Math.min(materialTargets(model, config)[0] * 0.96, 0.47)
-    view.set(model, config, voxelMesh(model, preview, threshold))
-    return
+  let map
+  if (layer) {
+    const after = result.fields[id], before = result.originalFields?.[id]
+    const limit = Math.max(fieldLimit(after, result.fill), fieldLimit(before, model.active))
+    map = { after, before, limit: limit || 1, fill: id === 'energy' ? null : result.fill }
+    $('heatLabel').textContent = layer.name
+    $('heatMax').textContent = (limit ? '≥ ' + precision(limit) : '0') + ' ' + layer.unit
   }
-  if (compare) domainMesh ??= voxelMesh(model, model.active, 0.5)
-  view.set(model, config, result.mesh, id === 'energy' ? result : null, compare ? domainMesh : null)
+  let original = compare ? originalMesh() : null
+  if (layer && original?.flat) {
+    mappedOriginal ??= mapSurface(original, model.pitch)
+    original = mappedOriginal
+  }
+  view.set(model, config, result.mesh, map, original)
 }
+
+function showFrame(position) {
+  const t = clamp(position, 0, 1)
+  player.position = t
+  const bar = $('scrub')
+  bar.value = Math.round(1000 * t)
+  bar.style.setProperty('--value', 100 * t + '%')
+  let label
+  if (t <= .06) {
+    label = 'Original'
+    if (view.mesh !== originalMesh()) view.set(model, config, originalMesh())
+  } else if (t >= 1) {
+    label = 'Selected design'
+    view.set(model, config, result.mesh)
+  } else {
+    player.render ??= replayGeometry(model, result)
+    const {mesh,iter} = player.render((t - .06) / .94)
+    label = iter === null ? 'Fitting the surface' : 'Iteration ≈ ' + iter + ' / ' + config.iterations
+    view.set(model, config, mesh)
+  }
+  $('frameLabel').textContent = label
+  bar.setAttribute('aria-valuetext', label)
+}
+
+function play(running) {
+  cancelAnimationFrame(player.request)
+  player.request = null
+  $('play').setAttribute('aria-label', running ? 'Pause replay' : 'Play replay')
+  $('play').textContent = running ? 'Ⅱ' : '▶'
+  if (!running) return
+  if (player.position === 1) showFrame(0)
+  let last
+  function advance(now) {
+    const step = last ? Math.min(80,now-last) : 0
+    last = now
+    const next = player.position + step / 6200
+    if (next >= 1) {
+      setMode('solid')
+      return
+    }
+    showFrame(next)
+    player.request = requestAnimationFrame(advance)
+  }
+  player.request = requestAnimationFrame(advance)
+}
+
+function startReplay() {
+  if (!result?.frames.length) return
+  setMode('replay')
+  player = {}
+  showFrame(0)
+  play(true)
+}
+$('replay').onclick = startReplay
+$('play').onclick = () => play(!player.request)
+$('scrub').oninput = () => {
+  play(false)
+  showFrame(Number($('scrub').value) / 1000)
+}
+$('skip').onclick = () => setMode('solid')
 
 const divider = $('divider')
 function setSplit(percent) {
@@ -402,7 +491,8 @@ function plotCompliance(history) {
   plot.parentNode.title = label
 }
 function toggleResultActions(available) {
-  for (const id of ['energy', 'compare', 'export', 'report']) $(id).disabled = !available
+  $('replay').hidden = !available || !!player
+  for (const id of [...Object.keys(layers), 'compare', 'export', 'report']) $(id).disabled = !available
 }
 function metrics() {
   toggleResultActions(!!result)
@@ -446,7 +536,7 @@ function refresh(sample = false) {
   clearTimeout(refreshId)
   labels()
   message()
-  preview = result = model = config = null
+  result = model = config = null
   setSplit(50)
   iterationHistory = []
   $('state').textContent = 'Ready to solve'
@@ -468,11 +558,14 @@ function refresh(sample = false) {
     $('cells').title = [nx, ny, nz].map((n) => pretty(n * pitch)).join(' × ') + ' mm'
     if (sample) {
       const data = JSON.parse($('sample').textContent)
-      const decode = (s) => new Float32Array(Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0)).buffer)
+      const bytes = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0))
+      const decode = s => new Float32Array(bytes(s).buffer)
+      const fields = maps => Object.fromEntries(Object.entries(maps).map(([key,v]) => [key,decode(v)]))
       const density = decode(data.density)
-      const { mesh } = surface(model, density, data.curve, data.fraction ?? config.fraction)
-      const stats = validateMesh(mesh)
-      result = { ...data, ...stats, mesh, work: decode(data.work), originalWork: decode(data.originalWork) }
+      const { mesh, fill } = surface(model, density, data.curve, data.fraction)
+      result = { ...data, ...validateMesh(mesh), mesh, density, fill: Float32Array.from(fill),
+        fields: fields(data.fields), originalFields: fields(data.originalFields),
+        frames: data.frames.map(({iter,values}) => ({iter,values:bytes(values)})) }
       iterationHistory = data.history
       $('state').textContent = 'Solved example'
     }
@@ -493,7 +586,7 @@ function refresh(sample = false) {
 }
 
 function clearGrid() {
-  grid = domainMesh = null
+  grid = domainMesh = mappedOriginal = null
   actions.length = 0
   setPoints({supports: []})
   view.tool = null
@@ -516,6 +609,7 @@ function loadPreset(name, sample = false) {
   refresh(sample)
 }
 $('study').oninput = (e) => {
+  if (player) setMode('solid')
   const id = e.target.id
   if (id === 'preset') {
     loadPreset(e.target.value)
@@ -581,7 +675,8 @@ function finish(solved, error) {
   if (solved) iterationHistory = solved.history
   $('state').textContent = solved ? 'Solved' : error ? 'Solve failed' : 'Stopped'
   if (error) message(error)
-  setMode(solved ? 'solid' : 'domain')
+  if (solved && !matchMedia('(prefers-reduced-motion: reduce)').matches) startReplay()
+  else setMode(solved ? 'solid' : 'domain')
   metrics()
 }
 $('run').onclick = () => {
@@ -592,11 +687,12 @@ $('run').onclick = () => {
   if (!model || model.issue) return
   message()
   iterationHistory = []
-  result = preview = null
+  result = null
   worker = new Worker(workerURL)
   busy(true)
   metrics()
-  setMode('solid')
+  view.tool = null
+  setMode('domain')
   if (innerWidth <= 860) $('viewport').scrollIntoView({ block: 'start' })
   $('state').textContent = 'Setting up the grid'
   worker.onmessage = ({ data: p }) => {
@@ -607,10 +703,6 @@ $('run').onclick = () => {
       iterationHistory.push(p.compliance)
       $('state').textContent = 'Iteration ' + p.iter + ' of ' + config.iterations
       $('progress').style.width = (85 * p.iter) / config.iterations + '%'
-      if (p.density) {
-        preview = p.density
-        if (mode.layer === 'solid') setMode('solid')
-      }
       plotCompliance(iterationHistory)
     }
     if (p.stage === 'curve') {
@@ -629,7 +721,7 @@ $('run').onclick = () => {
   worker.postMessage({ model, config })
 }
 for (const id of modes) $(id).onclick = () => {
-  if (id === 'compare') setMode(mode.layer === 'domain' ? 'solid' : mode.layer, !mode.compare)
+  if (id === 'compare') setMode(layers[mode.layer] ? mode.layer : 'solid', !mode.compare)
   else setMode(id, mode.compare)
 }
 $('iso').onclick = () => view.reset()
@@ -686,6 +778,7 @@ function modal(title, body) {
 $('close').onclick = () => $('modal').close()
 $('report').onclick = () => {
   if (!result) return
+  if (player) setMode('solid')
   const trials = result.results.filter(r => !r.error).sort((a,b) => a.volumeFraction-b.volumeFraction)
   const lightest = trials[0]
   const efficiency = r => 1 / (r.compliance * r.volumeFraction)
@@ -714,6 +807,16 @@ $('report').onclick = () => {
     '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
       Number(v.toPrecision(5)) + ' mm along the force</li>')
   if (result.cases[1]) forces.push('<li>Separate side load · ' + precision(result.cases[1].deflection) + ' mm</li>')
+  const summary = fields => fields && ({
+    energyNmm: fields.energy.reduce((a,b) => a+b, 0),
+    maxVonMisesMPa: fields.stress.reduce((a,b) => Math.max(a,b), 0),
+    maxAbsolutePrincipalMicrostrain: fields.strain.reduce((a,b) => Math.max(a,b), 0),
+  })
+  const maps = { original: summary(result.originalFields), selected: summary(result.fields) }
+  function comparison(name, key, unit) {
+    const before = maps.original ? precision(maps.original[key]) + ' → ' : ''
+    return '<li>' + name + ' · ' + before + precision(maps.selected[key]) + ' ' + unit + '</li>'
+  }
   modal(
     'Why this shape?',
     '<p>' + reason + '</p><p>Lower compliance means a stiffer part under the same forces.' +
@@ -723,6 +826,12 @@ $('report').onclick = () => {
     '<p class="note">✓ Selected shape. We average movement across each contact along its force and show the largest absolute value.</p>' +
     '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
     '<p>' + refinement + '</p>' +
+    '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
+    comparison('Total strain energy','energyNmm','N·mm') +
+    comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
+    comparison('Largest absolute principal strain','maxAbsolutePrincipalMicrostrain','µε') + '</ul>' +
+    '<p class="note">Stress and strain show the largest values at the points we checked. Thin cells and fixed edges can give high local estimates. The color scale clips the highest values for readability.</p>' +
+    (config.secondary ? '<p class="note">Energy adds both load cases. Stress and strain show the larger value at each cell.</p>' : '') +
     '<p class="note">The smoothing radius was ' + pretty(config.radius * model.pitch) +
       ' mm. The largest relative residual was ' + result.residual.toExponential(2) + '.</p>' +
     '<p>Small differences can change on a finer grid. Check strength, fatigue and buckling separately before building a load-bearing part.</p>' +
@@ -742,10 +851,10 @@ $('report').onclick = () => {
     $('contents').insertBefore(details, $('json'))
   }
   $('json').onclick = () => {
-    const { mesh, fill, work, originalWork, density, ...scores } = result
+    const { mesh, fill, fields, originalFields, frames, density, ...scores } = result
     download(
       JSON.stringify(
-        { config, grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, ...scores },
+        { config, grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, maps, ...scores },
         null,
         2
       ),
@@ -758,7 +867,7 @@ $('help').onclick = () =>
   modal(
     'Set up a study',
     '<h3>Start with the space you have.</h3>' +
-    '<p>Pick a shape or import one closed STL in millimeters. Your file stays in this browser. Choose Original to check which details the grid captured. If a thin connection disappears, try more cells.</p>' +
+    '<p>Pick a shape or import one closed STL in millimeters. Your file stays in this browser. Use Move F1 to see the grid. If a thin connection disappears, try more cells.</p>' +
     '<h3>Where does the part attach?</h3>' +
     '<p>Blue marks what stays fixed. Choose Fix points to replace the preset supports. Click a patch again to remove it. Adjust its size in Supports &amp; contacts.</p>' +
     '<h3>Where will you push or pull?</h3>' +
@@ -768,8 +877,12 @@ $('help').onclick = () =>
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
     '<p>The search tests a limited set of shapes. Smoothing follows the grid and part size. Check thin features again at a finer setting and measure the finished mesh before manufacturing.</p>' +
     '<h3>Read the result.</h3>' +
-    '<p>Choose Energy and Compare together. Drag the divider to compare the original on the left with the lighter shape on the right. Red marks high strain energy. The colors share a scale.</p>' +
+    '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
+    '<p>Use Energy, Stress or Strain with Compare. The original is on the left. Drag the divider to see both designs on the same scale. Red marks the high end of the display. It tells you where to look closer. Gray areas on imported parts lack nearby grid samples.</p>' +
     '<p>Save the STL before editing. The export uses the grid origin and millimeters. This model estimates stiffness under steady loads. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'
   )
 loadPreset('beam', true)
-if (location.hash === '#energy-compare' && result) setMode('energy', true)
+if (result) {
+  if (location.hash === '#replay' && !matchMedia('(prefers-reduced-motion: reduce)').matches) startReplay()
+  for (const layer of Object.keys(layers)) if (location.hash === '#' + layer + '-compare') setMode(layer, true)
+}

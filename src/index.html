@@ -268,8 +268,10 @@
           <div class="tabs" role="group" aria-label="Model view">
             <button id="solid" class="active">Solid</button>
             <button id="energy" title="Show strain energy. Turn on Compare to see both shapes.">Energy</button>
+            <button id="stress" title="Show estimated von Mises stress in MPa">Stress</button>
+            <button id="strain" title="Show the largest absolute principal strain in microstrain">Strain</button>
             <button id="domain">Original</button>
-            <button id="compare" title="Compare the original and optimized shapes in Solid or Energy">
+            <button id="compare" title="Compare the original and selected designs on the same scale">
               <svg><use href="#splitIcon" /></svg>Compare
             </button>
           </div>
@@ -305,7 +307,15 @@
               <button id="done" hidden>Done</button>
             </div>
           </div>
-          <div id="heat" hidden>Low <span></span> High <small id="heatLabel">Relative strain energy</small></div>
+          <div id="playback" role="group" aria-label="Optimization replay" hidden>
+            <button id="play" aria-label="Pause replay"></button>
+            <div>
+              <div class="timeline"><strong id="frameLabel">Original</strong><span>Shape preview</span></div>
+              <input type="range" id="scrub" aria-label="Replay position" min="0" max="1000" value="0" />
+            </div>
+            <button id="skip" title="Show the selected design">Skip</button>
+          </div>
+          <div id="heat" hidden>0 <span></span> <b id="heatMax"></b><small id="heatLabel"></small></div>
           <div id="notice" role="alert" hidden></div>
           <div id="progress"></div>
         </div>
@@ -314,6 +324,9 @@
             <svg><use href="#graph" /></svg>
             <h2 id="resultTitle">Results</h2>
             <span id="gain"></span>
+            <button id="replay" title="Watch the part change through the saved iterations" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/><path d="M11 9l5 3-5 3Z"/></svg>Replay
+            </button>
             <button id="report">Why this shape? <span>↗</span></button>
           </div>
           <div id="metrics">
