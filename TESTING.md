@@ -50,6 +50,17 @@ Use the Bambu Lab A1 with a 0.4 mm nozzle, Generic PLA, 0.20 mm Standard, two wa
 
 The suggested orientation used 21.4% less estimated filament and took 29.0% less estimated time. Both toolpaths included supports. The surface percentage in Forma cannot predict those savings on another model. These were slicer estimates. There was no physical print or load test.
 
+## Fine-grid timing
+
+Run `node tests/fine-benchmark.cjs` in a checkout with commit `f94a435`. Five alternating runs per version on an i7-1165G7 with Node 24.22.3 measured the complete numerical study, including mesh, maps and print checks, without browser rendering. The 48 × 12 × 15 bridge used 12 iterations and a single cubic B-spline at 34% volume. CPU load was 67% before the run. Times vary with background work.
+
+| Solver | Time per run in ms | Median |
+| --- | --- | --- |
+| f94a435 | 8254, 9699, 8818, 8957, 9140 | 8957 ms |
+| With symmetry | 3912, 3996, 4176, 3916, 4570 | 3996 ms |
+
+All ten runs passed. The density search used 2,160 of 8,640 cells. Both returned 57,844 triangles and compliance within 0.001% on the first pair. A separate CPU profile put about half the original samples in stiffness multiplication. Final checks still use the full matrix. Asymmetric studies can see no reduction.
+
 ## Curve selection and solver benchmark
 
 The original selection suite runs with print preferences disabled. It includes a 16-cell beam with 12 iterations and a 0.0255 mm movement limit. The previous search kept 41.97% of the material. Checking all five curves finds a passing Bézier contour at 30.00%. A second study with two simultaneous forces and a separate side case checks that a movement improvement can qualify even when total compliance rises. The suite also compares the exported surface with every valid score inside the 1% allowance and checks energy conservation.

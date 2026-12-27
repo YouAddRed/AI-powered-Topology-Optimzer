@@ -31,6 +31,12 @@ The original part stays in view during a run. Once the solver selects a design, 
 
 The intermediate shapes are visual approximations. **Export STL** always saves the selected design. Choose **Compare** with **Energy**, **Stress**, or **Strain** to inspect the two solved shapes on a shared scale.
 
+## Fine grids and print direction
+
+At 48 cells and above, Forma checks whether the part, supports and every load mirror across a center plane. If they do, it searches one half or quarter and checks each finished design on the whole grid. A painted force on just one side can rule out that shortcut.
+
+Auto can try reshaping the part for two print directions. Open **Why this shape?** to compare the suggested direction and steep surface area in mm² for each curve. Smaller areas can still need supports. Check the layers in your slicer. The included beam is a saved study from the previous solver. Run it again to use the new search.
+
 ## Choose a design goal
 
 - **Best stiffness per volume** is the starting point. Forma compares how much stiffness you get per cubic centimeter at several amounts of material.
