@@ -12,9 +12,11 @@ The intermediate shapes are visual approximations. **Export STL** always saves t
 
 ## Choose a design goal
 
-- **Best stiffness per volume** is the starting point. Forma tests several amounts of material and picks the shape that gives you the most stiffness per cubic centimeter. On the example beam the 23% design beat the 12% design on this measure.
-- **Limit movement** takes a distance in millimeters. You get the lightest tested shape that meets it. Forma checks the average movement of each loaded patch along its force, including the separate side case if enabled. If none passes, the app reports the smallest movement it found and leaves export off.
+- **Best stiffness per volume** is the starting point. Forma compares how much stiffness you get per cubic centimeter at several amounts of material.
+- **Limit movement** takes a distance in millimeters. The search starts with the lightest tested shape that meets it. Forma checks the average movement of each loaded patch along its force, including the separate side case if enabled. If none passes, the app reports the smallest movement it found and leaves export off.
 - **Keep a set percentage** is useful when you have a volume allowance. Pick a whole percentage up to 80%. The minimum starts at 12% and rises when the contacts take up more space.
+
+**Auto** checks all five curves at each target. It takes longer, especially on fine grids. When designs score within 1% of the best, Forma favors a smoother contour. A movement limit still holds, and fixed volume keeps its original tolerance. To skip the trade-off, choose a specific curve under **Solver settings**.
 
 Open **Why this shape?** to compare the actual volumes and movements, see skipped trials and save the study as JSON. These are estimates for the tested designs. A point elsewhere on the part can move farther.
 
@@ -34,9 +36,11 @@ Open **Forma3D.html** in a current desktop browser. The app runs locally. The HT
    - The face and position sliders move the selected force. Changing dimensions or resolution projects each force onto its chosen face and resets picked supports. Check the new locations before running.
 3. Open **Material** to choose approximate elastic properties or enter your own values in MPa.
 4. Pick a **Design goal**. For a first run, try a 24 or 32 cell grid. **Solver settings** shows the smoothing radius in millimeters. It follows the part size and grid spacing. Measure thin walls on the finished shape separately.
-5. Choose **Run optimization**. Track the iteration count and compliance while the solver works. By default it compares five curves at the starting volume and checks a final adjustment to the winning shape. You can stop a run at any time.
+5. Choose **Run optimization**. Track the iteration count and compliance while the solver works. After the iterations, watch the counter as Forma checks each curve and tests two adjustments. You can stop a run at any time.
 6. Select **Compare** and drag the divider to reveal the original grid on the left and the optimized shape on the right. Both views rotate and zoom together. Use the arrow keys to move the divider and double-click it to recenter.
-7. Choose **Energy** for strain energy per cell, **Stress** for von Mises stress, or **Strain** for the largest absolute principal strain. Red marks the top of the display scale. Open **Why this shape?** for the values before and after optimization.
+7. Choose **Energy** for strain energy per cell, **Stress** for von Mises stress, or **Strain** for the largest absolute principal strain. Red marks the top of the display scale. **Auto** checks all five curves at each target. It takes longer, especially on fine grids. When designs score within 1% of the best, Forma favors a smoother contour. A movement limit still holds, and fixed volume keeps its original tolerance. To skip the trade-off, choose a specific curve under **Solver settings**.
+
+Open **Why this shape?** for the values before and after optimization.
 8. Repeat at a higher resolution to check that important members remain connected. Select **Export STL** to save the selected solid. Export before changing settings. Edits clear the result.
 
 Use the circular arrow next to **Set up your part** to restore the example. While you rotate or zoom a dense result, the viewer displays a lighter preview. At rest, the viewer and STL export use the full mesh.
@@ -45,7 +49,7 @@ Use the circular arrow next to **Set up your part** to restore the example. Whil
 
 - **Separate solids on import**. Inspect the grid at a finer resolution. A coarse grid can erase thin struts. For example, use 32 or 48 cells for the included cantilever.
 - **Overlapping load and support**. Move the load inward on its face, shrink the patch, or change the support.
-- **Separate shells after reconstruction**. Choose **Try five curves**, use a finer grid or increase the percentage you keep.
+- **Separate shells after reconstruction**. Choose **Auto · five curves**, use a finer grid or increase the percentage you keep.
 - **Forces cancel**. Equal and opposite loads on the same nodes can cancel completely. Move one patch to a different point to apply a couple.
 - **Slow solve**. Reduce resolution or iterations. Selecting one curve reduces the final checks. The optional F1 side case adds a solve to each iteration. The numbered forces share one solve per iteration.
 - **Grid exceeds 160,000 cells**. Reduce resolution. A nearly cubic design uses more cells than a long beam at the same resolution.

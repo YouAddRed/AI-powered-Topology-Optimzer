@@ -42,7 +42,11 @@ A curved shape checked for connectivity, volume and response to the loads.
 
 **Selected design**
 
-The **candidate** that best meets the study goal among the shapes checked, including any accepted final adjustment. It supplies the exported STL.
+The **candidate** used for the maps and exported STL. Auto picks the smoothest passing candidate within 1% of the best goal score.
+
+**Surface variation**
+
+An estimate of how abruptly a mesh changes direction. It adds the changes in the two face normals along each edge, weighted by edge length, and divides by surface area. Lower values indicate gentler turns at the grid scale.
 
 **Strain energy**
 

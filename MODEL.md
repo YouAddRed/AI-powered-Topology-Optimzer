@@ -12,9 +12,17 @@ The lower end of the search is the larger of 12% and the first whole percentage 
 
 Forma starts at the preset percentage or the lower limit, whichever is higher. It also tries the lower limit and targets 7, 19 and 32 percentage points above the start. The movement goal adds a 50-point step. Targets are capped at 80% and duplicates are skipped.
 
-The solver runs the full density search once. It checks the requested curves at the starting target and tries the leading curve first at each subsequent amount. If it fails the geometry or solve checks, the search tries other requested curves until one passes. For each full 12-point change in volume it adds an intermediate density update before fitting the new surface. Every candidate goes through geometry and equilibrium checks. The search can miss a better volume or curve, especially between widely spaced targets. A failed movement search only rules out the shapes tested.
+The solver runs the full density search once. For each full 12-point change in volume it adds an intermediate density update before fitting the new surface. Auto tries all five curves at every target, including when an earlier curve already passed. A manual curve selection tries only that curve. The finite set of targets can miss a better design between two percentages.
 
-The JSON report records the starting fraction in `config.fraction`, each trial’s target in `results[].target`, the selected contour target in `fraction` and the measured volume share in `volumeFraction`.
+### How Auto balances performance and smoothness
+
+Forma first finds the best score for the selected goal. A shape above a movement limit cannot qualify. If no shape passes, the refinement starts with the one that moved the least. The failure message includes valid adjustments in its minimum.
+
+After refinement, Auto compares every passing shape within 1% of the best score. The allowed score is at most 1.01 times the best compliance, compliance times volume fraction, or measured volume fraction, depending on the goal. A fixed target still has to meet the original volume tolerance. Choosing a single curve skips this allowance and both refinements.
+
+Within that group, the smallest surface variation wins. At each shared edge, Forma measures the difference between the two unit face normals, multiplies its length by the edge length, and sums these values over the mesh. Dividing by total surface area gives a value in 1/mm. A diagonal across a flat face contributes zero. This favors gentler changes in direction. It can also favor wider members and cannot guarantee a minimum thickness, surface finish or printability.
+
+The JSON report records the starting fraction in `config.fraction`, each trial’s target in `results[].target`, the selected contour target in `fraction` and the measured volume share in `volumeFraction`. The zero-based `choice.bestIndex` and `choice.selectedIndex` refer to the best score and the exported shape in `results`. Their relative cost difference is `choice.penalty`. Each solved row includes `area` in mm² and `normalVariation` in 1/mm. The report converts cost back to stiffness when describing the trade-off.
 
 ## Loads and units
 
@@ -62,7 +70,9 @@ The filter averages over neighboring cells. A radius just over one cell gives al
 
 Auto evaluates Catmull-Rom, cubic B-spline, monotone cubic Bézier, cosine, and Gaussian reconstructions. These fit a scalar density field along each axis. They affect the final shape and its score. The density search itself uses voxel variables.
 
-After ranking the candidates, Auto tries one refinement of the winner. It compares filtered strain energy per occupied volume against the global mean and shifts the density toward higher-energy regions. The step is bounded by the density search move limit of 0.18 and leaves contact cells solid. The trial targets 99.95% of the smaller of the target and the winner's volume to leave room for contour rounding. The app reconstructs the surface again and repeats the geometry and equilibrium checks. It keeps the trial only if compliance falls and volume stays at or below both limits and any movement limit still holds. A manually chosen curve skips this extra solve.
+Auto tests two adjustments. First it compares filtered strain energy per occupied volume against the global mean and shifts density toward higher-energy regions, with a move limit of 0.18. It then blends the current leader’s density with 30% of its filtered neighborhood average. Both steps leave the attachment cells solid. Each targets 99.95% of the smaller of the target and the leader’s volume to allow for contour rounding.
+
+Each adjustment goes back through reconstruction, mesh validation and equilibrium. It must stay within the original volume tolerance and use no more material than the leader or target. The chosen goal determines its rank. For example, meeting a movement limit takes priority over lowering total compliance. If the smoothest qualifying option differs from the score leader, Forma reconstructs and solves it again for the displayed maps. This keeps memory use independent of the number of displacement fields the search tried.
 
 Each reconstruction uses two intervals per cell along each axis. Adjacent tetrahedra share intersection vertices. The solver adjusts the contour level to match the target volume, integrates the corresponding cut volumes, and rejects surfaces with more than 0.6% relative volume error. It checks triangle area, edge pairing, winding, positive signed volume, and a single connected surface. This conservative rule also rejects enclosed separate cavity shells.
 
@@ -70,7 +80,7 @@ The final solve scales each brick's stiffness linearly by the fraction of that b
 
 ## Limits
 
-- Import accepts binary or ASCII STL files up to 40 MiB. The importer checks that each directed triangle edge has one opposite edge, then counts ray crossings at voxel centers. Use clean, closed geometry with consistent winding. It shifts the origin to the bounding box minimum. The longest axis sets cell size. Other dimensions round to whole cells. The triangulated contour sits slightly inside voxel boundaries.
+- Import accepts binary or ASCII STL files up to 40 MiB. The importer checks that each directed triangle edge has one opposite edge. It groups faces by shared edges, then checks which surfaces bound the same material along sampling rays before rounding to cells. This keeps separate parts from joining across narrow gaps and permits enclosed cavities sampled by the rays. An unresolved inner shell can require a finer grid. ASCII coordinates retain double precision through the origin shift. Use clean, closed geometry with consistent winding. It shifts the origin to the bounding box minimum. The longest axis sets cell size. Other dimensions round to whole cells. The triangulated contour sits slightly inside voxel boundaries.
 - Grid resolution, filtering, and reconstruction can change hole sizes and attachment faces. Recheck mating dimensions. Importing a previously optimized part uses that part as a new design space.
 - STL stores triangles without physical units, material, loads, or exact analytic curves. Interpret the output coordinates in millimeters.
 - A local web worker runs the CPU solver. The grid limit is 160,000 cells. Memory and runtime increase with resolution. The limit does not guarantee that every device can finish every study.
