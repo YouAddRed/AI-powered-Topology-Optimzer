@@ -9,6 +9,6 @@ for(const name of ['solid','geometry','build','optimize','paint']) {
   if(fs.existsSync(path)) load(path)
 }
 const tests=process.argv.slice(2)
-for(const name of tests.length?tests:['solid','geometry','contacts','paint','inputs','fields','optimize','goals','selection','build','walls','printing']) {
+for(const name of tests.length?tests:['solid','symmetry','geometry','contacts','paint','inputs','fields','optimize','goals','selection','build','walls','printing']) {
   console.log(name, load('tests/'+name+'.js'))
 }

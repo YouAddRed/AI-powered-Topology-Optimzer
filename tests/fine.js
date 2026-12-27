@@ -4,6 +4,8 @@
   const m=problem(config)
   let reports=0
   const result=optimize(m,config,p=>{ if(p.stage==='equilibrium') reports++ })
+  if(result.searchCells!==m.total/4 || result.fields.energy.length!==m.total || !result.originalFields)
+    throw Error('Fine bridge must restore the whole grid for inspection')
   if(!reports || result.residual>1.05e-5 || Math.abs(result.volumeFraction-config.fraction)>.001)
     throw Error('Large study failed')
   return {cells:m.total,triangles:result.triangles,residual:result.residual,volumeFraction:result.volumeFraction}

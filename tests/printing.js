@@ -37,5 +37,22 @@
   if(beam.volumeFraction>min*1.01) throw Error('Build choice exceeded the volume allowance')
   const best=beam.results[beam.choice.bestIndex]
   if(!(beam.build.print.overhang<best.build.print.overhang)) throw Error('Missed lower-support option')
+  const offset={...defaults,resolution:16,iterations:12,goal:'volume',fraction:.4,build:buildDefaults,
+    support:'bridge',u:.35,face:'+Z',direction:'+X'}
+  const two=optimize(problem(offset),offset)
+  const attempts=two.results.filter(s=>s.trialDirection)
+  const earlier=two.results.slice(0,-1).filter(s=>!s.error)
+  const top=Math.min(...earlier.map(s=>s.compliance))
+  const alternative=earlier.filter(s=>s.compliance<=top*1.01 && s.build.walls).sort(printOrder)[0]
+  if(attempts.length!==2 || attempts[0].trialDirection===attempts[1].trialDirection ||
+     two.trialDirection!==attempts[1].trialDirection || two.build.print.overhang>=alternative.build.print.overhang ||
+     two.choice.penalty>.01 || two.residual>1.05e-5 || two.volumeFraction>.4)
+    throw Error('Missed a qualifying second print direction')
+  if(Math.abs(two.fields.energy.reduce((a,b)=>a+b)*2/two.compliance-1)>1e-4)
+    throw Error('Selected print maps came from a different solve')
+  const manual={...offset,build:{...buildDefaults,direction:'-Y'}}
+  const one=optimize(problem(manual),manual)
+  if(one.results.filter(s=>s.trialDirection).map(s=>s.trialDirection).join()!=='-Y' ||
+     one.build.print.direction!=='-Y') throw Error('Manual print direction changed')
   return {axis:r.build.print.direction,margin:r.build.upright.margin,overhang:r.build.print.overhang}
 })()
