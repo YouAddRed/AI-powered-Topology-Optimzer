@@ -14,9 +14,9 @@ A 200 N force still totals 200 N if you paint a wider strip. Each covered grid f
 
 ## Can the part stand up? How should it print?
 
-[Open the print check](https://forma-topology.pages.dev/#print-check) and switch from **+X up** to **+Z up**. On the example beam, the orange area grows from 415 to 4,454 mm² at 45°. That area tells you where to inspect the layers. A slicer may bridge some of it. Support volume depends on the print settings.
+[Open the print check](https://forma-topology.pages.dev/#print-check) and switch from **+X up** to **+Z up**. On the example beam, the orange area grows from 415 to 4,429 mm² at 45°. That area tells you where to inspect the layers. A slicer may bridge some of it. Support volume depends on the print settings.
 
-In a [Bambu Studio comparison](TESTING.md#slicing-the-cantilever), the same beam took an estimated 63.65 g of PLA upright and 50.03 g with +X up. Both orientations still needed supports at those settings.
+In a [Bambu Studio comparison](TESTING.md#slicing-the-cantilever), an earlier version of the beam took an estimated 63.65 g of PLA upright and 50.03 g with +X up. Both orientations still needed supports at those settings.
 
 - If the part has to stand on its own, set **Print & balance → In use → Freestanding** before solving. Forma keeps the lowest occupied layer and requires a flat base with the center of mass inside the footprint when +Z points up. Use **Mounted** for parts that rely on fasteners. Either way, the blue fixed supports still describe the structural calculation.
 - Set an angle from vertical and a wall target for your printer. The starting values are 45° and 1.2 mm. Open **Print check** after the run and drag the part to look underneath. Blue shows bed contact, orange shows steep undersides and pink marks faces with thin samples.
@@ -35,7 +35,7 @@ The intermediate shapes are visual approximations. **Export STL** always saves t
 
 At 48 cells and above, Forma checks whether the part, supports and every load mirror across a center plane. If they do, it searches one half or quarter and checks each finished design on the whole grid. A painted force on just one side can rule out that shortcut.
 
-Auto can try reshaping the part for two print directions. Open **Why this shape?** to compare the suggested direction and steep surface area in mm² for each curve. Smaller areas can still need supports. Check the layers in your slicer. The included beam is a saved study from the previous solver. Run it again to use the new search.
+Auto can try reshaping the part for two print directions. Open **Why this shape?** to see the score gap, suggested print direction and steep surface area for each trial. Smaller areas can still need supports. Check the layers in your slicer.
 
 ## Choose a design goal
 
@@ -43,17 +43,15 @@ Auto can try reshaping the part for two print directions. Open **Why this shape?
 - **Limit movement** takes a distance in millimeters. The search starts with the lightest tested shape that meets it. Forma checks the average movement of each loaded patch along its force, including the separate side case if enabled. If none passes, the app reports the smallest movement it found and leaves export off.
 - **Keep a set percentage** is useful when you have a volume allowance. Pick a whole percentage up to 80%. The minimum starts at 12% and rises when the contacts take up more space.
 
-**Auto** checks five curves at each target, then tries moving material, smoothing the surface and reducing unsupported regions. Within 1% of the best score it favors a balanced print position, passing wall samples, fewer steep faces and smoother contours, in that order. Movement limits still hold, and fixed volume keeps its original tolerance. Choose a specific curve under **Solver settings** to skip the refinements and the 1% allowance.
+**Auto** checks all five curves at each target. Set a movement limit and it will look for lighter shapes between targets, too. It tries two sizes of material and smoothing adjustments, then checks how the part could change for printing. These extra solves can take longer.
 
-Open **Why this shape?** to compare the actual volumes and movements, see skipped trials and save the study as JSON. These are estimates for the tested designs. A point elsewhere on the part can move farther.
-
-![Strain energy on the original cantilever on the left and the optimized struts on the right](Preview.png)
+Only designs within **0.1% of the best tested score** can win on print quality or smoothness. The movement limit stays strict. The finished mesh can use up to the target amount of material and must come within 0.02% of it. Choose a specific curve in **Solver settings** to skip the extra trials and use the best passing score for that curve.
 
 ## Run a study
 
 Open **Forma3D.html** in a current desktop browser. The app runs locally. The HTML file includes the solver, viewer, and a completed example.
 
-1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Use **Original** to inspect the input, then **Paint F1** to see the grid used for placement.
+1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Use **Original** to inspect the input. The diagonal arrows beside the zoom controls expand the model. Press Escape to bring the panels back.
 2. Set forces and supports on the model. Drag the part to orbit and scroll to zoom.
    - Choose **Paint F1** and drag with a mouse or finger. The brush size is in screen pixels. Zoom in for finer work. Drag on the background or hold Shift and drag to rotate while painting.
    - Use **Move F1** to replace a painted area with a single round contact. The preview shows the coordinates in millimeters.
@@ -100,6 +98,7 @@ To deploy a separate copy with [Cloudflare Pages Git integration](https://develo
 - [Model assumptions and limitations](MODEL.md)
 - [What the terms mean](GLOSSARY.md)
 - [Solver audit](AUDIT.md) and [replay design decision](docs/adr/0001-study-replay.md)
+- [Workspace design rules](DESIGN.md)
 - [Rebuild and verification instructions](TESTING.md)
 
 Treat results as design candidates. Check the final geometry, material, supports, and loading independently before physical use.

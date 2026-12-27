@@ -1,4 +1,27 @@
-What this repo does: Forma turns a starting part, supports and forces into a lighter STL. One person runs one study per browser tab. The heaviest supported grid has 160,000 cells and a run can take 300 iterations.
+# Solver audit for the 0.1% selection rule
+
+The comparison starts from [37441dc](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/37441dc). Forma runs a finite search on a grid. The score gap compares valid shapes from that study. Grid resolution, load placement and the material model still affect the result.
+
+## Where quality was lost
+
+- **Ranking.** The previous 1% allowance could favor a smoother but weaker design. Auto now admits a print or smoothness preference only up to 1.001 times the lowest passing cost. The report shows the measured gap. For a movement limit the cost is volume, and exceeding the limit always disqualifies the shape.
+- **Volume.** The contour fitter previously accepted a 0.6% relative miss. Each adjustment also cut its budget by another 0.05%. Adaptive fitting now targets the leader’s measured volume, checks integrated cells and the finished triangle mesh separately, and rejects any excess or more than 0.02% shortfall. Low-contrast fields and reserved material have regression tests.
+- **Missed designs.** Five or six widely spaced budgets could skip lighter shapes. Auto now checks up to ten intermediate budgets for the movement goal. It also tests a half step alongside each energy and smoothing adjustment. Passing earlier designs stay in the comparison. The search can miss a separate feasible interval.
+- **Final checks.** The equilibrium solver now targets a relative residual of 0.000001, ten times tighter than before. It recomputes the residual before accepting the result. Overhang shares now compare to the nearest hundredth of a percentage point. Finite sampling still misses some thin features.
+
+## Reproducible checks
+
+Use [the numerical and browser suites](TESTING.md) and regenerate the default example with `node tests/sample.cjs`. Inspect the ranking, saved STL, print orientation and volume with `node tests/inspection.cjs`.
+
+| Saved 48-cell cantilever | Previous release | Current search |
+| --- | ---: | ---: |
+| Compliance times volume fraction, lower is better | 0.581251 | 0.580005 |
+| Gap from that study’s best score | 0.2120% | 0% |
+| Volume kept | 22.97585% | 22.99931% |
+| Movement at the load | 0.012649 mm | 0.012609 mm |
+| Flagged overhang with +X up | 415.19 mm² | 415.08 mm² |
+
+The selected design had the lowest cost of 29 valid shapes from 31 attempts. A half-strength smoothing trial missed the best cost by 0.10504%, just above the cutoff. For a different check, a 16-cell freestanding study tried 76 shapes instead of 34 and met its 0.0255 mm limit with 53.374% material. The extra work is most noticeable when a movement limit triggers midpoint trials.
 
 # Solver audit at 209d356
 

@@ -46,7 +46,7 @@ A curved shape checked for connectivity, volume and response to the loads.
 
 **Selected design**
 
-The **candidate** used for the maps and exported STL. Within 1% of the best goal score, Auto prefers a stable flat print position, passing wall samples, less steep surface area, then lower surface variation.
+The **candidate** used for the maps and exported STL. Within 0.1% of the best tested goal score, Auto prefers a stable flat print position, passing wall samples, less steep surface area, then lower surface variation.
 
 **Footprint**
 

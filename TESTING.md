@@ -10,7 +10,7 @@ Use a current Node.js runtime. No npm packages are required.
 node build.cjs
 ```
 
-The build embeds all source files and the saved example in Forma3D.html and public/index.html. The supplied cantilever uses the stiffness-per-volume goal. To regenerate the saved example, its STL and the JSON report, run `node tests/sample.cjs` before rebuilding. Check the triangle count in the orbit benchmark if the geometry changes.
+The build embeds all source files and the saved example in Forma3D.html and public/index.html. The supplied cantilever uses the stiffness-per-volume goal. To regenerate the saved example, its STL and the JSON report, run `node tests/sample.cjs` before rebuilding. Run `node tests/inspection.cjs` to compare the new STL bytes to the reconstructed result and check the ranking, volume and residuals.
 
 ## Run numerical checks
 
@@ -29,15 +29,15 @@ Run `node tests/check.cjs paint` to check partial-face weights, overlapping stro
 
 ## Manufacturing checks
 
-The default suite includes `build`, `walls` and `printing`. Run those three alone to test the signed balance margin on an asymmetric bracket, a bridge with separate feet, a wedge at the cutoff angle, a part resting on an edge, six rotations and thin panels. The solve tests compare fixed nodes with and without a protected base, check the first occupied layer in both directions, and require a mounted beam that risks tipping upright to retain a different stable print position. They enforce the 1% allowance, fixed volume tolerance and movement limit.
+The default suite includes `build`, `walls` and `printing`. Run those three alone to test the signed balance margin on an asymmetric bracket, a bridge with separate feet, a wedge at the cutoff angle, a part resting on an edge, six rotations and thin panels. The solve tests compare fixed nodes with and without a protected base, check the first occupied layer in both directions, and require a mounted beam that risks tipping upright to retain a different stable print position. They enforce the 0.1% allowance, fixed volume tolerance and movement limit.
 
-With the 16-cell cantilever, 12 iterations and a 0.0255 mm movement limit, the mounted candidate kept 30.00% and moved 0.02549 mm. Its upright margin was −24.04 mm. Turning on Freestanding for the same fixture and force changed the feasible designs. The selected candidate kept 55.00%, moved 0.01206 mm and had a +13.59 mm upright margin. The 1% rule compares choices inside each study. Requiring a base can cost substantially more material.
+With the 16-cell cantilever, 12 iterations and a 0.0255 mm movement limit, the mounted candidate kept 29.999% and moved 0.02151 mm. Its upright margin was −24.82 mm. With Freestanding selected, the lightest initial pass used about 55%. Searching between targets reduced that to 53.374% with movement of 0.01667 mm and an upright margin of +13.59 mm. Each study has its own set of eligible shapes.
 
-`tests/inspection.cjs` reconstructs the saved surface, checks all print metrics against the study and times seven runs after two warmups. On the 116,500-triangle example with Node 24.22.3 on Windows, median times were 26.02 ms for the six directions (22.05 to 41.15), 38.55 ms for the wall scan (33.50 to 66.27) and 12.04 ms for one rotation and face classification (9.55 to 13.87). These timings exclude reconstruction, solving, canvas rendering and download.
+`tests/inspection.cjs` reconstructs the saved surface, checks all print metrics against the study and times seven runs after two warmups. On the earlier 116,500-triangle example at `37441dc` with Node 24.22.3 on Windows, median times were 26.02 ms for the six directions (22.05 to 41.15), 38.55 ms for the wall scan (33.50 to 66.27) and 12.04 ms for one rotation and face classification (9.55 to 13.87). These timings exclude reconstruction, solving, canvas rendering and download.
 
 ## Slicing the cantilever
 
-This comparison used the original-coordinate STL and the browser’s **Save print STL** download in Bambu Studio 02.07.01.62 through its [command-line interface](https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage). Both files contained 116,500 triangles. To repeat, start with the solved example and export both files. Use **+X up** for the print copy. Place each file on its own plate without automatic orientation.
+These are historical measurements from the example at [37441dc](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/37441dc/examples). The updated example has different geometry. This comparison used the original-coordinate STL and the browser’s **Save print STL** download in Bambu Studio 02.07.01.62 through its [command-line interface](https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage). Both files contained 116,500 triangles. To repeat, open the HTML from that revision and export both files. Use **+X up** for the print copy. Place each file on its own plate without automatic orientation.
 
 Use the Bambu Lab A1 with a 0.4 mm nozzle, Generic PLA, 0.20 mm Standard, two walls, 15% infill and automatic tree supports at 45°. Both slices completed without a reported warning. The generated toolpaths confirmed the settings, heights and layer counts.
 
@@ -63,17 +63,18 @@ All ten runs passed. The density search used 2,160 of 8,640 cells. Both returned
 
 ## Curve selection and solver benchmark
 
-The original selection suite runs with print preferences disabled. It includes a 16-cell beam with 12 iterations and a 0.0255 mm movement limit. The previous search kept 41.97% of the material. Checking all five curves finds a passing Bézier contour at 30.00%. A second study with two simultaneous forces and a separate side case checks that a movement improvement can qualify even when total compliance rises. The suite also compares the exported surface with every valid score inside the 1% allowance and checks energy conservation.
+The original selection suite runs with print preferences disabled. It includes a 16-cell beam with 12 iterations and a 0.0255 mm movement limit. The previous search kept 41.97% of the material. Checking all five curves finds a passing Bézier contour at 30.00%. A second study with two simultaneous forces and a separate side case checks that a movement improvement can qualify even when total compliance rises. The suite also compares the exported surface with every valid score inside the 0.1% allowance and checks energy conservation.
 
-To time the linear solver change, use a Git checkout containing the previous release and run `node tests/benchmark.cjs`. It loads the earlier elasticity code from `ebde6a3` and holds the rest of the current search fixed. It alternates five runs per version in one Node process. Each time covers constructing and solving a 24-cell, 24-iteration beam study, all 27 trials and the result maps. It excludes startup and rendering. Every result must match exactly, including the displacement-derived fields, STL geometry, solver steps and history.
+To time the linear solver change, use a Git checkout containing the previous release and run `node tests/benchmark.cjs`. It loads the earlier elasticity code from `ebde6a3` and holds the rest of the current search fixed. It alternates five runs per version in one Node process. Each time covers constructing and solving a 24-cell, 24-iteration beam study, all 29 trials and the result maps. It excludes startup and rendering. Every result must match exactly, including the displacement-derived fields, STL geometry, solver steps and history.
 
-On a Core i7-1165G7 running Node 24.22.3 on Windows, the earlier solver took 5,362 ms at the median (5,274–5,438 ms). The current solver took 4,346 ms (4,260–4,484 ms). The ten studies returned the same 25,380 triangles and 2.086895 N·mm compliance with zero failures. In a separate instrumented run the main cost was sparse matrix multiplication. Packing away empty stiffness blocks reduces the work in each equilibrium iteration. This comparison keeps the expanded search on both sides. A full study can take longer than the previous release because Auto now tests every curve.
+The earlier 27-trial benchmark ran on a Core i7-1165G7 using Node 24.22.3 on Windows. The baseline solver took 5,362 ms at the median (5,274–5,438 ms). The updated solver then took 4,346 ms (4,260–4,484 ms). The ten studies returned the same 25,380 triangles and 2.086895 N·mm compliance with zero failures. In a separate instrumented run the main cost was sparse matrix multiplication. Packing away empty stiffness blocks reduces the work in each equilibrium iteration. This comparison keeps the expanded search on both sides. A full study can take longer than the previous release because Auto now tests every curve.
 
 ## Check the app and the example files
 
 On Windows with Python 3.10 or later and Chrome installed, run the browser test. Set the CHROME environment variable if Chrome is outside its default installation folder.
 
 ```text
+python tests/workspace.py
 python tests/ui.py
 python tests/placement.py
 python tests/brush.py
@@ -81,7 +82,7 @@ python tests/replay.py
 python tests/manufacture.py
 ```
 
-The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. It checks the chosen row in the report, the narrow layout, the manual volume range, and export behavior when a movement limit succeeds or fails. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
+The workspace test checks six viewport sizes, offline fonts, reduced motion, full-width model inspection and restoration of Compare. The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. It checks the chosen row in the report, the narrow layout, the manual volume range, and export behavior when a movement limit succeeds or fails. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
 
 The brush test drives mouse and touch events on the example and an imported STL. It checks coverage across cell boundaries, a circle of known area, hidden faces, cancellation, erasing, undo, grid changes and conversion back to a round contact. It solves a two-force study, checks both masks and measured areas in the downloaded JSON, and verifies the triangle count in the STL. It also opens the brush directly at `#paint` and backs out without editing. To check the downloaded shape in Blender, append `-- "%TEMP%/FormaTests/Painted.stl"` to the mesh command below in Command Prompt.
 
@@ -99,7 +100,7 @@ To compare drag responsiveness, use the same saved example for both builds, save
 python tests/orbit.py before.html Forma3D.html --output orbit.json
 ```
 
-The test alternates five runs per build using the 116,500-triangle example in headless Chrome at 1440 × 920 with GPU acceleration disabled. Each run warms up four frames, measures 20 pointer moves through the next animation frame, and checks for visible motion. The report gives the median and range of the five run medians. Use `--profile` separately to sample the first build. The test excludes solver time.
+The recorded measurements alternated five runs per build using the earlier 116,500-triangle example in headless Chrome at 1440 × 920 with GPU acceleration disabled. Each run warms up four frames, measures 20 pointer moves through the next animation frame, and checks for visible motion. The report gives the median and range of the five run medians. Use `--profile` separately to sample the first build. The test excludes solver time.
 
 Run Blender in background mode to import the actual example files and check the triangles, edge orientation, vertex manifoldness, signed volumes, and nonadjacent triangle intersections.
 
