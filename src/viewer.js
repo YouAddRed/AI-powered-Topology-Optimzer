@@ -204,7 +204,7 @@ function orbitMesh(mesh, normals, colors, pitch) {
   }
 }
 
-const printTints = [null, [250, 130, 45], [56, 159, 202], [213, 66, 130]]
+const printTints = [null, [250, 130, 45], [56, 159, 202], [213, 66, 130], [196, 48, 32]]
 
 function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, hit) {
   const { positions: p, indices: f } = mesh

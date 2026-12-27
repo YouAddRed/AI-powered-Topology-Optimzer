@@ -70,6 +70,12 @@ let supportPreset, previousMode, clearedPoints
 const actions = []
 function solveStudy({ data }) {
   try {
+    if (data.check) {
+      const { summary, maps } = verifyShape(data.model, data.config, data.mesh, data.energy,
+        progress => self.postMessage({stage:'checking', ...progress}))
+      self.postMessage({stage:'checked', summary, maps}, Object.values(maps).map(a=>a.buffer))
+      return
+    }
     const solved = optimize(data.model, data.config, (progress) => self.postMessage(progress))
     const arrays = [solved.mesh.positions,solved.mesh.indices,solved.fill,solved.density,
       ...Object.values(solved.fields),...Object.values(solved.originalFields || {}),
@@ -98,6 +104,7 @@ function fields(c) {
   $('buildAxis').value = buildDefaults.direction
   $('angle').value = buildDefaults.angle
   $('wall').value = buildDefaults.wall
+  $('wallRule').value = 'prefer'
   const fromSTL = $('preset').value === 'custom'
   dimIds.forEach((id, k) => {
     $(id).value = fromSTL ? +imported.dims[k].toPrecision(5) : c.dimensions[k]
@@ -116,6 +123,9 @@ function labels() {
   const [x, y, z] = loads[0].vector.map(Math.abs)
   $('secondLabel').textContent = 'F1 side load (+' + (y > Math.max(x, z) ? 'X' : 'Y') + ')'
   $('materialLabel').textContent = $('material').value
+  $('wallHint').textContent = $('wallRule').value === 'require'
+    ? 'Only shapes with measured walls and no thin samples can win. Small features can fall between samples.'
+    : 'Auto can move material toward thin spots. The scan can miss small features. Angles run from vertical.'
   const free = $('standing').value === 'free'
   $('buildLabel').textContent = free ? 'Freestanding' : $('buildAxis').value
   $('baseHint').textContent = free
@@ -134,7 +144,7 @@ function readConfig() {
     else c[id] = percentFields.includes(id) ? v / 100 : Number(v)
   }
   c.build = { direction: $('buildAxis').value, angle: +$('angle').value,
-    wall: +$('wall').value, stand: $('standing').value === 'free' }
+    wall: +$('wall').value, stand: $('standing').value === 'free', requireWalls: $('wallRule').value === 'require' }
   if (searchMaterial(c)) c.fraction = presets[$('preset').value].fraction
   if (c.goal === 'movement') c.limit = Number($('limit').value)
   return c
@@ -615,7 +625,8 @@ function plotCompliance(history) {
 }
 function toggleResultActions(available) {
   $('replay').hidden = !available || !!player
-  $('printCheck').hidden = !available
+  $('printCheck').hidden = $('verify').hidden = !available
+  $('verify').classList.toggle('risk', result?.verification?.limitMet === false)
   for (const id of [...Object.keys(layers), 'compare', 'export', 'report']) $(id).disabled = !available
 }
 function metrics() {
@@ -852,8 +863,10 @@ $('run').onclick = () => {
       $('progress').style.width = 84 + p.round + '%'
     }
     if (p.stage === 'refine') {
-      $('state').textContent = p.variant === 'smooth' ? 'Checking a smoother contour' : p.variant === 'support' ? 'Checking layers with ' + p.direction + ' up' : 'Redistributing material'
-      $('progress').style.width = p.variant === 'support' ? '98%' : p.variant === 'smooth' ? '97%' : '96%'
+      $('state').textContent = p.variant === 'wall' ? 'Reinforcing thin wall samples' :
+        p.variant === 'smooth' ? 'Checking a smoother contour' :
+        p.variant === 'support' ? 'Checking layers with ' + p.direction + ' up' : 'Redistributing material'
+      $('progress').style.width = p.variant === 'support' || p.variant === 'wall' ? '98%' : p.variant === 'smooth' ? '97%' : '96%'
     }
     if (p.stage === 'original') {
       $('state').textContent = 'Checking the original under the same loads'
@@ -922,8 +935,110 @@ function download(data, extension, mime, suffix = '') {
 $('export').onclick = () => {
   if (result) download(writeSTL(result.mesh), 'stl', 'model/stl')
 }
+const gridView = new Viewer($('gridView'))
+let checkJob
+
+function drawGridMap() {
+  const key = $('gridLayer').value
+  const maps = result.gridMaps, fine = result.verification
+  const change = key === 'difference'
+  const [nx,ny,nz] = fine.grid
+  const domain = change ? model : {nx,ny,nz,pitch:fine.cellSizeMM}
+  const limit = fieldLimit(maps[key], change ? result.fill : maps.fill)
+  gridView.set(domain, config, result.mesh, {after:maps[key], limit:limit || 1, fill:change ? null : maps.fill})
+  $('gridHigh').textContent = '≥ ' + precision(limit) + ' ' + (change ? 'N·mm' : layers[key].unit)
+  $('gridLegend').textContent = change
+    ? 'Red shows where strain energy changed most. Each original cell is compared with the sum of its eight smaller cells.'
+    : 'Red shows high ' + layers[key].name.toLowerCase() + ' on the finer grid. Peaks near supports can shift with cell size.'
+}
+
+function showGridResult() {
+  const fine = result.verification, initial = fieldSummary(result.fields)
+  const delta = (a,b) => a ? ((b>a ? '+' : '') + pretty(100*(b/a-1)) + '%') : '—'
+  $('gridStatus').textContent = 'The largest movement changed from ' + precision(result.movement) + ' to ' +
+    precision(fine.movement) + ' mm under the same loads.'
+  $('gridResults').hidden = false
+  $('coarsePitch').textContent = precision(model.pitch) + ' mm'
+  $('finePitch').textContent = precision(fine.cellSizeMM) + ' mm'
+  const rows = [
+    ['Move · mm',result.movement,fine.movement],
+    ['Work · N·mm',result.compliance,fine.compliance],
+    ['Energy · N·mm',initial.energyNmm,fine.energyNmm],
+    ['Stress · MPa',initial.maxVonMisesMPa,fine.maxVonMisesMPa],
+    ['Strain · µε',initial.maxAbsolutePrincipalMicrostrain,fine.maxAbsolutePrincipalMicrostrain]
+  ]
+  $('gridRows').replaceChildren()
+  for (const [label,a,b] of rows) {
+    const row = $('gridRows').insertRow()
+    for (const value of [label,precision(a),precision(b),delta(a,b)]) row.insertCell().textContent = value
+  }
+  $('gridLimit').hidden = fine.limitMet === undefined
+  $('gridLimit').classList.toggle('risk',fine.limitMet === false)
+  $('gridLimit').textContent = fine.limitMet === undefined ? '' :
+    'The finer result ' + (fine.limitMet ? 'meets' : 'exceeds') + ' your ' + config.limit + ' mm movement limit.'
+  $('verify').classList.toggle('risk',fine.limitMet === false)
+  if (fine.limitMet === false) message('The finer grid predicts ' + precision(fine.movement) + ' mm of movement, above the ' + config.limit + ' mm limit.')
+  $('gridDetail').textContent = pretty(fine.activeCells) + ' occupied cells · residual ' + fine.residual.toExponential(2) +
+    '. Stress and strain use sampled peaks. Save the numbers in Why this shape?'
+  $('gridLayer').value = 'difference'
+  gridView.reset(view.yaw,view.el)
+  gridView.fitPending = true
+  drawGridMap()
+}
+
+function stopGridCheck() {
+  checkJob?.terminate()
+  checkJob = null
+  $('gridDone').textContent = 'Done'
+}
+
+$('verify').onclick = () => {
+  if (!result) return
+  if (player) setMode('solid')
+  const study = result, count = 8*model.active.length
+  $('gridResults').hidden = true
+  $('gridDialog').showModal()
+  $('gridDone').textContent = 'Done'
+  if (study.verification) return showGridResult()
+  if (count > 160000) {
+    $('gridStatus').textContent = 'This check would need ' + pretty(count) +
+      ' cells. The browser limit is 160,000. Start with a design grid of 20,000 cells or fewer to run it.'
+    return
+  }
+  $('gridStatus').textContent = 'Measuring the finished mesh on a ' + precision(model.pitch/2) + ' mm grid…'
+  $('gridDone').textContent = 'Stop check'
+  const job = checkJob = new Worker(workerURL)
+  job.onmessage = ({data}) => {
+    if (job !== checkJob || result !== study) return
+    if (data.stage === 'checking') {
+      $('gridStatus').textContent = 'Balancing load case ' + data.load + ' on the finer grid · step ' + pretty(data.steps)
+      return
+    }
+    stopGridCheck()
+    if (data.stage === 'error') {
+      $('gridStatus').textContent = 'Check unavailable. ' + data.message
+      return
+    }
+    study.verification = data.summary
+    study.gridMaps = data.maps
+    showGridResult()
+  }
+  job.onerror = () => {
+    if (job !== checkJob) return
+    stopGridCheck()
+    $('gridStatus').textContent = 'The grid check stopped. Try a smaller design grid.'
+  }
+  job.postMessage({check:true,model,config,mesh:study.mesh,energy:study.fields.energy})
+}
+$('gridLayer').onchange = drawGridMap
+$('closeGrid').onclick = $('gridDone').onclick = () => $('gridDialog').close()
+$('gridDialog').onclose = () => {
+  stopGridCheck()
+  gridView.mesh = gridView.solid = gridView.m = null
+}
+
 const bedView = new Viewer($('bedView'))
-let thinSpots
+let thinSpots, layerOptions
 
 function balanceText(option) {
   if (option.margin == null) return 'Only an edge or point touches. Try a different side.'
@@ -969,6 +1084,41 @@ function showBed() {
     }
     for (let i = 0; i < thinSpots.length; i++) if (thinSpots[i]) mesh.marks[i] = 3
   }
+  const height = $('layerHeight'), status = $('islandStatus')
+  const alternative = $('fewerStarts')
+  alternative.hidden = true
+  if (height.validity.valid) {
+    const scan = layerStarts(mesh,height.valueAsNumber,mesh.marks)
+    result.layerCheck = {direction:item.direction, ...scan}
+    const n = scan.starts.length, layers = [...new Set(scan.starts)]
+    if (n) {
+      if (layerOptions?.height !== scan.layerHeightMM) {
+        const options = printCandidates(result.build.options).filter(o=>o.margin>0 && o.contact>0)
+        const counts = options.map(o => {
+          const starts = o.direction===item.direction ? scan.starts :
+            layerStarts(bedMesh(result.mesh,o.direction),scan.layerHeightMM).starts
+          return {direction:o.direction,count:starts.length,overhang:o.overhang}
+        })
+        layerOptions = {height:scan.layerHeightMM, counts:counts.sort((a,b)=>a.count-b.count)}
+      }
+      const option = layerOptions.counts[0]
+      if (option && option.count<n) {
+        alternative.hidden = false
+        alternative.value = option.direction
+        alternative.textContent = 'Try ' + option.direction + ' up · ' + option.count +
+          (option.count===1 ? ' island' : ' islands') + ' · ' + pretty(option.overhang) + ' mm² overhang'
+      }
+    }
+    status.textContent = n ? pretty(n) + (n===1 ? ' possible island' : ' possible islands') +
+      '. Check ' + (n===1 ? 'layer ' : 'layers ') + layers.slice(0,5).join(', ') +
+      (layers.length>5 ? ' and later layers.' : '.') :
+      'No separate starts found above the bed. Check bridges and overhangs in your slicer.'
+    status.classList.toggle('risk',n>0)
+  } else {
+    delete result.layerCheck
+    status.textContent = 'Use a layer height from 0.01 to 10 mm to check for islands.'
+    status.classList.add('risk')
+  }
   $('savePrint').disabled = false
   const [nx,ny,nz] = buildBounds(mesh.positions).max.map(v => v / model.pitch)
   bedView.set({ nx, ny, nz, pitch: model.pitch }, config, mesh)
@@ -1011,7 +1161,11 @@ $('printCheck').onclick = () => {
   bedAngle(false)
   showBed()
 }
-$('printDirection').onchange = showBed
+$('fewerStarts').onclick = () => {
+  $('printDirection').value = $('fewerStarts').value
+  showBed()
+}
+$('printDirection').onchange = $('layerHeight').onchange = showBed
 $('flipView').onclick = () => bedAngle(bedView.el < 0)
 $('savePrint').onclick = () => {
   try {
@@ -1026,7 +1180,7 @@ $('savePrint').onclick = () => {
 }
 $('closeBuild').onclick = () => $('buildDialog').close()
 $('buildDialog').onclose = () => {
-  thinSpots = null
+  thinSpots = layerOptions = null
   bedView.mesh = bedView.solid = null
 }
 
@@ -1069,7 +1223,10 @@ $('report').onclick = () => {
     if (overhang < reference) trade += ' The area flagged for supports fell from ' +
       pretty(reference) + ' to ' + pretty(overhang) + ' mm².'
   }
-  const variant = { energy: 'Adjusted', smooth: 'Smoothed', support: 'Layer check' }
+  const variant = { energy: 'Adjusted', smooth: 'Smoothed', support: 'Layer check', wall: 'Wall repair' }
+  const wallTrials = results.filter(r => r.variant === 'wall').length
+  const wallNote = (wallTrials ? '<p>We tried ' + wallTrials + ' ways to thicken the sampled thin spots within the same volume.</p>' : '') +
+    (config.build.requireWalls ? '<p>Only shapes that passed every measured wall sample could qualify.</p>' : '')
   const directions = results.filter(r=>r.trialDirection).map(r=>r.trialDirection)
   const search = result.searchCells<model.total
     ? '<p>Mirror symmetry let us search ' + pretty(result.searchCells) + ' cells. Each finished shape was checked on all ' + pretty(model.total) + ' cells.</p>' : ''
@@ -1079,7 +1236,9 @@ $('report').onclick = () => {
     const label = r === chosen ? 'Selected' : r === best ? 'Best score' : ''
     const adjustment = r.trialDirection ? 'Layer check ' + r.trialDirection : variant[r.variant]
     const step = r.scale === .5 ? adjustment + ' (half step)' : adjustment
-    const note = [label, step, atLimit && r.movement > config.limit && 'Over limit'].filter(Boolean).join(' · ')
+    const walls = r.build.walls
+    const wallFlag = walls && (!walls.tested ? 'No wall samples' : walls.thin && walls.thin + ' thin samples')
+    const note = [label, step, wallFlag, atLimit && r.movement > config.limit && 'Over limit'].filter(Boolean).join(' · ')
     return '<tr' + (r === chosen ? ' class="best"' : '') + '><td>' + r.curve +
       (note ? '<small>' + note + '</small>' : '') +
       '<small>' + r.build.print.direction + ' up · ' + pretty(r.build.print.overhang) + ' mm²</small>' +
@@ -1089,6 +1248,7 @@ $('report').onclick = () => {
   const refinement = result.refinement ? '<p>Refinement ' + ({
     smooth: 'softened the density changes between neighboring cells.',
     energy: 'shifted material toward cells storing more strain energy.',
+    wall: 'moved material toward the thin walls found by the print check.',
     support: 'reduced material above poorly supported regions and checked the new shape under load.'
   }[chosen.variant] || 'left the original curve fit in place.') + '</p>' : ''
   const forces = result.cases[0].motions.map((v,i) =>
@@ -1096,12 +1256,10 @@ $('report').onclick = () => {
       Number(v.toPrecision(5)) + ' mm along the force' +
       (loads[i].paint ? ' · ' + paintSummary(model.loads[i]) : '') + '</li>')
   if (result.cases[1]) forces.push('<li>Separate side load · ' + precision(result.cases[1].deflection) + ' mm</li>')
-  const summary = fields => fields && ({
-    energyNmm: fields.energy.reduce((a,b) => a+b, 0),
-    maxVonMisesMPa: fields.stress.reduce((a,b) => Math.max(a,b), 0),
-    maxAbsolutePrincipalMicrostrain: fields.strain.reduce((a,b) => Math.max(a,b), 0),
-  })
-  const maps = { original: summary(result.originalFields), selected: summary(result.fields) }
+  const maps = { original: result.originalFields && fieldSummary(result.originalFields), selected: fieldSummary(result.fields) }
+  const fine = result.verification
+  const check = fine ? '<h3>Finer grid check</h3><p>At ' + precision(fine.cellSizeMM) + ' mm per cell, the largest movement was ' +
+    precision(fine.movement) + ' mm.' + (fine.limitMet === false ? ' This exceeds the movement limit.' : '') + '</p>' : ''
   function comparison(name, key, unit) {
     const before = maps.original ? precision(maps.original[key]) + ' → ' : ''
     return '<li>' + name + ' · ' + before + precision(maps.selected[key]) + ' ' + unit + '</li>'
@@ -1116,9 +1274,9 @@ $('report').onclick = () => {
     '<p class="note">Move is the largest average displacement along a force. Work is compliance. Lower values mean a stiffer part under the same loads. ' +
     (config.goal === 'efficient' ? 'We multiply compliance by volume to rank efficiency. Lower is better. ' : '') +
     'The area under each curve name shows faces past your overhang angle, excluding the bed. Variation measures how much the surface turns across triangle edges per unit area. Lower values suggest smoother contours.</p></details>' +
-    printTrials + '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
+    wallNote + printTrials + '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
     ' mm² of possible overhangs. Upright balance with +Z up is measured separately. ' + balanceText(chosen.build.upright) + '</p>' +
-    search + '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
+    search + check + '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
     '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
     comparison('Total strain energy','energyNmm','N·mm') +
     comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
@@ -1144,7 +1302,7 @@ $('report').onclick = () => {
     $('contents').insertBefore(details, $('json'))
   }
   $('json').onclick = () => {
-    const { mesh, fill, fields, originalFields, frames, density, ...scores } = result
+    const { mesh, fill, fields, originalFields, frames, density, gridMaps, ...scores } = result
     const paintedAreas = model.loads.filter(l=>l.faceCount).map(({index,faceCount,areaMM2,center})=>({
       force:'F'+(index+1), faceCount, areaMM2, centerMM:center.map(v=>v*model.pitch)
     }))
@@ -1174,10 +1332,11 @@ $('help').onclick = () =>
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
     '<p>Auto tests five curves at each material target. With a movement limit, it also looks for lighter shapes between targets. Only designs that meet your limit and score within 0.1% of the best one tested can win on print quality or smoothness. More trials take longer.</p>' +
     '<h3>How will you make it?</h3>' +
-    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. For filament printing, set your wall target and overhang angle. After a run, open Print check to compare six directions. Save print STL points the selected axis up. Export STL keeps your design coordinates. Verify the layers in your slicer.</p>' +
+    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. For filament printing, set your wall target and overhang angle from vertical. Choose Require all to pass to rule out shapes with thin or missing samples. After a run, open Print check to compare six directions. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL points the selected axis up. Export STL keeps your design coordinates. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +
     '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
     '<p>Use the diagonal arrows next to the zoom controls for a clear view of the part. Press Escape or tap them again to bring the panels back.</p>' +
+    '<p>Grid check measures the finished shape again with cells half as wide. Compare movement and peak values, then rotate the map to see where the results changed. Closing stops a running check.</p>' +
     '<p>Use Energy, Stress or Strain with Compare. The original is on the left. Drag the divider to see both designs on the same scale. Red marks the high end of the display. It tells you where to look closer. Gray areas on imported parts lack nearby grid samples.</p>' +
     '<p>Save the STL before editing. The export uses the grid origin and millimeters. This model estimates stiffness under steady loads. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'
   )

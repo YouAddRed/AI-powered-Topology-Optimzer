@@ -25,6 +25,28 @@ function bedMesh({positions:p,indices},direction){
   return {positions,indices}
 }
 
+// On a bed-aligned mesh, a group of vertices born in the same layer needs a path
+// down to an earlier layer. This catches separate starts even if they join later.
+function layerStarts({positions,indices},height,marks) {
+  if(!(height>0 && Number.isFinite(height))) throw Error('Enter a positive layer height.')
+  const count=positions.length/3, groups=components(count)
+  const layer=Float64Array.from({length:count},(_,i)=>Math.floor(positions[3*i+2]/height+1e-6))
+  const below=new Uint8Array(count)
+  for(let i=0;i<indices.length;i++) {
+    const a=indices[i],b=indices[i%3===2?i-2:i+1]
+    if(layer[a]===layer[b]) groups.join(a,b)
+    else below[layer[a]>layer[b]?a:b]=1
+  }
+  for(let i=0;i<count;i++) if(below[i]) below[groups.root(i)]=1
+  const starts=[]
+  for(let i=0;i<count;i++) if(layer[i] && i===groups.root(i) && !below[i]) starts.push(layer[i]+1)
+  if(marks && starts.length) for(let i=0;i<indices.length;i++){
+    const v=indices[i]
+    if(layer[v] && !below[groups.root(v)]) marks[Math.floor(i/3)]=4
+  }
+  return {layerHeightMM:height,starts:starts.sort((a,b)=>a-b)}
+}
+
 function bedPlane({min,max},direction){
   const [k,s]=buildAxes[direction]
   const limit=(s>0?min[k]:-max[k])+(max[k]-min[k])*1e-7

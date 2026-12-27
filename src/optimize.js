@@ -78,22 +78,28 @@ function presetForce(c) {
   return {face:c.face,u:c.u,v:c.v,vector,...c.points?.load}
 }
 
-function paintWeights({lo,hi}) {
+function paintWeights({lo,hi},quarter) {
   // A full face has unit weight at each corner. Each covered square contributes 4/64.
   const w=[0,0,0,0]
   for(let t=0;t<64;t++) {
     const bits=t<32?lo:hi
     if(!(bits & (1<<(t%32)))) continue
-    const u=((t&7)+.5)/8, v=((t>>3)+.5)/8
-    w[0]+=(1-u)*(1-v)/16
-    w[1]+=u*(1-v)/16
-    w[2]+=(1-u)*v/16
-    w[3]+=u*v/16
+    let u=((t&7)+.5)/8, v=((t>>3)+.5)/8, area=1/16
+    if(quarter!==undefined) {
+      u=2*u-(quarter&1)
+      v=2*v-(quarter>>1)
+      if(u<0 || v<0 || u>1 || v>1) continue
+      area*=4
+    }
+    w[0]+=(1-u)*(1-v)*area
+    w[1]+=u*(1-v)*area
+    w[2]+=(1-u)*v*area
+    w[3]+=u*v*area
   }
   return w
 }
 
-function applyContacts(grid,c) {
+function applyContacts(grid,c,sourcePads) {
   const {nx,ny,nz,active,total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
   const keep=new Uint8Array(active.length), fixed=new Set(), pads=[]
   const sy=nx+1,sz=sy*(ny+1), nodes=sz*(nz+1)
@@ -103,9 +109,8 @@ function applyContacts(grid,c) {
     index,vector, magnitude:Math.hypot(...vector), weights:new Map(),center:[0,0,0],count:0
   }))
 
-  function addFace(i,pos,d,high,load,paint){
+  function addFace(i,pos,d,high,load,paint,corners=paint && paintWeights(paint)){
     const a=(d+1)%3,b=(d+2)%3
-    const corners=paint && paintWeights(paint)
     for(let j=0;j<4;j++){
       const r=pos.slice()
       r[d]+=high?1:0
@@ -120,8 +125,8 @@ function applyContacts(grid,c) {
       } else fixed.add(id)
     }
     const center=pos.map((v,k)=>v+(k===d?Number(high):.5))
-    const pad={center,d,clamped:!load}
-    if(load) Object.assign(pad,{code:6*i+2*d+Number(high),loadIndex:load.index},paint)
+    const pad={center,d,clamped:!load,code:6*i+2*d+Number(high)}
+    if(load) Object.assign(pad,{loadIndex:load.index},paint)
     pads.push(pad)
     keep[i]=1
   }
@@ -154,9 +159,24 @@ function applyContacts(grid,c) {
     for(const {i,pos} of patchCells(grid,point,c.patch))
       addFace(i,pos,axisOf(point.face),point.face[0]==='+',load)
   }
-  for(const point of supports) addPatch(point)
+  if(sourcePads) {
+    // Split the actual contacts in place. Searching for the nearest face would change the load case.
+    for(const pad of sourcePads) for(let q=0;q<4;q++) {
+      const {d,center,code,loadIndex}=pad, high=code&1
+      const corners=pad.lo===undefined ? null : paintWeights(pad,q)
+      if(corners && !corners.some(Boolean)) continue
+      const pos=center.map(x=>2*x-1)
+      pos[d]+=1-high
+      pos[(d+1)%3]+=q&1
+      pos[(d+2)%3]+=q>>1
+      const i=pos[0]+nx*(pos[1]+ny*pos[2]), step=high?1:-1
+      if(!active[i] || (pos[d]+step>=0 && pos[d]+step<dims[d] && active[i+step*stride[d]]))
+        throw Error('A contact is missing on the finer grid. Check the supports and forces.')
+      addFace(i,pos,d,high,loads[loadIndex],undefined,corners)
+    }
+  } else for(const point of supports) addPatch(point)
   let left=0,right=nx-1,front=0,back=ny-1,base=0
-  if(!supports.length && total!==active.length){
+  if(!sourcePads && !supports.length && total!==active.length){
     left=nx; right=-1; front=ny; back=-1; base=nz
     for(let i=0;i<active.length;i++) if(active[i]){
       const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
@@ -165,7 +185,7 @@ function applyContacts(grid,c) {
       base=Math.min(base,z)
     }
   }
-  if(!supports.length) for(let i=0;i<active.length;i++) if(active[i]){
+  if(!sourcePads && !supports.length) for(let i=0;i<active.length;i++) if(active[i]){
     const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
     const pos=[x,y,z]
     const edgeX=Math.min(x-left,right-x)<Math.max(1,Math.round(nx*.09))
@@ -210,9 +230,11 @@ function applyContacts(grid,c) {
   }
   for(const [index,load] of loads.entries()){
     const target=targets[index]
-    if(target.paint!==undefined) addPaint(target.paint,load)
-    else if(target.cell) addPatch(target,load)
-    else addProjected(target,load)
+    if(!sourcePads) {
+      if(target.paint!==undefined) addPaint(target.paint,load)
+      else if(target.cell) addPatch(target,load)
+      else addProjected(target,load)
+    }
     if(!load.count) issue=(target.paint!==undefined?'Paint':'Place')+' F'+(index+1)+' on an exposed face.'
     else {
       for(let d=0;d<3;d++) load.center[d]/=load.count
@@ -232,12 +254,12 @@ function applyContacts(grid,c) {
   if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
   if(!issue && !forces[0].some(Boolean)) issue='These forces cancel at every contact. Move one or change its direction.'
   const minPercent=Math.max(12,Math.floor(100*(pinned/total+.012))+1)
-  if(!issue && minPercent>80)
+  if(!sourcePads && !issue && minPercent>80)
     issue='Too much material is reserved. Try smaller contacts or a finer grid.'
   let goalIssue
   if(!issue && c.goal==='movement' && !(Number.isFinite(c.limit) && c.limit>0))
     goalIssue='Enter how far each loaded contact can move. Use a distance greater than zero.'
-  if(!issue && !searchMaterial(c) && (c.fraction*100<minPercent-1e-8 || c.fraction>.8 ||
+  if(!sourcePads && !issue && !searchMaterial(c) && (c.fraction*100<minPercent-1e-8 || c.fraction>.8 ||
      !Number.isFinite(c.fraction) || Math.abs(c.fraction*100-Math.round(c.fraction*100))>1e-8))
     goalIssue='Enter a whole percentage from '+minPercent+' to 80. Reserved cells need enough material to stay solid.'
   if(c.secondary>0 && loads.length) {
@@ -364,10 +386,34 @@ function supportTrial(m,density,direction,angle) {
   return adjusted
 }
 
+function wallReinforcement(m,mesh,wall,{rows,col,val}) {
+  const {indices,positions}=mesh, {nx,ny,pitch}=m
+  const marks=new Uint8Array(indices.length/3)
+  wallCheck(mesh,wall,marks)
+  // Mark both sides of a short crossing, then spread its influence across the local filter.
+  const thin=new Uint8Array(m.active.length)
+  for(let t=0;t<marks.length;t++) if(marks[t]){
+    const a=indices[3*t]*3,b=indices[3*t+1]*3,c=indices[3*t+2]*3
+    const coord=d=>Math.floor((positions[a+d]+positions[b+d]+positions[c+d])/(3*pitch))
+    thin[coord(0)+nx*(coord(1)+ny*coord(2))]=1
+  }
+  const weight=new Float32Array(thin.length)
+  for(let i=0;i<weight.length;i++) {
+    let sum=0
+    for(let j=rows[i];j<rows[i+1];j++) sum+=val[j]*thin[col[j]]
+    weight[i]=Math.sqrt(sum)
+  }
+  return weight
+}
+
+function wallFraction({build:{walls}}) {
+  return walls.tested ? walls.thin/walls.tested : 2
+}
+
 function printOrder(a,b) {
   const x=a.build.print,y=b.build.print
   const bed=p=>Number(p.margin>0 && p.contact>0)
-  const thin=({build:{walls}})=>walls.tested ? Math.ceil(1000*walls.thin/walls.tested) : 1001
+  const thin=score=>Math.ceil(1000*wallFraction(score))
   return bed(y)-bed(x) || thin(a)-thin(b) ||
     Math.round(10000*x.overhang/x.area)-Math.round(10000*y.overhang/y.area) ||
     a.normalVariation-b.normalVariation
@@ -516,7 +562,9 @@ function optimize(m,c,report=()=>{}) {
     const work=Float32Array.from(energy,(e,i)=>e*item.fill[i])
     return {...item,work,fill:Float32Array.from(item.fill),solutions:u.map(v=>v.slice())}
   }
+  const requireWalls=c.build?.requireWalls
   function cost(score) {
+    if(requireWalls && wallFraction(score)>0) return Infinity
     if(c.goal==='efficient') return score.compliance*score.volumeFraction
     if(c.goal==='movement') return score.movement<=c.limit ? score.volumeFraction : Infinity
     return score.compliance
@@ -530,16 +578,18 @@ function optimize(m,c,report=()=>{}) {
       const item=candidate(curve,density,fraction,base)
       const score=item.score
       if(trial) Object.assign(score,{target,...trial})
+      if(requireWalls) score.build.walls=wallCheck(item.mesh,c.build.wall)
       const rank=cost(score), current=best && cost(best.score)
       // The leading cost only decreases. A shape outside this band cannot win later.
-      if(c.build && Number.isFinite(rank) && (!best || rank<=current*(1+allowance)))
+      if(c.build && !requireWalls && Number.isFinite(rank) && (!best || rank<=current*(1+allowance)))
         score.build.walls=wallCheck(item.mesh,c.build.wall)
       results.push(score)
       designs.push({score,density,fraction})
-      if(!best || rank<current || (rank===current && score.movement<best.score.movement))
-        best=retain(item)
+      const wallOrder=requireWalls && best ? wallFraction(score)-wallFraction(best.score) : 0
+      if(!best || rank<current || (rank===current && (wallOrder<0 ||
+         (wallOrder===0 && score.movement<best.score.movement)))) best=retain(item)
       // Keep just one printable alternative. A later, tighter band can disqualify it.
-      if(score.build?.walls && (!printable || cost(printable.score)>cost(best.score)*(1+allowance) ||
+      if(score.build?.walls && Number.isFinite(rank) && (!printable || cost(printable.score)>cost(best.score)*(1+allowance) ||
           printOrder(score,printable.score)<0))
         printable=score===best.score ? best : retain(item)
     } catch(error) {results.push({curve,target,...trial,error:error.message})}
@@ -567,7 +617,7 @@ function optimize(m,c,report=()=>{}) {
   let index=0
   const count=targets.length*choices.length
   for(const fraction of targets) testTarget(fraction)
-  if(c.curve==='Auto' && c.goal==='movement' && best && best.score.movement<=c.limit) {
+  if(c.curve==='Auto' && c.goal==='movement' && best && Number.isFinite(cost(best.score))) {
     // Probe the gap below the lightest pass. A failed trial only steers the next probe.
     let high=best.score.target
     let low=Math.max(m.minPercent/100,...targets.filter(t=>t<high))
@@ -619,7 +669,18 @@ function optimize(m,c,report=()=>{}) {
       testShape(score.curve,adjusted,fraction,score,{variant:'support',trialDirection:direction})
     }
   }
+  if(c.curve==='Auto' && best.score.build?.walls?.thin) {
+    const {score,mesh,density}=best
+    const weight=wallReinforcement(m,mesh,c.build.wall,filter)
+    for(const scale of [.02,.08,.18]) {
+      report({stage:'refine',variant:'wall'})
+      const adjusted=Float32Array.from(density,(v,i)=>Math.min(1,v+scale*weight[i]))
+      testShape(score.curve,adjusted,score.volumeFraction,score,{variant:'wall',scale})
+    }
+  }
   const strict=best.score
+  if(requireWalls && wallFraction(strict)>0)
+    throw Error('No tested shape passed the '+c.build.wall+' mm wall samples. Try more material, a finer grid or a different print setup.')
   if(c.goal==='movement' && strict.movement>c.limit)
     throw Error('No tested shape met '+c.limit+' mm. The smallest movement was '+strict.movement.toPrecision(4)+' mm. Check the supports or try a different shape.')
   const ceiling=cost(strict)*(1+allowance)

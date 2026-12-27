@@ -177,7 +177,11 @@
                 </select></label>
                 <label class="row">Overhang limit (°)<input id="angle" type="number" min="1" max="75" step="any" required /></label>
                 <label class="row">Wall target (mm)<input id="wall" type="number" min="0.01" max="5000" step="any" required /></label>
-                <p class="note">Angles run from vertical. Match these starting values to your filament and printer. The wall check samples the surface and can miss small details.</p>
+                <label class="row">Wall samples<select id="wallRule">
+                    <option value="prefer">Prefer passing</option>
+                    <option value="require">Require all to pass</option>
+                  </select></label>
+                <p class="note" id="wallHint">Auto can move material toward thin spots. The scan can miss small features. Check the layers in your slicer.</p>
               </div>
             </details>
             <details id="loads">
@@ -371,6 +375,7 @@
           <div class="resultHead">
             <h2 id="resultTitle">Results</h2>
             <span id="gain"></span>
+            <button id="verify" title="Recheck this shape on a finer grid" hidden>Grid check</button>
             <button id="printCheck" hidden><svg><use href="#printer"/></svg>Print check</button>
             <button id="replay" title="Watch the part change through the saved iterations" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/><path d="M11 9l5 3-5 3Z"/></svg>Replay
@@ -426,6 +431,37 @@
       </div>
       <div id="contents"></div>
     </dialog>
+    <dialog id="gridDialog" aria-labelledby="gridTitle">
+      <div class="resultHead">
+        <h2 id="gridTitle">Finer grid check</h2>
+        <button id="closeGrid" aria-label="Close grid check">×</button>
+      </div>
+      <p id="gridStatus" role="status"></p>
+      <div id="gridResults" class="buildGrid" hidden>
+        <div class="inspection">
+          <canvas id="gridView" aria-label="Verification map. Drag to rotate and scroll to zoom."></canvas>
+          <select id="gridLayer" aria-label="Verification map">
+            <option value="difference">Energy change</option>
+            <option value="stress">Fine grid stress</option>
+            <option value="strain">Fine grid strain</option>
+          </select>
+          <div id="gridScale">0 <span></span> <b id="gridHigh"></b></div>
+        </div>
+        <div class="gridDetail">
+          <table aria-label="Coarse and fine grid results">
+            <thead><tr><th>Measure</th><th id="coarsePitch"></th><th id="finePitch"></th><th>Change</th></tr></thead>
+            <tbody id="gridRows"></tbody>
+          </table>
+          <p id="gridLimit" hidden></p>
+          <p id="gridLegend"></p>
+          <p id="gridDetail" class="note"></p>
+        </div>
+      </div>
+      <div class="printFooter">
+        <p class="note">Both grids use the same shape, loads and supports. This checks sensitivity to cell size. It cannot establish safe working loads.</p>
+        <button id="gridDone">Stop check</button>
+      </div>
+    </dialog>
     <dialog id="buildDialog" aria-labelledby="buildTitle">
       <div class="resultHead">
         <h2 id="buildTitle">Print &amp; balance</h2>
@@ -435,12 +471,17 @@
         <div class="inspection">
           <canvas id="bedView" aria-label="Print preview from below. Drag to rotate and scroll to zoom."></canvas>
           <button id="flipView">View from above</button>
-          <div class="swatches"><span>Bed contact</span><span>Overhang</span><span>Thin spot</span></div>
+          <div class="swatches"><span>Bed contact</span><span>Overhang</span><span>Thin spot</span><span>Island</span></div>
         </div>
         <div class="buildReadout" aria-live="polite">
           <label class="row">Print with<select id="printDirection"></select></label>
           <div><svg id="bedPlot" class="footprint" viewBox="0 0 80 60" aria-hidden="true"></svg><h3>On the print bed</h3><p id="bedStatus"></p></div>
           <div><h3>Overhangs</h3><p id="overhangStatus"></p></div>
+          <div>
+            <label class="row">Layer height (mm)<input id="layerHeight" type="number" min="0.01" max="10" step="any" value="0.2" required /></label>
+            <p id="islandStatus"></p>
+            <button id="fewerStarts" hidden></button>
+          </div>
           <div><h3>Wall samples</h3><p id="wallStatus"></p></div>
           <div><svg id="standPlot" class="footprint" viewBox="0 0 80 60" aria-hidden="true"></svg><h3>Standing upright · +Z</h3><p id="standStatus"></p></div>
           <p class="plotNote">The dot shows where the center of mass falls on the footprint. Assumes a uniform solid under its own weight.</p>
