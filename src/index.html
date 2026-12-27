@@ -53,6 +53,7 @@
           <ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-35 12 12)" />
           <circle cx="12" cy="12" r="2" />
         </symbol>
+        <symbol id="printer" viewBox="0 0 24 24"><path d="M3 19h18M6 16l3-5h6l3 5zM6 3h12v4H6zM10 7l2 2 2-2"/></symbol>
         <symbol id="graph" viewBox="0 0 24 24"><path d="M3 3v17h18M6 7l5 7 4-4 5 5" /></symbol>
         <symbol id="splitIcon" viewBox="0 0 24 24">
           <path d="M12 2v20M9 5H4v14h5m6-14h5v14h-5" />
@@ -151,6 +152,24 @@
               </label>
               <p id="goalHint" aria-live="polite"></p>
             </section>
+            <details id="fabrication">
+              <summary>
+                <svg><use href="#printer" /></svg>Print &amp; balance<small id="buildLabel"></small><svg><use href="#chevron" /></svg>
+              </summary>
+              <div class="more">
+                <label class="row">In use<select id="standing">
+                  <option value="mounted">Mounted</option>
+                  <option value="free">Freestanding</option>
+                </select></label>
+                <p id="baseHint" class="note"></p>
+                <label class="row">Print direction<select id="buildAxis">
+                  <option value="Auto">Auto · six sides</option>
+                </select></label>
+                <label class="row">Overhang limit (°)<input id="angle" type="number" min="1" max="75" step="any" required /></label>
+                <label class="row">Wall target (mm)<input id="wall" type="number" min="0.01" max="5000" step="any" required /></label>
+                <p class="note">Angles run from vertical. Match these starting values to your filament and printer. The wall check samples the surface and can miss small details.</p>
+              </div>
+            </details>
             <details id="loads">
               <summary>
                 <svg><use href="#vector" /></svg>Supports &amp; contacts<svg><use href="#chevron" /></svg>
@@ -224,7 +243,7 @@
                 </select></label>
                 <label class="row">Iterations<input type="number" min="5" max="300" step="1" id="iterations" required /></label>
                 <div class="row">Smoothing radius<output id="smoothing"></output></div>
-                <p class="note">Auto favors smoother surfaces within 1% of the best score. Check thin walls separately.</p>
+                <p class="note">Within 1% of the best score, Auto favors simpler prints and smoother surfaces.</p>
               </div>
             </details>
           </fieldset>
@@ -324,6 +343,7 @@
             <svg><use href="#graph" /></svg>
             <h2 id="resultTitle">Results</h2>
             <span id="gain"></span>
+            <button id="printCheck" hidden><svg><use href="#printer"/></svg>Print check</button>
             <button id="replay" title="Watch the part change through the saved iterations" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/><path d="M11 9l5 3-5 3Z"/></svg>Replay
             </button>
@@ -377,6 +397,31 @@
         <button id="close" aria-label="Close">×</button>
       </div>
       <div id="contents"></div>
+    </dialog>
+    <dialog id="buildDialog" aria-labelledby="buildTitle">
+      <div class="resultHead">
+        <h2 id="buildTitle">Print &amp; balance</h2>
+        <button id="closeBuild" aria-label="Close print check">×</button>
+      </div>
+      <div class="buildGrid">
+        <div class="inspection">
+          <canvas id="bedView" aria-label="Print preview from below. Drag to rotate and scroll to zoom."></canvas>
+          <button id="flipView">View from above</button>
+          <div class="swatches"><span>Bed contact</span><span>Overhang</span><span>Thin spot</span></div>
+        </div>
+        <div class="buildReadout" aria-live="polite">
+          <label class="row">Print with<select id="printDirection"></select></label>
+          <div><svg id="bedPlot" class="footprint" viewBox="0 0 80 60" aria-hidden="true"></svg><h3>On the print bed</h3><p id="bedStatus"></p></div>
+          <div><h3>Overhangs</h3><p id="overhangStatus"></p></div>
+          <div><h3>Wall samples</h3><p id="wallStatus"></p></div>
+          <div><svg id="standPlot" class="footprint" viewBox="0 0 80 60" aria-hidden="true"></svg><h3>Standing upright · +Z</h3><p id="standStatus"></p></div>
+          <p class="plotNote">The dot shows where the center of mass falls on the footprint. Assumes a uniform solid under its own weight.</p>
+        </div>
+      </div>
+      <div class="printFooter">
+        <p class="note">Check the layers in your slicer. The print STL uses the direction shown and includes no supports.</p>
+        <button id="savePrint"><svg><use href="#save" /></svg>Save print STL</button>
+      </div>
     </dialog>
     <script id="sample" type="application/json">
       /* SAMPLE */

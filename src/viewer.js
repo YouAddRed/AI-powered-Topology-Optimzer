@@ -187,20 +187,24 @@ function orbitMesh(mesh, normals, colors, pitch) {
     }
   }
   const faces = new Uint32Array(indices.length)
+  const marks = mesh.marks && new Uint8Array(indices.length / 3)
   let end = 0
   for (let i = 0; i < indices.length; i += 3) {
     const a = ids[indices[i]], b = ids[indices[i + 1]], c = ids[indices[i + 2]]
     if (a === b || b === c || a === c) continue
+    if (marks) marks[end / 3] = mesh.marks[i / 3]
     faces[end++] = a
     faces[end++] = b
     faces[end++] = c
   }
   return {
-    mesh: { positions: points.subarray(0, n), indices: faces.subarray(0, end) },
+    mesh: { positions: points.subarray(0, n), indices: faces.subarray(0, end), marks },
     normals: light,
     colors: tint,
   }
 }
+
+const printTints = [null, [250, 130, 45], [56, 159, 202], [213, 66, 130]]
 
 function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, hit) {
   const { positions: p, indices: f } = mesh
@@ -254,6 +258,7 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
     const det = bx * cy - by * cx
     if (det >= -1e-8) continue
     const inv = 1 / det
+    const tint = mesh.marks && printTints[mesh.marks[i / 3]]
     const x0 = Math.max(0, Math.ceil(Math.min(x, x + bx, x + cx))),
       x1 = Math.min(w - 1, Math.floor(Math.max(x, x + bx, x + cx)))
     const y0 = Math.max(0, Math.ceil(Math.min(y, y + by, y + cy))),
@@ -269,8 +274,12 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
         if (z < depth[index]) continue
         depth[index] = z
         if (hit) hit[index] = mesh.faces[Math.floor(i / 6)] + 1
-        for (let d = 0; d < 3; d++)
-          rgba[4 * index + d] = lit[a + d] * l + lit[b + d] * j + lit[c + d] * k
+        if (tint) {
+          const light = 0.68 + (lit[a + 1] * l + lit[b + 1] * j + lit[c + 1] * k) / 430
+          for (let d = 0; d < 3; d++) rgba[4 * index + d] = tint[d] * light
+        } else {
+          for (let d = 0; d < 3; d++) rgba[4 * index + d] = lit[a + d] * l + lit[b + d] * j + lit[c + d] * k
+        }
         rgba[index * 4 + 3] = 255
       }
   }
@@ -297,9 +306,7 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
 }
 
 class Viewer {
-  constructor(canvas, reference, vectors) {
-    this.reference = reference
-    this.canvas = canvas
+  bindVectors(vectors) {
     this.vectors = vectors
     vectors.onpointerdown = e => {
       const target = e.target.closest('[data-force]')
@@ -335,10 +342,15 @@ class Viewer {
       this.drag = null
       this.arrows()
     }
+  }
+  constructor(canvas, reference, vectors) {
+    this.reference = reference
+    this.canvas = canvas
+    if (vectors) this.bindVectors(vectors)
     this.buffer = document.createElement('canvas')
     this.scratch = {}
     this.surfaces = new WeakMap()
-    this.overlays = true
+    this.overlays = !!vectors
     this.reset()
     let held
     canvas.onpointerdown = (e) => {
@@ -398,6 +410,7 @@ class Viewer {
     this.showPatch(point)
   }
   arrows() {
+    if (!this.vectors) return
     if (!this.basis || !this.mesh || !this.overlays || this.playback) {
       this.vectors.replaceChildren()
       return
@@ -511,11 +524,12 @@ class Viewer {
       (0.675 * H) / (0.95 * sz + 0.16 * sx + 0.27 * sy),
       (0.92 * W) / Math.max(...dims)
     )
-    const centerY = H * 0.5 + (W < 600 ? 28 : 9)
+    const centerY = H * 0.5 + (W < 600 && !mesh.marks ? 28 : 9)
     if (this.fitPending) {
       const width = Math.abs(co) * sx + Math.abs(si) * sy
       const height = Math.abs(si * s) * sx + Math.abs(co * s) * sy + Math.abs(t) * sz
-      this.zoom = Math.min(0.8 * W / width, 1.5 * (H - centerY) / height) / baseScale
+      const fit = mesh.marks ? 1.72 : 1.5
+      this.zoom = Math.min(0.8 * W / width, fit * (H - centerY) / height) / baseScale
       this.fitPending = false
     }
     const scale = this.zoom * baseScale

@@ -180,18 +180,22 @@ function applyContacts(grid,c) {
   if(sums) for(let i=0;i<sums.length;i++) {
     if(Math.abs(forces[0][i])<=Number.EPSILON*(loads.length+2)*sums[i]) forces[0][i]=0
   }
+  if(c.build?.stand) {
+    const start=Math.floor(active.indexOf(1)/(nx*ny))*nx*ny
+    for(let i=start;i<start+nx*ny;i++) if(active[i]) keep[i]=1
+  }
   const pinned=keep.reduce((a,b)=>a+b)
   if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
   if(!issue && !forces[0].some(Boolean)) issue='These forces cancel at every contact. Move one or change its direction.'
   const minPercent=Math.max(12,Math.floor(100*(pinned/total+.012))+1)
   if(!issue && minPercent>80)
-    issue='The contacts leave too little room to shape the part. Use smaller patches or fewer fixed points.'
+    issue='Too much material is reserved. Try smaller contacts or a finer grid.'
   let goalIssue
   if(!issue && c.goal==='movement' && !(Number.isFinite(c.limit) && c.limit>0))
     goalIssue='Enter how far each loaded contact can move. Use a distance greater than zero.'
   if(!issue && !searchMaterial(c) && (c.fraction*100<minPercent-1e-8 || c.fraction>.8 ||
      !Number.isFinite(c.fraction) || Math.abs(c.fraction*100-Math.round(c.fraction*100))>1e-8))
-    goalIssue='Enter a whole percentage from '+minPercent+' to 80. The contacts need enough material to stay solid.'
+    goalIssue='Enter a whole percentage from '+minPercent+' to 80. Reserved cells need enough material to stay solid.'
   if(c.secondary>0 && loads.length) {
     const [x,y,z]=loads[0].vector.map(Math.abs)
     side=y>Math.max(x,z)?0:1
@@ -282,7 +286,56 @@ function update(m,filter,rho,energy,target) {
   return next
 }
 
+const buildDefaults={direction:'Auto',angle:45,wall:1.2,stand:false}
+
+function supportTrial(m,density,direction,angle) {
+  const [k,sign]=buildAxes[direction],u=(k+1)%3,v=(k+2)%3
+  const size=[m.nx,m.ny,m.nz],stride=[1,m.nx,m.nx*m.ny]
+  const reach=Math.tan(angle*Math.PI/180),range=Math.floor(reach+1e-9)
+  const offsets=[]
+  for(let j=-range;j<=range;j++) for(let i=-range;i<=range;i++)
+    if(i*i+j*j<=reach*reach+1e-9) offsets.push([i,j,i*stride[u]+j*stride[v]-sign*stride[k]])
+  const adjusted=density.slice()
+  // An imported mesh can leave empty grid slices below its first occupied layer.
+  let started=false
+  for(let level=0;level<size[k];level++){
+    const z=sign>0?level:size[k]-1-level
+    let occupied=false
+    for(let y=0;y<size[v];y++) for(let x=0;x<size[u];x++){
+      const cell=z*stride[k]+x*stride[u]+y*stride[v]
+      if(!m.active[cell]) continue
+      occupied=true
+      if(!started || m.keep[cell]) continue
+      let support=0
+      for(const [i,j,shift] of offsets){
+        if(x+i<0 || x+i>=size[u] || y+j<0 || y+j>=size[v]) continue
+        support=Math.max(support,adjusted[cell+shift])
+        if(support>=density[cell]) break
+      }
+      // A partial step leaves room for bridges. The new contour must pass a fresh solve.
+      adjusted[cell]-=.3*Math.max(0,density[cell]-support)
+    }
+    started ||= occupied
+  }
+  return adjusted
+}
+
+function printOrder(a,b) {
+  const x=a.build.print,y=b.build.print
+  const bed=p=>Number(p.margin>0 && p.contact>0)
+  const thin=r=>Number(!r.build.walls.tested || r.build.walls.thin>0)
+  return bed(y)-bed(x) || thin(a)-thin(b) ||
+    Math.round(100*x.overhang/x.area)-Math.round(100*y.overhang/y.area) ||
+    a.normalVariation-b.normalVariation
+}
+
 function optimize(m,c,report=()=>{}) {
+  if(c.build) {
+    const {angle,wall,direction}=c.build
+    if(!(Number.isFinite(angle) && angle>=1 && angle<=75 && wall>0 && Number.isFinite(wall) &&
+        (direction==='Auto' || Object.hasOwn(buildAxes,direction))))
+      throw Error('Check the print direction, overhang angle and wall target.')
+  }
   const targets=materialTargets(m,c), seed=targets[0]
   const fe=new Elasticity(m,m.fixed), n=m.active.length, target=seed*m.total
   const filter=filterTable(m,c.radius)
@@ -330,7 +383,10 @@ function optimize(m,c,report=()=>{}) {
     const {mesh,fill,level}=surface(m,density,curve,fraction)
     const stats=validateMesh(mesh)
     const volumeFraction=stats.volume/(m.total*m.pitch**3)
-    const score={curve,target:fraction,...stats,volumeFraction,...evaluate(fill,true,curve)}
+    const build=c.build && buildCheck(mesh,c.build)
+    if(c.build?.stand && !(build.upright.margin>0 && build.upright.contact>0))
+      throw Error('The upright part has no balanced flat base. Try a finer grid or a wider footprint.')
+    const score={curve,target:fraction,...stats,volumeFraction,build,...evaluate(fill,true,curve)}
     score.movement=Math.max(...score.cases.map(item=>item.deflection))
     return {score,mesh,density,fraction,level,fill}
   }
@@ -343,6 +399,7 @@ function optimize(m,c,report=()=>{}) {
     if(c.goal==='movement') return score.movement<=c.limit ? score.volumeFraction : Infinity
     return score.compliance
   }
+  const allowance=c.curve==='Auto' ? .01 : 0
   const designs=[]
   let best
   function testShape(curve,density,fraction,target,variant) {
@@ -357,9 +414,12 @@ function optimize(m,c,report=()=>{}) {
         score.target=target
         score.variant=variant
       }
+      const rank=cost(score), current=best && cost(best.score)
+      // The leading cost only decreases. A shape outside this band cannot win later.
+      if(c.build && Number.isFinite(rank) && (!best || rank<=current*(1+allowance)))
+        score.build.walls=wallCheck(item.mesh,c.build.wall)
       results.push(score)
       designs.push({score,density,fraction})
-      const rank=cost(score), current=best && cost(best.score)
       if(!best || rank<current || (rank===current && score.movement<best.score.movement))
         best=retain(item)
     } catch(error) {results.push({curve,target,variant,error:error.message})}
@@ -410,17 +470,25 @@ function optimize(m,c,report=()=>{}) {
       testShape(score.curve,adjusted,fraction,score.target,variant)
     }
   }
+  if(c.build && c.curve==='Auto') {
+    const {score,density}=best
+    report({stage:'refine',variant:'support'})
+    const adjusted=supportTrial(m,density,score.build.print.direction,c.build.angle)
+    const fraction=Math.min(score.target,score.volumeFraction)*.9995
+    testShape(score.curve,adjusted,fraction,score.target,'support')
+  }
   const strict=best.score
   if(c.goal==='movement' && strict.movement>c.limit)
     throw Error('No tested shape met '+c.limit+' mm. The smallest movement was '+strict.movement.toPrecision(4)+' mm. Check the supports or try a different shape.')
-  const allowance=c.curve==='Auto' ? .01 : 0
   const ceiling=cost(strict)*(1+allowance)
   let selected=best
   for(const design of designs) {
-    if(cost(design.score)<=ceiling && design.score.normalVariation<selected.score.normalVariation)
-      selected=design
+    if(cost(design.score)>ceiling) continue
+    const order=c.build ? printOrder(design.score,selected.score) :
+      design.score.normalVariation-selected.score.normalVariation
+    if(order<0) selected=design
   }
-  // Keep one set of displacement vectors in memory. Rebuild a smoother pick from its exact contour.
+  // Only the leading solve keeps displacement vectors. Rebuild any alternate from its exact contour.
   if(selected!==best) {
     const {score,density,fraction}=selected
     const item=candidate(score.curve,density,fraction)

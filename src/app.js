@@ -47,6 +47,7 @@ const dimIds = ['x', 'y', 'z']
 const pretty = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 const precision = (n) =>
   n < 0.0001 || n >= 10000 ? n.toExponential(2) : Number(n.toPrecision(4)).toString()
+for (const dir of Object.keys(buildAxes)) $('buildAxis').add(new Option(dir + ' up',dir))
 for (const curve of curves) $('curve').add(new Option(curve, curve))
 for (const axis of 'XYZ')
   for (const sign of ['+', '-']) $('face').add(new Option((sign === '-' ? '−' : '+') + axis, sign + axis))
@@ -93,6 +94,10 @@ function fields(c) {
   goalFields()
   for (const id of fieldIds) $(id).value = percentFields.includes(id) ? Math.round(100 * c[id]) : c[id]
   $('material').value = 'Aluminum'
+  $('standing').value = ['table','stand'].includes($('preset').value) ? 'free' : 'mounted'
+  $('buildAxis').value = buildDefaults.direction
+  $('angle').value = buildDefaults.angle
+  $('wall').value = buildDefaults.wall
   const fromSTL = $('preset').value === 'custom'
   dimIds.forEach((id, k) => {
     $(id).value = fromSTL ? +imported.dims[k].toPrecision(5) : c.dimensions[k]
@@ -111,6 +116,11 @@ function labels() {
   const [x, y, z] = loads[0].vector.map(Math.abs)
   $('secondLabel').textContent = 'F1 side load (+' + (y > Math.max(x, z) ? 'X' : 'Y') + ')'
   $('materialLabel').textContent = $('material').value
+  const free = $('standing').value === 'free'
+  $('buildLabel').textContent = free ? 'Freestanding' : $('buildAxis').value
+  $('baseHint').textContent = free
+    ? 'Keep the lowest grid layer and check balance with Z up. Fixed supports still apply to the load study.'
+    : 'Check upright balance without reserving a base. Choose Freestanding to require it.'
   $('title').textContent = $('preset').selectedOptions[0].textContent
 }
 
@@ -123,6 +133,8 @@ function readConfig() {
     if (id === 'support' || id === 'curve') c[id] = v
     else c[id] = percentFields.includes(id) ? v / 100 : Number(v)
   }
+  c.build = { direction: $('buildAxis').value, angle: +$('angle').value,
+    wall: +$('wall').value, stand: $('standing').value === 'free' }
   if (searchMaterial(c)) c.fraction = presets[$('preset').value].fraction
   if (c.goal === 'movement') c.limit = Number($('limit').value)
   return c
@@ -264,7 +276,7 @@ $('addForce').onclick = $('addHere').onclick = () => selectTool('add')
 $('placeSupport').onclick = () => selectTool('support')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || $('modal').open) return
+  if (e.key !== 'Escape' || $('modal').open || $('buildDialog').open) return
   if (view.tool) selectTool(null)
   else if (player) setMode('solid')
 })
@@ -500,6 +512,7 @@ function plotCompliance(history) {
 }
 function toggleResultActions(available) {
   $('replay').hidden = !available || !!player
+  $('printCheck').hidden = !available
   for (const id of [...Object.keys(layers), 'compare', 'export', 'report']) $(id).disabled = !available
 }
 function metrics() {
@@ -519,6 +532,12 @@ function metrics() {
   $('triangles').textContent = result ? pretty(result.triangles) + ' triangles' :
     config?.curve === 'Auto' ? 'Five curves to try' : 'One curve'
   $('resultTitle').textContent = worker ? 'Finding a shape' : result ? (100 * (1 - fraction)).toFixed(1) + '% less material' : 'Study settings'
+  if (result) {
+    const { print, walls, upright } = result.build
+    const warn = !(upright.margin > 0 && upright.contact && print.margin > 0 && print.contact) || walls.thin || !walls.tested
+    $('printCheck').classList.toggle('risk', !!warn)
+    $('printCheck').title = 'Review bed contact, overhangs and walls with ' + print.direction + ' up'
+  }
   $('gain').textContent = result && automatic ? 'Chosen from ' + result.results.filter(r => !r.error).length + ' shapes' : ''
   $('smoothing').textContent = model ? pretty(config.radius * model.pitch) + ' mm · auto' : 'Auto'
   const goal = $('goal').value
@@ -719,8 +738,8 @@ $('run').onclick = () => {
       $('progress').style.width = 60 + (36 * p.index) / p.count + '%'
     }
     if (p.stage === 'refine') {
-      $('state').textContent = p.variant === 'smooth' ? 'Checking a smoother contour' : 'Redistributing material'
-      $('progress').style.width = p.variant === 'smooth' ? '98%' : '96%'
+      $('state').textContent = p.variant === 'smooth' ? 'Checking a smoother contour' : p.variant === 'support' ? 'Checking support between layers' : 'Redistributing material'
+      $('progress').style.width = p.variant === 'support' ? '98%' : p.variant === 'smooth' ? '97%' : '96%'
     }
     if (p.stage === 'original') {
       $('state').textContent = 'Checking the original under the same loads'
@@ -769,18 +788,126 @@ $('file').onchange = async () => {
   }
 }
 
-function download(data, extension, mime) {
+function download(data, extension, mime, suffix = '') {
   const url = URL.createObjectURL(new Blob([data], { type: mime })),
     link = document.createElement('a')
   link.href = url
   link.download =
-    'Forma-' + $('preset').value + '-' + result.curve.replaceAll(' ', '-') + '.' + extension
+    'Forma-' + $('preset').value + '-' + result.curve.replaceAll(' ', '-') + suffix + '.' + extension
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 5000)
 }
 $('export').onclick = () => {
   if (result) download(writeSTL(result.mesh), 'stl', 'model/stl')
 }
+const bedView = new Viewer($('bedView'))
+let thinSpots
+
+function balanceText(option) {
+  if (option.margin == null) return 'Only an edge or point touches. Try a different side.'
+  if (!option.margin) return 'Tipping risk. The center of mass projects onto the edge of the footprint.'
+  if (option.margin < 0) return 'Tipping risk. The center of mass projects ' +
+    pretty(-option.margin) + ' mm outside the footprint.'
+  if (!option.contact) return 'Balanced on points. There’s no flat patch for the bed.'
+  return 'Center of mass ' + pretty(option.margin) + ' mm inside the footprint.'
+}
+
+function drawFootprint(svg, item) {
+  const p = result.mesh.positions
+  const plane = bedPlane(buildBounds(p), item.direction)
+  const { hull, point } = footprint(p, plane, result.build.center)
+  let [left, low] = point, [right, high] = point
+  for (const [x,y] of hull) {
+    left = Math.min(left,x)
+    low = Math.min(low,y)
+    right = Math.max(right,x)
+    high = Math.max(high,y)
+  }
+  const scale = Math.min(68 / (right-left), 48 / (high-low))
+  if (!Number.isFinite(scale)) {
+    svg.replaceChildren()
+    return
+  }
+  const project = ([x,y]) => [40 + scale*(x-(left+right)/2), 30 - plane.s*scale*(y-(low+high)/2)]
+  const [cx,cy] = project(point)
+  svg.classList.toggle('risk', !(item.margin > 0))
+  svg.innerHTML = '<polygon points="' + hull.map(project).join(' ') + '"/>' +
+    '<circle cx="' + cx + '" cy="' + cy + '" r="4.5"/>'
+}
+
+function showBed() {
+  const { options } = result.build
+  const item = options.find(o => o.direction === $('printDirection').value)
+  const mesh = bedMesh(result.mesh, item.direction)
+  mesh.marks = buildFaces(result.mesh, item.direction, config.build.angle)
+  if (result.build.walls.thin) {
+    if (!thinSpots) {
+      thinSpots = new Uint8Array(mesh.marks.length)
+      wallCheck(result.mesh, config.build.wall, thinSpots)
+    }
+    for (let i = 0; i < thinSpots.length; i++) if (thinSpots[i]) mesh.marks[i] = 3
+  }
+  $('savePrint').disabled = false
+  const [nx,ny,nz] = buildBounds(mesh.positions).max.map(v => v / model.pitch)
+  bedView.set({ nx, ny, nz, pitch: model.pitch }, config, mesh)
+  bedView.fitPending = true
+  drawFootprint($('bedPlot'), item)
+  $('bedStatus').textContent = pretty(item.contact) + ' mm² of flat contact. ' + balanceText(item)
+  $('bedStatus').classList.toggle('risk', !(item.contact && item.margin > 0))
+  $('overhangStatus').textContent = pretty(item.overhang) + ' mm² (' +
+    pretty(100 * item.overhang / item.area) + '%) past ' + config.build.angle +
+    '°. ' + (item.overhang ? 'Check supports or bridges here.' : 'No steep faces detected above the bed.')
+}
+
+function bedAngle(above) {
+  bedView.reset(.85, above ? .48 : -.47)
+  bedView.fitPending = true
+  $('flipView').textContent = above ? 'View underside' : 'View from above'
+}
+
+$('printCheck').onclick = () => {
+  if (player) setMode('solid')
+  const { print, upright, options, walls } = result.build
+  const select = $('printDirection')
+  select.replaceChildren()
+  for (const item of options) {
+    const label = item.direction + ' up' + (item.direction === print.direction
+      ? config.build.direction === 'Auto' ? ' · suggested' : ' · chosen' : '')
+    select.add(new Option(label,item.direction))
+  }
+  select.value = print.direction
+  drawFootprint($('standPlot'), upright)
+  $('standStatus').textContent = balanceText(upright)
+  $('standStatus').classList.toggle('risk', !(upright.margin > 0 && upright.contact))
+  $('wallStatus').textContent = walls.tested
+    ? (walls.thin ? pretty(walls.thin) + ' samples below ' : 'None sampled below ') +
+      walls.wall + ' mm. Shortest sampled span ' + precision(walls.minimum) + ' mm.'
+    : 'No opposing faces sampled. Check wall thickness in the slicer.'
+  $('wallStatus').classList.toggle('risk', !!walls.thin || !walls.tested)
+  $('buildDialog').showModal()
+  $('buildDialog').scrollTop = 0
+  bedAngle(false)
+  showBed()
+}
+$('printDirection').onchange = showBed
+$('flipView').onclick = () => bedAngle(bedView.el < 0)
+$('savePrint').onclick = () => {
+  try {
+    validateMesh(bedView.mesh)
+  } catch {
+    $('bedStatus').textContent = 'The rotated surface failed a mesh check. Choose another direction or export the original coordinates.'
+    $('bedStatus').classList.add('risk')
+    $('savePrint').disabled = true
+    return
+  }
+  download(writeSTL(bedView.mesh), 'stl', 'model/stl', '-print-' + $('printDirection').value)
+}
+$('closeBuild').onclick = () => $('buildDialog').close()
+$('buildDialog').onclose = () => {
+  thinSpots = null
+  bedView.mesh = bedView.solid = null
+}
+
 function modal(title, body) {
   $('dialogTitle').textContent = title
   $('contents').innerHTML = body
@@ -810,12 +937,14 @@ $('report').onclick = () => {
   if (choice.allowance) {
     const difference = atLimit ? pct(choice.penalty) + ' more material' :
       pct(choice.penalty/(1+choice.penalty)) + (fixed ? ' less stiffness' : ' less stiffness per cm³')
+    const overhang = chosen.build.print.overhang, reference = best.build.print.overhang
     trade = chosen === best
-      ? 'This shape also had the smoothest surface among the designs within 1% of the best score.'
-      : 'We chose a smoother surface within your 1% allowance. It has ' +
-        pct(1-chosen.normalVariation/best.normalVariation) + ' less surface variation for ' + difference + '.'
+      ? 'This shape kept the best score after checking print options within 1%.'
+      : 'Within the 1% allowance, we favored bed contact, wall samples, fewer steep faces and smoother curves. The trade-off was ' + difference + '.'
+    if (overhang < reference) trade += ' The area flagged for supports fell from ' +
+      pretty(reference) + ' to ' + pretty(overhang) + ' mm².'
   }
-  const variant = { energy: 'Adjusted', smooth: 'Smoothed' }
+  const variant = { energy: 'Adjusted', smooth: 'Smoothed', support: 'Layer check' }
   const rows = trials.map(r => {
     const label = r === chosen ? 'Selected' : r === best ? 'Best score' : ''
     const note = [label, variant[r.variant], atLimit && r.movement > config.limit && 'Over limit'].filter(Boolean).join(' · ')
@@ -824,11 +953,11 @@ $('report').onclick = () => {
       '</td><td>' + pct(r.volumeFraction) + '</td><td>' + precision(r.movement) +
       '</td><td>' + precision(r.compliance) + '</td><td>' + precision(r.normalVariation) + '</td></tr>'
   })
-  const refinement = !result.refinement ? '' : '<p>Refinement ' + (chosen.variant === 'smooth'
-    ? 'softened the density changes between neighboring cells. We checked the new surface under your loads.'
-    : chosen.variant === 'energy'
-      ? 'shifted material toward cells storing more strain energy.'
-      : 'left the original curve fit in place.') + '</p>'
+  const refinement = result.refinement ? '<p>Refinement ' + ({
+    smooth: 'softened the density changes between neighboring cells.',
+    energy: 'shifted material toward cells storing more strain energy.',
+    support: 'reduced material above poorly supported regions and checked the new shape under load.'
+  }[chosen.variant] || 'left the original curve fit in place.') + '</p>' : ''
   const forces = result.cases[0].motions.map((v,i) =>
     '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
       Number(v.toPrecision(5)) + ' mm along the force</li>')
@@ -853,6 +982,8 @@ $('report').onclick = () => {
     '<p class="note">Move is the largest average displacement along a force. Work is compliance. Lower values mean a stiffer part under the same loads. ' +
     (config.goal === 'efficient' ? 'We multiply compliance by volume to rank efficiency. Lower is better. ' : '') +
     'Variation measures how much the surface turns across triangle edges per unit area. Lower values suggest smoother contours.</p></details>' +
+    '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
+    ' mm² of possible overhangs. Upright balance with +Z up is measured separately. ' + balanceText(chosen.build.upright) + '</p>' +
     '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
     '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
     comparison('Total strain energy','energyNmm','N·mm') +
@@ -903,7 +1034,9 @@ $('help').onclick = () =>
     '<p>Use + Force for loads that act together. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
-    '<p>Auto tries five curves at each material target. Within 1% of the best score it picks the smoothest surface. A movement limit still has to hold. Pick one curve in Solver settings to skip this trade-off.</p>' +
+    '<p>Auto tries five curves per target. Inside a 1% performance band, it considers print issues and smoothness. Your movement limit still holds.</p>' +
+    '<h3>How will you make it?</h3>' +
+    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. For filament printing, set your wall target and overhang angle. After a run, open Print check to compare six directions. Save print STL points the selected axis up. Export STL keeps your design coordinates. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +
     '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
     '<p>Use Energy, Stress or Strain with Compare. The original is on the left. Drag the divider to see both designs on the same scale. Red marks the high end of the display. It tells you where to look closer. Gray areas on imported parts lack nearby grid samples.</p>' +
@@ -911,6 +1044,7 @@ $('help').onclick = () =>
   )
 loadPreset('beam', true)
 if (result) {
+  if (location.hash === '#print-check') $('printCheck').click()
   if (location.hash === '#replay' && !matchMedia('(prefers-reduced-motion: reduce)').matches) startReplay()
   for (const layer of Object.keys(layers)) if (location.hash === '#' + layer + '-compare') setMode(layer, true)
 }

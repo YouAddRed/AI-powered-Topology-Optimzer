@@ -1,0 +1,201 @@
+'use strict'
+
+// Axis and sign of the part direction that points up from the build plate.
+const buildAxes={'+Z':[2,1],'-Z':[2,-1],'+Y':[1,1],'-Y':[1,-1],'+X':[0,1],'-X':[0,-1]}
+
+function buildBounds(p){
+  const min=[Infinity,Infinity,Infinity],max=min.map(x=>-x)
+  for(let i=0;i<p.length;i++){
+    const k=i%3
+    min[k]=Math.min(min[k],p[i])
+    max[k]=Math.max(max[k],p[i])
+  }
+  return {min,max}
+}
+
+function bedMesh({positions:p,indices},direction){
+  const [z,s]=buildAxes[direction],x=(z+1)%3,y=(z+2)%3
+  const {min,max}=buildBounds(p),base=s>0?min:max
+  const positions=new Float32Array(p.length)
+  for(let i=0;i<p.length;i+=3){
+    positions[i]=p[i+x]-min[x]
+    positions[i+1]=s*p[i+y]-s*base[y]
+    positions[i+2]=s*p[i+z]-s*base[z]
+  }
+  return {positions,indices}
+}
+
+function bedPlane({min,max},direction){
+  const [k,s]=buildAxes[direction]
+  const limit=(s>0?min[k]:-max[k])+(max[k]-min[k])*1e-7
+  return {direction,k,s,limit}
+}
+
+// Even separated feet support the whole convex hull of their contact points.
+function footprint(p,{k,s,limit},center){
+  const x=(k+1)%3,y=(k+2)%3,points=[]
+  for(let i=0;i<p.length;i+=3) if(s*p[i+k]<=limit)
+    points.push([p[i+x],p[i+y]])
+  points.sort((a,b)=>a[0]-b[0] || a[1]-b[1])
+  function half(){
+    const chain=[]
+    for(const c of points){
+      while(chain.length>=2){
+        const a=chain[chain.length-2],b=chain[chain.length-1]
+        if((b[0]-a[0])*(c[1]-a[1])>(b[1]-a[1])*(c[0]-a[0])) break
+        chain.pop()
+      }
+      chain.push(c)
+    }
+    chain.pop()
+    return chain
+  }
+  const lower=half()
+  points.reverse()
+  const hull=points.length===1?points:lower.concat(half())
+  return {hull,point:[center[x],center[y]]}
+}
+
+function buildMargin({hull,point}){
+  if(hull.length<3) return null
+  let inside=true,distance=Infinity,span=0
+  for(let i=0;i<hull.length;i++){
+    const a=hull[i],b=hull[(i+1)%hull.length]
+    const u=a[0]-point[0],v=a[1]-point[1],dx=b[0]-a[0],dy=b[1]-a[1]
+    span=Math.max(span,Math.abs(u),Math.abs(v))
+    if(u*dy<v*dx) inside=false
+    const t=clamp(-(u*dx+v*dy)/(dx*dx+dy*dy),0,1)
+    distance=Math.min(distance,Math.hypot(u+t*dx,v+t*dy))
+  }
+  return distance<=span*1e-12?0:inside?distance:-distance
+}
+
+function scanBuild({positions:p,indices:f},angle,view){
+  const bounds=buildBounds(p),origin=bounds.min.map((v,k)=>(v+bounds.max[k])/2)
+  const planes=(view?[view]:Object.keys(buildAxes)).map(direction=>({
+    ...bedPlane(bounds,direction),contact:0,overhang:0
+  }))
+  const faces=view && new Uint8Array(f.length/3)
+  // Float32 rounding when moving to the bed can tilt a threshold face by a few thousandths of a degree.
+  const slope=Math.sin((Number(angle)+.01)*Math.PI/180),n=[0,0,0],moment=[0,0,0]
+  let volume=0,area=0
+  for(let i=0;i<f.length;i+=3){
+    const a=f[i]*3,b=f[i+1]*3,c=f[i+2]*3
+    let norm=0,v=0
+    for(let j=0;j<3;j++){
+      const u=(j+1)%3,w=(j+2)%3
+      n[j]=(p[b+u]-p[a+u])*(p[c+w]-p[a+w])-(p[b+w]-p[a+w])*(p[c+u]-p[a+u])
+      norm+=n[j]*n[j]
+      v+=(p[a+j]-origin[j])*n[j]
+    }
+    const length=Math.sqrt(norm)
+    if(!faces){
+      // Six times the signed tetrahedron volume. The fourth vertex is the local origin.
+      volume+=v
+      area+=length/2
+      for(let j=0;j<3;j++) moment[j]+=v*((p[a+j]-origin[j])+(p[b+j]-origin[j])+(p[c+j]-origin[j]))
+    }
+    for(const plane of planes){
+      const {k,s,limit}=plane
+      if(s*n[k]>=0) continue
+      if(s*p[a+k]<=limit && s*p[b+k]<=limit && s*p[c+k]<=limit){
+        plane.contact+=Math.abs(n[k])/2
+        if(faces) faces[i/3]=2
+      } else if(-s*n[k]>slope*length){
+        plane.overhang+=length/2
+        if(faces) faces[i/3]=1
+      }
+    }
+  }
+  if(faces) return faces
+  const center=origin.map((v,k)=>v+moment[k]/(4*volume))
+  const options=planes.map(plane=>({
+    direction:plane.direction,margin:buildMargin(footprint(p,plane,center)),contact:plane.contact,overhang:plane.overhang,area
+  }))
+  return {center,options}
+}
+
+function buildFaces(mesh,direction,angle=45){
+  return scanBuild(mesh,angle,direction)
+}
+
+function buildCheck(mesh,{direction='Auto',angle=45}={}){
+  const {center,options}=scanBuild(mesh,angle)
+  const upright=options[0]
+  let print=options.find(o=>o.direction===direction)
+  if(direction==='Auto'){
+    const balanced=options.filter(o=>o.margin>0)
+    const candidates=balanced.length?balanced:options
+    // Reject slivers below a tenth of the best available first-layer contact.
+    const minimum=Math.max(...candidates.map(o=>o.contact))*.1
+    print=candidates.filter(o=>o.contact>=minimum).sort((a,b)=>
+      a.overhang-b.overhang || b.contact-a.contact || b.margin-a.margin)[0]
+  }
+  return {center,upright,print,options}
+}
+
+// Sample solid spans between opposing faces. Short grazes across corners are not walls.
+function wallCheck({positions:p,indices:f},wall,marks) {
+  const {min:lo,max:hi}=buildBounds(p)
+  const size=hi.map((x,k)=>x-lo[k])
+  // Cap the grid at 192 samples across. Finer details need a slicer check.
+  const spacing=Math.max(wall/2,Math.max(...size)/192)
+  const normals=new Float32Array(f.length)
+  for(let i=0;i<f.length;i+=3) {
+    const a=3*f[i],b=3*f[i+1],c=3*f[i+2]
+    for(let d=0;d<3;d++) {
+      const u=(d+1)%3,v=(d+2)%3
+      normals[i+d]=(p[b+u]-p[a+u])*(p[c+v]-p[a+v])-(p[b+v]-p[a+v])*(p[c+u]-p[a+u])
+    }
+  }
+  const ox=.500013,oy=.500017
+  let minimum=Infinity, tested=0,thin=0
+  for(let d=0;d<3;d++) {
+    const u=(d+1)%3,v=(d+2)%3
+    const w=Math.ceil(size[u]/spacing),h=Math.ceil(size[v]/spacing)
+    const sx=size[u]/w,sy=size[v]/h
+    const rows=new Array(w*h)
+    for(let i=0;i<f.length;i+=3) {
+      const a=3*f[i],b=3*f[i+1],c=3*f[i+2]
+      const x=(p[a+u]-lo[u])/sx,y=(p[a+v]-lo[v])/sy
+      const bx=(p[b+u]-p[a+u])/sx,by=(p[b+v]-p[a+v])/sy
+      const cx=(p[c+u]-p[a+u])/sx,cy=(p[c+v]-p[a+v])/sy
+      const det=bx*cy-cx*by
+      if(!det) continue
+      const x0=Math.max(0,Math.ceil(x+Math.min(0,bx,cx)-ox))
+      const x1=Math.min(w-1,Math.floor(x+Math.max(0,bx,cx)-ox))
+      const y0=Math.max(0,Math.ceil(y+Math.min(0,by,cy)-oy))
+      const y1=Math.min(h-1,Math.floor(y+Math.max(0,by,cy)-oy))
+      for(let j=y0;j<=y1;j++) for(let k=x0;k<=x1;k++) {
+        const dx=k+ox-x,dy=j+oy-y
+        const r=(dx*cy-dy*cx)/det,s=(bx*dy-by*dx)/det
+        if(r<0 || s<0 || r+s>1) continue
+        const t=p[a+d]+r*(p[b+d]-p[a+d])+s*(p[c+d]-p[a+d])
+        const hits=rows[j*w+k]??=[]
+        hits.push({t,i})
+      }
+    }
+    for(const hits of rows) {
+      if(!hits || hits.length%2) continue
+      hits.sort((a,b)=>a.t-b.t)
+      for(let j=0;j<hits.length;j+=2) {
+        const a=hits[j].i,b=hits[j+1].i
+        const span=hits[j+1].t-hits[j].t
+        if(span<=0 || normals[a+d]>=0 || normals[b+d]<=0) continue
+        let product=0,na=0,nb=0
+        for(let k=0;k<3;k++){
+          product+=normals[a+k]*normals[b+k]
+          na+=normals[a+k]**2
+          nb+=normals[b+k]**2
+        }
+        if(product>-.9*Math.sqrt(na*nb)) continue
+        tested++
+        minimum=Math.min(minimum,span)
+        if(span>=wall*(1-1e-6)) continue
+        thin++
+        if(marks) marks[a/3]=marks[b/3]=3
+      }
+    }
+  }
+  return {wall,spacing,minimum:tested?minimum:null,tested,thin}
+}
