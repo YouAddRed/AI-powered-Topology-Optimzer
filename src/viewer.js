@@ -355,16 +355,30 @@ class Viewer {
     let held
     canvas.onpointerdown = (e) => {
       if (!e.isPrimary || e.button !== 0) return
-      held = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
+      const brush = this.tool === 'paint' || this.tool === 'erase'
+      const dab = (brush || this.tool === 'add') && !e.shiftKey && this.pick(e)
+      held = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, dab }
       canvas.setPointerCapture(e.pointerId)
+      if (dab) {
+        this.stroke = this.beginStroke()
+        this.brushAt(e)
+      }
     }
     canvas.onpointermove = (e) => {
       if (!held) {
-        if (this.tool && e.pointerType !== 'touch') this.hover(this.pick(e))
+        if (this.tool && e.pointerType !== 'touch') {
+          if (this.tool === 'paint' || this.tool === 'erase') this.brushAt(e)
+          else this.hover(this.pick(e))
+        }
         return
       }
       if (e.pointerId !== held.id) return
       const dx = e.clientX - held.x, dy = e.clientY - held.y
+      if (held.dab) {
+        if (Math.hypot(dx,dy) >= 4) held.moved = true
+        if (this.stroke) this.brushAt(e)
+        return
+      }
       if (!held.moved && Math.hypot(dx, dy) < 4) return
       held.moved = true
       this.yaw -= dx * 0.008
@@ -373,20 +387,39 @@ class Viewer {
       held.y = e.clientY
       this.draw(true)
     }
-    canvas.onpointerleave = () => this.hover(null)
+    canvas.onpointerleave = () => {
+      this.hover(null)
+      this.brushAt?.(null)
+    }
     canvas.onpointerup = (e) => {
-      if (held?.id !== e.pointerId || held.moved || !this.tool) return
+      if (held?.id !== e.pointerId || !this.tool) return
+      if (held.dab) {
+        if (!this.stroke) return
+        this.brushAt(e)
+        const stroke = this.stroke
+        this.stroke = null
+        this.brushAt(null)
+        if (this.tool === 'add' && !held.moved) this.place(held.dab)
+        else if (stroke.changed) this.commitStroke(stroke)
+        return
+      }
+      if (held.moved || this.tool === 'paint' || this.tool === 'erase') return
       const point = this.pick(e)
       if (point) this.place(point)
     }
     canvas.onlostpointercapture = (e) => {
       if (held?.id !== e.pointerId) return
-      if (held.moved) this.draw()
+      if (this.stroke) {
+        this.stroke = null
+        this.brushAt(null)
+        this.showPatch(null)
+        this.draw()
+      } else if (held.moved && !held.dab) this.draw()
       held = null
     }
     canvas.onwheel = (e) => {
       e.preventDefault()
-      this.zoomBy(Math.exp(-e.deltaY * 0.001))
+      if (!held) this.zoomBy(Math.exp(-e.deltaY * 0.001))
     }
     canvas.ondblclick = () => { if (!this.tool) this.reset() }
     new ResizeObserver(() => this.draw()).observe(canvas)
@@ -400,8 +433,7 @@ class Viewer {
     if (x < 0 || x >= width || y < 0 || y >= height) return null
     const code = this.hit[x + y * width] - 1
     if (code < 0) return null
-    const i = Math.floor(code / 6), {nx, ny} = this.m
-    const cell = [i % nx, Math.floor(i / nx) % ny, Math.floor(i / (nx * ny))]
+    const cell = faceCell(code, paintDimensions(this.m))
     return { cell, face: (code % 2 ? '+' : '-') + 'XYZ'[Math.floor(code % 6 / 2)] }
   }
   hover(point) {
@@ -426,25 +458,31 @@ class Viewer {
       const dx = scale*(vector[0]*basis[0] + vector[1]*basis[1])
       const dy = scale*(vector[0]*basis[2] + vector[1]*basis[3] + vector[2]*basis[4])
       const length = Math.hypot(dx,dy)
-      const a = x-dx, b = y-dy
-      const text = (index === -1 ? 'Side' : 'F'+(index+1)) + '  ' + (+force.toPrecision(4)) + ' N'
-      const width = text.length*6.6 + 12
-      const tx = clamp(a, width/2+4, w-width/2-4)
-      let ty = clamp(b+(dy<0?24:-24),20,h-20)
-      for (const label of labels) if (Math.abs(label.x-tx)<width && Math.abs(label.y-ty)<23)
-        ty = label.y+(ty>h/2?-25:25)
+      const top = this.paintTops?.[index]
+      const text = (index === -1 ? 'Side' : 'F'+(index+1)) + '  ' + (+force.toPrecision(4)) + ' N' +
+        (top===Infinity ? ' · back' : '')
+      const width = text.length*6.7 + 38
+      const tx = clamp(x+(x<w/2?-24:24),width/2+5,w-width/2-5)
+      const above = Math.min(y-44,(top ?? Infinity)-25)
+      let ty = clamp(above<60 ? y+44 : above,18,h-18)
+      for (const label of labels) if (Math.abs(label.x-tx)<width && Math.abs(label.y-ty)<30)
+        ty = clamp(label.y+(ty>h/2?-32:32),18,h-18)
       labels.push({x:tx,y:ty})
-      const color = index === -1 ? '#815226' : index === this.selected ? '#e54b12' : '#ad4316'
-      const head = length < 5 ? '' :
-        '<path transform="translate('+x+' '+y+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')" d="M0 0 -13 -5 -13 5Z"/>'
-      return '<g fill="'+color+'" '+(index===-1?'':'data-force="'+index+'" data-scale="'+scale+'"')+'>' +
-        '<line x1="'+a+'" y1="'+b+'" x2="'+x+'" y2="'+y+'" stroke="'+color+'" stroke-width="3"/>'+head+
-        '<circle cx="'+a+'" cy="'+b+'" r="7" stroke="white" stroke-width="2"/>'+
-        '<circle cx="'+a+'" cy="'+b+'" r="13" fill="transparent"/>'+
-        '<rect x="'+(tx-width/2)+'" y="'+(ty-11)+'" width="'+width+'" height="22" rx="4"/>'+
-        '<text x="'+tx+'" y="'+(ty+4)+'" fill="white" text-anchor="middle">'+text+'</text></g>'
+      const color = index === -1 ? '#815226' : loadColor(index)
+      const left = tx-width/2, iconX = left+14
+      const direction = length < 3
+        ? vector[0]*basis[5]+vector[1]*basis[6]+vector[2]*basis[7] > 0 ? 'M0 -1V1' : 'M-3 -3L3 3M3 -3L-3 3'
+        : 'M-5 0H5M1 -4L5 0 1 4'
+      return '<g '+(index===-1?'':'data-force="'+index+'" data-scale="'+scale+'"')+'>' +
+        '<path d="M'+x+' '+y+'L'+tx+' '+ty+'" stroke="#334862" stroke-width="1.4" pointer-events="none"/>'+
+        '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+color+'" stroke="white" stroke-width="2"/>'+
+        '<rect x="'+left+'" y="'+(ty-13)+'" width="'+width+'" height="26" rx="7" fill="#16253c" stroke="white"/>'+
+        '<circle cx="'+iconX+'" cy="'+ty+'" r="9" fill="'+color+'"/>'+
+        '<path transform="translate('+iconX+' '+ty+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')" d="'+direction+
+          '" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" pointer-events="none"/>'+
+        '<text x="'+(left+28)+'" y="'+(ty+4)+'" fill="white">'+text+'</text></g>'
     }
-    const items = m.loads.map((load,i) => load.count ?
+    const items = m.loads.map((load,i) => load.count && !(this.stroke?.changed && this.stroke.index===i) ?
       arrow(load.center, drag?.index === i ? drag.vector : load.vector, i) : '')
     if (this.c.secondary && m.loads[0].count) {
       const side = [0,0,0]
@@ -480,6 +518,7 @@ class Viewer {
   }
   set(m, config, mesh, map, original) {
     if (this.mesh !== mesh) this.hit = null
+    this.paintTops = null
     this.m = m
     this.c = config
     this.mesh = mesh
@@ -608,26 +647,8 @@ class Viewer {
     }
     ctx.drawImage(buffer, 0, 0, W, H)
     if (this.overlays && !this.playback) {
-      for (const { center, d, clamped } of m.pads) {
-        const a = (d + 1) % 3,
-          b = (d + 2) % 3
-
-        ctx.beginPath()
-        for (let i = 0; i < 4; i++) {
-          const p = center.slice()
-          p[a] += i === 0 || i === 3 ? -0.5 : 0.5
-          p[b] += i < 2 ? -0.5 : 0.5
-          const [x, y] = at(...p.map((q) => q * m.pitch))
-          if (!i) ctx.moveTo(x, y)
-          else ctx.lineTo(x, y)
-        }
-        ctx.closePath()
-        ctx.fillStyle = clamped ? '#177cf04a' : '#ff79298a'
-        ctx.fill()
-        ctx.strokeStyle = clamped ? '#3396fa88' : '#ff9c4bcc'
-        ctx.lineWidth = 0.65
-        ctx.stroke()
-      }
+      const tops = paintContacts(ctx, this, at, basis, scale, colors)
+      if (canvas === this.canvas) this.paintTops = tops
       for (const [index, point] of (c.points?.supports || []).entries()) {
         const [x, y] = at(...pointCenter(point, m.pitch))
         ctx.beginPath()
@@ -644,6 +665,7 @@ class Viewer {
       }
     }
     if (canvas === this.canvas) {
+      this.cellScale = scale * m.pitch
       this.basis = basis
       this.arrows()
     }

@@ -171,6 +171,7 @@ function selectForce(index) {
     list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
   labels()
   view.selected = index
+  brushLabels()
   view.arrows()
 }
 function editLoads() {
@@ -184,6 +185,7 @@ function editLoads() {
         [...'XYZ'].map((axis, d) => '<input type="number" data-axis="' + d +
           '" min="-100000000" max="100000000" required step="any" aria-label="F' + (i+1) + ' ' + axis + ' in newtons">').join('') +
         '<button type="button" aria-label="Remove F' + (i+1) + '" title="Remove force">×</button>'
+      row.firstElementChild.style.setProperty('--paint',loadColor(i))
       row.firstElementChild.onclick = () => selectForce(i)
       row.lastElementChild.disabled = loads.length === 1
       row.lastElementChild.onclick = () => {
@@ -221,11 +223,96 @@ view.setVector = vector => {
   editLoads()
   refresh()
 }
+function paintSummary(load) {
+  if (!load?.faceCount) return 'Paint a contact'
+  return pretty(load.areaMM2) + ' mm² · ' + pretty(load.faceCount) + (load.faceCount===1 ? ' face' : ' faces')
+}
+
+function brushLabels() {
+  const f = 'F' + (selected+1)
+  const painted = !!loads[selected].paint
+  const canErase = painted && !!model?.loads[selected]?.faceCount
+  if (view.tool === 'erase' && !canErase) {
+    view.tool = 'paint'
+    $('viewport').dataset.place = 'paint'
+  }
+  $('erase').disabled = !canErase
+  $('paintForce').setAttribute('aria-pressed', view.tool === 'paint')
+  $('erase').setAttribute('aria-pressed', view.tool === 'erase')
+  $('paintLabel').textContent = 'Paint ' + f
+  $('brushAction').textContent = (painted ? 'Edit ' : 'Paint ') + f
+  $('paintInfo').textContent = painted ? paintSummary(model?.loads[selected]) : 'Brush a load area'
+  $('pointFields').hidden = painted
+  $('placeForce').setAttribute('aria-label','Move ' + f + ' in one click')
+  $('viewport').style.setProperty('--paint',loadColor(selected))
+  $('brushForce').style.setProperty('--paint',loadColor(selected))
+  if (!isBrush()) return
+  $('pickHint').textContent = painted && model?.loads[selected]?.faceCount
+    ? f + ' · ' + pretty(Math.hypot(...loads[selected].vector)) + ' N total · ' + paintSummary(model.loads[selected])
+    : 'Drag on the part to paint ' + f + ' · Drag outside to rotate'
+}
+function isBrush() {
+  return view.tool === 'paint' || view.tool === 'erase'
+}
+$('brushSize').oninput = () => {
+  const input = $('brushSize')
+  input.style.setProperty('--value', (input.value - input.min) / (input.max - input.min) * 100 + '%')
+  $('brushReadout').value = input.value + ' px'
+}
+$('brushSize').oninput()
+
+view.beginStroke = () => {
+  const index = view.tool === 'add' ? loads.length : selected
+  const current = config.loads[index]?.paint || []
+  return {
+    index, erase:view.tool === 'erase', radius:+$('brushSize').value/2,
+    masks:new Map(current.map(row=>[row[0],row.slice()])),
+    samples:Math.round((model.loads[index]?.areaMM2 || 0)*64/model.pitch**2)
+  }
+}
+view.brushAt = e => {
+  const ring = $('brushCursor')
+  if (!e) {
+    ring.setAttribute('r',0)
+    return
+  }
+  const rect = view.canvas.getBoundingClientRect()
+  const x = e.clientX-rect.left, y = e.clientY-rect.top
+  const stroke = view.stroke
+  ring.setAttribute('cx',x)
+  ring.setAttribute('cy',y)
+  ring.setAttribute('r',stroke?.radius || +$('brushSize').value/2)
+  if (stroke && view.hit && brushSegment(view, stroke, x, y)) {
+    const area = stroke.samples * model.pitch**2/64
+    $('pickHint').textContent = 'F' + (stroke.index+1) + ' · ' + pretty(area) + ' mm² · ' +
+      pretty(stroke.masks.size) + (stroke.masks.size===1 ? ' face' : ' faces')
+    view.draw()
+  }
+}
+view.commitStroke = stroke => {
+  if (worker || !model) return
+  saveEdit()
+  const next = { ...loads[selected], cell:undefined, paintGrid:paintDimensions(grid), paint:Array.from(stroke.masks.values()) }
+  if (view.tool === 'add') {
+    selected = loads.length
+    loads = [...loads,next]
+  } else updateLoad(next)
+  if (!next.paint.length || view.tool==='add') view.tool = 'paint'
+  editLoads()
+  refresh()
+}
+
 function placementControls() {
   const tool = view.tool, count = points.supports.length
   const inspecting = !!layers[mode.layer] || mode.compare || mode.layer === 'replay'
   $('placement').hidden = !!worker || !model || inspecting
-  $('moveForce').disabled = $('addForce').disabled = !model
+  $('brushForce').disabled = $('moveForce').disabled = $('addForce').disabled = !model
+  const brushing = isBrush()
+  $('paintForce').hidden = !!tool && !brushing
+  $('erase').hidden = $('brushControl').hidden = !brushing
+  $('placeForce').hidden = $('addHere').hidden = $('placeSupport').hidden = brushing
+  $('brushForce').setAttribute('aria-pressed', brushing)
+  brushLabels()
   $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
     !$('notice').hidden || inspecting
   $('placeForce').setAttribute('aria-pressed', tool === 'load')
@@ -240,12 +327,13 @@ function placementControls() {
   $('pickHint').hidden = !tool || !!model?.issue
   $('hint').hidden = !!tool || inspecting
   $('fixtures').disabled = !!tool
-  if (tool) $('viewport').dataset.place = tool
+  if (tool) $('viewport').dataset.place = view.tool
   else delete $('viewport').dataset.place
-  const placed = loads.filter(f => f.cell)
+  const placed = loads.filter(f => f.cell || f.paint)
   $('contactInfo').hidden = !grid || (!placed.length && !count)
   if (!$('contactInfo').hidden) {
-    const lines = loads.flatMap((f,i) => f.cell ? ['Force on ' + pointLabel(f) + ' · F' + (i+1)] : [])
+    const lines = loads.flatMap((f,i) => f.paint ? ['F'+(i+1)+' · '+paintSummary(model?.loads[i])] :
+      f.cell ? ['Force on ' + pointLabel(f) + ' · F' + (i+1)] : [])
     points.supports.forEach((p, i) => lines.push('Fixed ' + (i + 1) + ' on ' + pointLabel(p)))
     $('contactInfo').textContent = lines.join('\n')
   }
@@ -271,12 +359,22 @@ function selectTool(tool) {
   else if (previousMode.layer === 'replay') startReplay(previousMode.position, previousMode.running)
   else setMode(previousMode.layer, previousMode.compare)
 }
+$('paintForce').onclick = () => selectTool('paint')
+$('brushForce').onclick = () => selectTool(isBrush() ? null : 'paint')
+$('erase').onclick = () => selectTool(view.tool === 'erase' ? 'paint' : 'erase')
 $('placeForce').onclick = $('moveForce').onclick = () => selectTool('load')
 $('addForce').onclick = $('addHere').onclick = () => selectTool('add')
 $('placeSupport').onclick = () => selectTool('support')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || $('modal').open || $('buildDialog').open) return
+  if ($('modal').open || $('buildDialog').open) return
+  if (isBrush() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z' &&
+      !e.shiftKey && e.target.type!=='number' && !view.stroke && actions.length) {
+    e.preventDefault()
+    $('undoPoint').click()
+    return
+  }
+  if (e.key !== 'Escape') return
   if (view.tool) selectTool(null)
   else if (player) setMode('solid')
 })
@@ -295,8 +393,9 @@ function supportIndex(point, cells) {
 view.showPatch = (point) => {
   if (!point) {
     $('patchOutline').removeAttribute('d')
+    if (isBrush()) return
     $('pickHint').textContent = view.tool === 'load' ? 'Pick a face for F' + (selected+1) + ' · Drag to rotate'
-      : view.tool === 'add' ? 'Choose a spot for F' + (loads.length+1) + ' · Drag to rotate'
+      : view.tool === 'add' ? 'F' + (loads.length+1) + ' · Click a point or drag to paint'
       : points.supports.length ? 'Pick a spot to fix it. Pick it again to undo.'
         : 'Pick the first point to hold in place.'
     return
@@ -328,7 +427,7 @@ view.place = (point) => {
     const dims = [grid.nx, grid.ny, grid.nz]
     const [u, v] = point.cell.map((n, i) => (n + 0.5) / dims[i])
       .filter((_, i) => i !== axisOf(point.face))
-    const load = { ...loads[selected], ...point, u, v }
+    const load = { ...loads[selected], paint:undefined, paintGrid:undefined, ...point, u, v }
     if (view.tool === 'add') {
       selected = loads.length
       loads = [...loads,load]
@@ -356,6 +455,8 @@ function originalMesh(picking = false) {
 }
 
 function setMode(id, compare = false) {
+  view.stroke = null
+  view.brushAt(null)
   if (player) cancelAnimationFrame(player.request)
   player = null
   const replaying = id === 'replay'
@@ -493,7 +594,7 @@ divider.ondblclick = () => setSplit(50)
 function plotCompliance(history) {
   const plot = $('plot')
   $('steps').textContent = history.length + ' / ' + (config?.iterations || 0)
-  plot.toggleAttribute('hidden', history.length < 2)
+  plot.style.visibility = history.length < 2 ? 'hidden' : ''
   plot.parentNode.title = ''
   if (history.length < 2) return
   const max = Math.max(...history),
@@ -574,9 +675,12 @@ function refresh(sample = false) {
     config = readConfig()
     grid ??= designGrid(config, $('preset').value === 'custom' ? imported : null)
     config.radius = smoothingRadius(grid)
+    config.loads = loads.map(load=>regridLoad(load,grid))
     model = applyContacts(grid, config)
     if (model.issue) {
-      if (!model.goalIssue) message(model.issue)
+      const lost = loads.findIndex((load,i)=>load.paint?.length && !config.loads[i].paint.length)
+      if (lost>=0) message('This grid could not keep the painted area for F'+(lost+1)+'. Restore the previous grid or paint it again.')
+      else if (!model.goalIssue) message(model.issue)
       $('state').textContent = 'Check setup'
     } else if (clearedPoints) {
       message('The grid changed. Check the forces and pick your fixed points again.')
@@ -670,7 +774,7 @@ $('study').oninput = (e) => {
     setPoints({ ...points, supports: [] })
     actions.length = 0
   } else if (id === 'face' || id === 'u' || id === 'v') {
-    updateLoad({cell:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
+    updateLoad({cell:undefined,paint:undefined,paintGrid:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
     actions.length = 0
   }
   if (id === 'material' && materials[e.target.value]) {
@@ -962,7 +1066,8 @@ $('report').onclick = () => {
   }[chosen.variant] || 'left the original curve fit in place.') + '</p>' : ''
   const forces = result.cases[0].motions.map((v,i) =>
     '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
-      Number(v.toPrecision(5)) + ' mm along the force</li>')
+      Number(v.toPrecision(5)) + ' mm along the force' +
+      (loads[i].paint ? ' · ' + paintSummary(model.loads[i]) : '') + '</li>')
   if (result.cases[1]) forces.push('<li>Separate side load · ' + precision(result.cases[1].deflection) + ' mm</li>')
   const summary = fields => fields && ({
     energyNmm: fields.energy.reduce((a,b) => a+b, 0),
@@ -1013,9 +1118,12 @@ $('report').onclick = () => {
   }
   $('json').onclick = () => {
     const { mesh, fill, fields, originalFields, frames, density, ...scores } = result
+    const paintedAreas = model.loads.filter(l=>l.faceCount).map(({index,faceCount,areaMM2,center})=>({
+      force:'F'+(index+1), faceCount, areaMM2, centerMM:center.map(v=>v*model.pitch)
+    }))
     download(
       JSON.stringify(
-        { config, grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, maps, ...scores },
+        { config, grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, paintedAreas, maps, ...scores },
         null,
         2
       ),
@@ -1028,12 +1136,13 @@ $('help').onclick = () =>
   modal(
     'Set up a study',
     '<h3>Start with the space you have.</h3>' +
-    '<p>Pick a shape or import one closed STL in millimeters. Your file stays in this browser. Use Move F1 to see the grid. If a thin connection disappears, try more cells.</p>' +
+    '<p>Pick a shape or import one closed STL in millimeters. Your file stays in this browser. Choose Paint F1 to see the grid. If a thin connection disappears, try more cells.</p>' +
     '<h3>Where does the part attach?</h3>' +
     '<p>Blue marks what stays fixed. Choose Fix points to replace the preset supports. Click a patch again to remove it. Adjust its size in Supports &amp; contacts.</p>' +
     '<h3>Where will you push or pull?</h3>' +
-    '<p>Choose Move F1, then click a face. Drag its orange dot to change the direction and size. Rotate the part to adjust a different axis, or type X, Y and Z in newtons.</p>' +
-    '<p>Use + Force for loads that act together. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
+    '<p>Select Paint F1, then drag over the part. The first stroke replaces the point. Additional strokes grow the patch. Erase trims it, and Undo takes back one stroke. Drag outside the part or hold Shift to rotate. Zoom in for small details. If a label says “back”, rotate the part to see the paint.</p>' +
+    '<p>Each force is a total in newtons. Painting a wider area spreads it out. The label shows the force direction in this view. Drag the label to adjust it, or set X, Y and Z in Applied forces. Move F1 switches back to a single contact after you pick a spot.</p>' +
+    '<p>Use + Force for loads that act together. Drag to paint a new force or click for a single contact. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
     '<p>Auto tries five curves per target. Inside a 1% performance band, it considers print issues and smoothness. Your movement limit still holds.</p>' +
@@ -1046,6 +1155,7 @@ $('help').onclick = () =>
   )
 loadPreset('beam', true)
 if (result) {
+  if (location.hash === '#paint') selectTool('paint')
   if (location.hash === '#print-check') $('printCheck').click()
   if (location.hash === '#replay' && !matchMedia('(prefers-reduced-motion: reduce)').matches) startReplay()
   for (const layer of Object.keys(layers)) if (location.hash === '#' + layer + '-compare') setMode(layer, true)

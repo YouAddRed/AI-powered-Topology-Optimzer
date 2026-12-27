@@ -41,7 +41,13 @@
           <path d="M12 11v5m0-9v.5" />
         </symbol>
         <symbol id="forceIcon" viewBox="0 0 24 24">
-          <path d="M12 2v14m-5-5 5 5 5-5M4 21h16" />
+          <circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/>
+        </symbol>
+        <symbol id="brushIcon" viewBox="0 0 24 24">
+          <path d="M8 13 18.7 2.8a2 2 0 0 1 2.8 2.8L11.4 16M8 13c-5-.7-3.1 5.2-6 7.4 5.9.5 10.2-.3 9.4-4.4Z"/>
+        </symbol>
+        <symbol id="rubberIcon" viewBox="0 0 24 24">
+          <path d="M4 16a2 2 0 0 1 0-3l9-10 8 7-10 11H9ZM8 9l8 7M10 21h12"/>
         </symbol>
         <symbol id="fixIcon" viewBox="0 0 24 24">
           <path d="M12 5 4 15h16ZM2 15h20M6 15l-4 5m10-5-4 5m10-5-4 5m8-3-2 3" />
@@ -134,8 +140,12 @@
               <div class="row adjust">
                 <label for="force" id="forceLabel">F1 force (N)</label>
                 <input id="force" type="number" min="0" max="100000000" step="any" required />
-                <button id="moveForce" type="button">Move F1</button>
+                <button id="moveForce" type="button" title="Place a single round contact">Move F1</button>
               </div>
+              <button id="brushForce" type="button" aria-pressed="false">
+                <svg><use href="#brushIcon"/></svg><span id="brushAction">Paint F1</span>
+                <span id="paintInfo"></span>
+              </button>
             </section>
             <section class="group" id="objectives">
               <label for="goal">Design goal</label>
@@ -186,13 +196,15 @@
                     <option value="points" id="pickedOption" hidden>Picked points</option>
                   </select></label
                 >
-                <label class="row"><span id="faceLabel">Load face</span><select id="face"></select></label>
+                <div id="pointFields">
+                  <label class="row"><span id="faceLabel">Load face</span><select id="face"></select></label>
+                  <label class="row" for="u"><span id="axisU"></span><output id="uOut"></output></label>
+                  <input type="range" id="u" min="0" max="100" />
+                  <label class="row" for="v"><span id="axisV"></span><output id="vOut"></output></label>
+                  <input type="range" id="v" min="0" max="100" />
+                </div>
                 <div id="contactInfo" hidden></div>
-                <label class="row" for="u"><span id="axisU"></span><output id="uOut"></output></label>
-                <input type="range" id="u" min="0" max="100" />
-                <label class="row" for="v"><span id="axisV"></span><output id="vOut"></output></label>
-                <input type="range" id="v" min="0" max="100" />
-                <label class="row" for="patch">Contact diameter<output id="patchOut"></output></label>
+                <label class="row" for="patch">Point diameter<output id="patchOut"></output></label>
                 <input type="range" id="patch" min="5" max="90" />
                 <label class="row"
                   ><span id="secondLabel">Side case</span
@@ -257,7 +269,10 @@
       <section class="right">
         <div id="viewport">
           <canvas id="scene" aria-label="3D model. Drag to orbit and scroll to zoom."></canvas>
-          <svg id="ghost" aria-hidden="true"><path id="patchOutline" /></svg>
+          <svg id="ghost" aria-hidden="true">
+            <path id="patchOutline" />
+            <circle id="brushCursor" r="0" />
+          </svg>
           <div id="comparison" hidden>
             <canvas id="original" aria-hidden="true"></canvas>
             <div
@@ -309,14 +324,24 @@
           <div id="hint">
             <svg><use href="#orbit" /></svg> Drag to rotate
           </div>
-          <div id="vectorHint">Drag the orange dot to aim the force or change its size.</div>
+          <div id="vectorHint">Drag a force label to change its direction and size.</div>
           <div id="placement">
             <span id="pickHint" role="status" hidden></span>
             <div class="pickbar" role="group" aria-label="Place loads and supports">
-              <button id="placeForce" title="Move the selected force" aria-pressed="false">
+              <button id="paintForce" title="Brush a load onto the surface" aria-pressed="false">
+                <svg><use href="#brushIcon"/></svg><span id="paintLabel">Paint F1</span>
+              </button>
+              <button id="erase" title="Erase part of this load" aria-pressed="false" hidden>
+                <svg><use href="#rubberIcon"/></svg>Erase
+              </button>
+              <label id="brushControl" hidden>
+                <input type="range" id="brushSize" min="8" max="108" step="2" value="42" aria-label="Brush diameter in pixels">
+                <output for="brushSize" id="brushReadout">42 px</output>
+              </label>
+              <button id="placeForce" title="Move the selected force in one click" aria-pressed="false">
                 <svg><use href="#forceIcon" /></svg><span id="moveLabel">Move F1</span>
               </button>
-              <button id="addHere" title="Add a force at another point" aria-pressed="false">+ Force</button>
+              <button id="addHere" title="Click to place a new force or drag to paint one" aria-pressed="false">+ Force</button>
               <button id="placeSupport" title="Click to add or remove fixed supports" aria-pressed="false">
                 <svg><use href="#fixIcon" /></svg>Fix points<span id="pointCount" hidden></span>
               </button>

@@ -78,34 +78,77 @@ function presetForce(c) {
   return {face:c.face,u:c.u,v:c.v,vector,...c.points?.load}
 }
 
+function paintWeights({lo,hi}) {
+  // A full face has unit weight at each corner. Each covered square contributes 4/64.
+  const w=[0,0,0,0]
+  for(let t=0;t<64;t++) {
+    const bits=t<32?lo:hi
+    if(!(bits & (1<<(t%32)))) continue
+    const u=((t&7)+.5)/8, v=((t>>3)+.5)/8
+    w[0]+=(1-u)*(1-v)/16
+    w[1]+=u*(1-v)/16
+    w[2]+=(1-u)*v/16
+    w[3]+=u*v/16
+  }
+  return w
+}
+
 function applyContacts(grid,c) {
   const {nx,ny,nz,active,total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
   const keep=new Uint8Array(active.length), fixed=new Set(), pads=[]
   const sy=nx+1,sz=sy*(ny+1), nodes=sz*(nz+1)
   const supports=c.points?.supports||[]
   const targets=c.loads||[presetForce(c)]
-  const loads=targets.map(({vector})=>({
-    vector, magnitude:Math.hypot(...vector), weights:new Map(),center:[0,0,0],count:0
+  const loads=targets.map(({vector},index)=>({
+    index,vector, magnitude:Math.hypot(...vector), weights:new Map(),center:[0,0,0],count:0
   }))
 
-  function addFace(i,pos,d,high,load){
+  function addFace(i,pos,d,high,load,paint){
     const a=(d+1)%3,b=(d+2)%3
+    const corners=paint && paintWeights(paint)
     for(let j=0;j<4;j++){
       const r=pos.slice()
       r[d]+=high?1:0
       r[a]+=j&1
       r[b]+=j>>1
       const id=r[0]+sy*r[1]+sz*r[2]
-      if(load) load.weights.set(id,(load.weights.get(id)||0)+1)
-      else fixed.add(id)
+      if(load) {
+        const weight=corners?corners[j]:1
+        load.weights.set(id,(load.weights.get(id)||0)+weight)
+        load.count+=weight/4 // Loaded area in grid faces, including partial faces.
+        for(let k=0;k<3;k++) load.center[k]+=r[k]*weight/4
+      } else fixed.add(id)
     }
     const center=pos.map((v,k)=>v+(k===d?Number(high):.5))
-    if(load){
-      load.count++
-      for(let k=0;k<3;k++) load.center[k]+=center[k]
-    }
-    pads.push({center,d,clamped:!load})
+    const pad={center,d,clamped:!load}
+    if(load) Object.assign(pad,{code:6*i+2*d+Number(high),loadIndex:load.index},paint)
+    pads.push(pad)
     keep[i]=1
+  }
+  function addPaint(paint,load) {
+    load.areaMM2=load.faceCount=0
+    if(!Array.isArray(paint)) return
+    const faces=new Map()
+    const uint32=n=>Number.isInteger(n) && n>=0 && n<=0xffffffff
+    // Validate the whole patch before reserving cells or applying any force.
+    for(const entry of paint) {
+      if(!Array.isArray(entry) || entry.length!==3) return
+      const [code,lo,hi]=entry
+      if(!uint32(code) || !uint32(lo) || !uint32(hi) || !(lo||hi)) return
+      const face=faces.get(code)
+      if(face) {
+        face.lo=(face.lo|lo)>>>0
+        face.hi=(face.hi|hi)>>>0
+        continue
+      }
+      const i=Math.floor(code/6),d=(code%6)>>1,high=code&1,step=high?1:-1
+      const pos=[i%nx,Math.floor(i/nx)%ny,Math.floor(i/nx/ny)]
+      if(!active[i] || (pos[d]+step>=0 && pos[d]+step<dims[d] && active[i+step*stride[d]])) return
+      faces.set(code,{i,pos,d,high,lo,hi})
+    }
+    for(const {i,pos,d,high,lo,hi} of faces.values()) addFace(i,pos,d,high,load,{lo,hi})
+    load.faceCount=faces.size
+    load.areaMM2=load.count*grid.pitch**2
   }
   function addPatch(point,load) {
     for(const {i,pos} of patchCells(grid,point,c.patch))
@@ -167,9 +210,10 @@ function applyContacts(grid,c) {
   }
   for(const [index,load] of loads.entries()){
     const target=targets[index]
-    if(target.cell) addPatch(target,load)
+    if(target.paint!==undefined) addPaint(target.paint,load)
+    else if(target.cell) addPatch(target,load)
     else addProjected(target,load)
-    if(!load.count) issue='Place F'+(index+1)+' on an exposed face.'
+    if(!load.count) issue=(target.paint!==undefined?'Paint':'Place')+' F'+(index+1)+' on an exposed face.'
     else {
       for(let d=0;d<3;d++) load.center[d]/=load.count
       distribute(load,load.vector,forces[0],sums)

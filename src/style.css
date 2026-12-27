@@ -329,10 +329,17 @@ input:not([type='range']) {
 }
 #addForce { color: var(--accent); background: none; border-color: transparent; padding: 0 5px }
 #forceEditor [aria-pressed=true] {
-  color: #ac380c;
-  background: #ffede3;
-  border-color: #ffc9a9;
+  color: color-mix(in srgb, var(--paint,#ed5818) 72%, #14243d);
+  background: color-mix(in srgb, var(--paint,#ed5818) 10%, white);
+  border-color: color-mix(in srgb, var(--paint,#ed5818) 38%, white);
 }
+#brushForce { gap: 6px; height: 32px; padding: 0 8px; background: white }
+#brushForce:hover { background: var(--field) }
+#brushForce svg { color: var(--paint); width: 16px }
+#brushAction { white-space: nowrap }
+#paintInfo { margin-left: auto; font-size: 11.5px; font-weight: 500; color: #495a71 }
+#pointFields { display: contents }
+.forceRow button:first-child { color: color-mix(in srgb, var(--paint) 75%, #18263d) }
 .adjust { margin-top: 3px }
 .adjust #force { height: 30px; font-size: 13px; max-width: 106px }
 #forceLabel { white-space: nowrap }
@@ -658,6 +665,27 @@ i + i {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+#brushControl {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin: 0 8px;
+  height: 34px;
+}
+#brushControl input { width: 84px; margin: 0; cursor: ew-resize; --accent: var(--paint) }
+#brushControl output { white-space: nowrap; min-width: 44px; color: var(--soft); font-size: 12px; text-align: right }
+#paintForce, #erase, [data-place="paint"], [data-place="erase"] {
+  --tool-color: color-mix(in srgb, var(--paint) 72%, #091933);
+  --tint: color-mix(in srgb, var(--paint) 11%, white);
+}
+#paintForce { background: var(--tint); color: var(--tool-color) }
+#paintForce[aria-pressed=true], #erase[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--paint) }
+#paintForce svg, #erase svg { color: var(--paint) }
+#viewport:not([data-place]) #moveLabel { display: none }
+#viewport:not([data-place]) #placeForce { padding-inline: 7px }
+#brushCursor { stroke: white; stroke-width: 1.6; fill: var(--paint); fill-opacity: .22; filter: drop-shadow(0 0 1.5px #14243e) }
+[data-place="erase"] #brushCursor { stroke-dasharray: 4 3; fill: white }
+#viewport:is([data-place="paint"], [data-place="erase"]) #scene { cursor: crosshair }
 #placeForce, #addHere, [data-place="load"], [data-place="add"] {
   --tool-color: #c94a12;
   --tint: #fff0e5;
@@ -726,6 +754,11 @@ i + i {
   touch-action: none;
 }
 #vectors:active [data-force] { cursor: grabbing }
+#vectors [data-force] :is(rect,text) { cursor: grab }
+[data-place="load"] #vectors [data-force] :is(rect,text),
+[data-place="add"] #vectors [data-force] :is(rect,text) { pointer-events: visiblePainted }
+#vectors [data-force]:hover rect { stroke-width: 2 }
+#vectors [data-force] text { font-size: 11px; letter-spacing: .1px }
 [data-place] #vectors [data-force] { pointer-events: none }
 [data-place="load"] #vectors [data-force] circle,
 [data-place="add"] #vectors [data-force] circle { pointer-events: visiblePainted }
@@ -744,6 +777,7 @@ i + i {
   color: var(--soft);
   font-size: 12px;
 }
+#patchOutline { stroke: none }
 #ghost {
   position: absolute;
   inset: 0;
@@ -797,6 +831,7 @@ i + i {
   background: var(--card);
   border-top: 1px solid var(--line);
 }
+.resultHead { min-height: 28px }
 .resultHead h2 {
   font-size: 16px;
   letter-spacing: -0.25px;
@@ -1394,7 +1429,17 @@ button:enabled:active { transform: translateY(1px) }
     padding: 0;
   }
 }
+@media (min-width: 861px) and (max-width: 1050px) {
+  #viewport[data-place] #fixtures { display: none }
+  #viewport:not([data-place]) .pickbar button { padding: 0 6px; gap: 4px; font-size: 12px }
+}
 @media (max-width: 680px) {
+  #brushControl { gap: 5px; margin: 0 4px }
+  #brushControl input { width: clamp(42px, 14vw, 86px) }
+  #brushControl output { font-size: 11px; min-width: 36px }
+  #viewport:not([data-place]) #placeForce { padding-inline: 4px }
+  #viewport:not([data-place]) .pickbar button { padding: 0 5px }
+  #pickHint { max-width: calc(100vw - 24px); white-space: normal; text-align: center; width: max-content }
   #gain, #replay svg, .timeline span { display: none }
   #results .resultHead { gap: 7px }
   #replay:not([hidden]) + #report { margin: 0; padding-left: 8px }
@@ -1470,6 +1515,10 @@ button:enabled:active { transform: translateY(1px) }
   }
 }
 @media (max-width: 380px) {
+  #brushControl output, #erase svg, #viewport:not([data-place]) #placeSupport svg { display: none }
+  #viewport:not([data-place]) .pickbar button { padding: 0 3px }
+  #viewport .pickbar { gap: 0 }
+  #paintInfo { font-size: 10.5px }
   [data-place] #undoPoint { padding: 0 4px }
   .pickbar button { padding: 0 4px }
   .pickbar svg { width: 16px }
