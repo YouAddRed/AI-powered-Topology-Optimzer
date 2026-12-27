@@ -119,18 +119,19 @@ function buildFaces(mesh,direction,angle=45){
   return scanBuild(mesh,angle,direction)
 }
 
+function printCandidates(options){
+  const balanced=options.filter(o=>o.margin>0)
+  const candidates=balanced.length ? balanced : options
+  // Reject slivers below a tenth of the best available first-layer contact.
+  const minimum=Math.max(...candidates.map(o=>o.contact))*.1
+  return candidates.filter(o=>o.contact>=minimum).sort((a,b)=>
+    a.overhang-b.overhang || b.contact-a.contact || b.margin-a.margin)
+}
+
 function buildCheck(mesh,{direction='Auto',angle=45}={}){
   const {center,options}=scanBuild(mesh,angle)
   const upright=options[0]
-  let print=options.find(o=>o.direction===direction)
-  if(direction==='Auto'){
-    const balanced=options.filter(o=>o.margin>0)
-    const candidates=balanced.length?balanced:options
-    // Reject slivers below a tenth of the best available first-layer contact.
-    const minimum=Math.max(...candidates.map(o=>o.contact))*.1
-    print=candidates.filter(o=>o.contact>=minimum).sort((a,b)=>
-      a.overhang-b.overhang || b.contact-a.contact || b.margin-a.margin)[0]
-  }
+  const print=direction==='Auto' ? printCandidates(options)[0] : options.find(o=>o.direction===direction)
   return {center,upright,print,options}
 }
 

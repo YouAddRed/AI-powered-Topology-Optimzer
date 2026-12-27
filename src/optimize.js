@@ -367,10 +367,69 @@ function supportTrial(m,density,direction,angle) {
 function printOrder(a,b) {
   const x=a.build.print,y=b.build.print
   const bed=p=>Number(p.margin>0 && p.contact>0)
-  const thin=r=>Number(!r.build.walls.tested || r.build.walls.thin>0)
+  const thin=({build:{walls}})=>walls.tested ? Math.ceil(1000*walls.thin/walls.tested) : 1001
   return bed(y)-bed(x) || thin(a)-thin(b) ||
-    Math.round(100*x.overhang/x.area)-Math.round(100*y.overhang/y.area) ||
+    Math.round(1000*x.overhang/x.area)-Math.round(1000*y.overhang/y.area) ||
     a.normalVariation-b.normalVariation
+}
+
+// A mirror is usable only when the material, constraints and every load case agree.
+// Even cell counts put the symmetry plane on a layer of nodes.
+function mirrorRegion(m) {
+  const size=[m.nx,m.ny,m.nz], nodes=size.map(n=>n+1)
+  const fixed=new Uint8Array(nodes[0]*nodes[1]*nodes[2])
+  for(const i of m.fixed) fixed[i]=1
+  function symmetric(d) {
+    if(size[d]%2) return false
+    const cellStep=[1,size[0],size[0]*size[1]][d]
+    const nodeStep=[1,nodes[0],nodes[0]*nodes[1]][d]
+    for(let i=0;i<m.active.length;i++){
+      const x=Math.floor(i/cellStep)%size[d]
+      const j=i+(size[d]-1-2*x)*cellStep
+      if(m.active[i]!==m.active[j] || m.keep[i]!==m.keep[j]) return false
+    }
+    for(let i=0;i<fixed.length;i++){
+      const x=Math.floor(i/nodeStep)%nodes[d]
+      const j=i+(size[d]-2*x)*nodeStep
+      if(fixed[i]!==fixed[j]) return false
+      for(const f of m.forces) for(let k=0;k<3;k++)
+        if(f[3*i+k]!== (k===d ? -f[3*j+k] : f[3*j+k])) return false
+    }
+    return true
+  }
+  const axes=[0,1,2].filter(symmetric)
+  if(!axes.length) return null
+  const copies=2**axes.length, half=size.slice()
+  for(const d of axes) half[d]/=2
+  const [nx,ny,nz]=half
+  const source=new Int32Array(nx*ny*nz), fold=new Int32Array(m.active.length)
+  for(let i=0;i<fold.length;i++){
+    const p=[i%m.nx,Math.floor(i/m.nx)%m.ny,Math.floor(i/(m.nx*m.ny))]
+    let inside=true
+    for(const d of axes) if(p[d]>=half[d]){
+      p[d]=size[d]-1-p[d]
+      inside=false
+    }
+    const j=p[0]+nx*(p[1]+ny*p[2])
+    fold[i]=j
+    if(inside) source[j]=i
+  }
+  const active=Uint8Array.from(source,i=>m.active[i])
+  const forces=m.forces.map(()=>new Float64Array(3*(nx+1)*(ny+1)*(nz+1)))
+  const locks=[], normal=[]
+  for(let z=0;z<=nz;z++) for(let y=0;y<=ny;y++) for(let x=0;x<=nx;x++){
+    const i=x+nodes[0]*(y+nodes[1]*z), j=x+(nx+1)*(y+(ny+1)*z)
+    if(fixed[i]) locks.push(j)
+    let share=1
+    for(const d of axes) if([x,y,z][d]===half[d]) {
+      share*=2
+      normal.push(3*j+d)
+    }
+    for(let k=0;k<forces.length;k++) for(let a=0;a<3;a++)
+      forces[k][3*j+a]=m.forces[k][3*i+a]/share
+  }
+  const fe=new Elasticity({...m,nx,ny,nz,active},locks,Int32Array.from(normal))
+  return {fe,source,fold,forces,copies,u:forces.map(f=>new Float64Array(f.length))}
 }
 
 function optimize(m,c,report=()=>{}) {
@@ -386,29 +445,46 @@ function optimize(m,c,report=()=>{}) {
   const u=m.forces.map(f=>new Float64Array(f.length))
   const stiffness=new Float64Array(n),energy=new Float64Array(n)
   let rho=Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*(target-m.pinned)/(m.total-m.pinned))
+  const region=c.resolution>=48 ? mirrorRegion(m) : null
+  const searchCells=m.total/(region?.copies ?? 1)
   const capacity=Math.max(1,c.resolution/48)
   function evaluate(frac,final,phase){
     // A small stiffness floor keeps the search connected. Remove it for the reconstructed solids.
-    for(let i=0;i<n;i++) stiffness[i]=final?frac[i]:m.active[i]*(.0001+.9999*frac[i]**3)
-    fe.assemble(stiffness)
+    const part=final ? null : region
+    const solver=part ? part.fe : fe, forces=part ? part.forces : m.forces
+    const copies=part ? part.copies : 1
+    const values=part ? stiffness.subarray(0,part.source.length) : stiffness
+    for(let i=0;i<values.length;i++) {
+      const j=part ? part.source[i] : i
+      values[i]=final ? frac[j] : m.active[j]*(.0001+.9999*frac[j]**3)
+    }
+    solver.assemble(values)
     energy.fill(0)
     let compliance=0,residual=0
     const cases=[]
-    for(let k=0;k<m.forces.length;k++){
-      const f=m.forces[k]
-      if(final) u[k].fill(0)
+    for(let k=0;k<forces.length;k++){
+      const f=forces[k], displacement=part ? part.u[k] : u[k]
+      if(final) displacement.fill(0)
       const progress=n>=20000?steps=>report({stage:'equilibrium',phase,steps,load:k+1}):null
-      const solved=fe.solve(f,u[k],final?1e-5:5e-4,(final?2500:1400)*capacity,progress)
-      compliance+=solved.compliance
-      residual=Math.max(residual,solved.residual)
-      const e=fe.energies(u[k])
-      for(let i=0;i<n;i++) energy[i]+=e[i]
+      // A node shared by all copies can amplify the relative residual by sqrt(copies).
+      const tol=final ? 1e-5 : 5e-4/Math.sqrt(copies)
+      const solved=solver.solve(f,displacement,tol,(final?2500:1400)*capacity,progress)
+      compliance+=solved.compliance*copies
+      residual=Math.max(residual,solved.residual*Math.sqrt(copies))
+      const e=solver.energies(displacement)
+      for(let i=0;i<n;i++) energy[i]+=e[part ? part.fold[i] : i]
       if(final) {
         const motions=k?[solved.compliance/(m.loads[0].magnitude*c.secondary)]:m.loads.map(load=>patchMotion(load,u[k]))
         cases.push({...solved,motions,deflection:Math.max(...motions.map(Math.abs))})
       }
     }
     return {compliance,residual,cases}
+  }
+  function redistribute(density,work,amount) {
+    const next=update(m,filter,density,work,amount)
+    // Mirrored filter rows sum in opposite orders. Keep the two sides identical.
+    if(region) for(let i=0;i<n;i++) next[i]=next[region.source[region.fold[i]]]
+    return next
   }
   const history=[],frames=[]
   const checkpoints=new Set([2])
@@ -417,16 +493,22 @@ function optimize(m,c,report=()=>{}) {
     const {compliance,residual}=evaluate(rho,false,'Iteration '+iter)
     history.push(compliance)
     if(checkpoints.has(iter)) frames.push({iter,values:Uint8Array.from(rho,d=>Math.round(d*255))})
-    report({stage:'density',iter,compliance,residual,volume:rho.reduce((a,b)=>a+b)/m.total})
-    if(iter<c.iterations) rho=update(m,filter,rho,energy,target)
+    report({stage:'density',iter,compliance,residual,searchCells,volume:rho.reduce((a,b)=>a+b)/m.total})
+    if(iter<c.iterations) rho=redistribute(rho,energy,target)
   }
   rho=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
   const seedEnergy=targets.length>1 ? energy.slice() : null
-  function candidate(curve,density,fraction) {
+  function candidate(curve,density,fraction,base) {
     const {mesh,fill,level}=surface(m,density,curve,fraction)
     const stats=validateMesh(mesh)
     const volumeFraction=stats.volume/(m.total*m.pitch**3)
+    if(base) {
+      if(volumeFraction>Math.min(base.target,base.volumeFraction))
+        throw Error('The adjustment used more material.')
+      if(Math.abs(volumeFraction-base.target)>base.target*.006)
+        throw Error('The adjustment missed the requested volume.')
+    }
     const build=c.build && buildCheck(mesh,c.build)
     if(c.build?.stand && !(build.upright.margin>0 && build.upright.contact>0))
       throw Error('The upright part has no balanced flat base. Try a finer grid or a wider footprint.')
@@ -445,19 +527,12 @@ function optimize(m,c,report=()=>{}) {
   }
   const allowance=c.curve==='Auto' ? .01 : 0
   const designs=[]
-  let best
-  function testShape(curve,density,fraction,target,variant) {
+  let best, printable
+  function testShape(curve,density,fraction,target,variant,base,direction) {
     try {
-      const item=candidate(curve,density,fraction)
+      const item=candidate(curve,density,fraction,base)
       const score=item.score
-      if(variant) {
-        if(score.volumeFraction>Math.min(target,best.score.volumeFraction))
-          throw Error('The adjustment used more material.')
-        if(Math.abs(score.volumeFraction-target)>target*.006)
-          throw Error('The adjustment missed the requested volume.')
-        score.target=target
-        score.variant=variant
-      }
+      if(variant) Object.assign(score,{target,variant,trialDirection:direction})
       const rank=cost(score), current=best && cost(best.score)
       // The leading cost only decreases. A shape outside this band cannot win later.
       if(c.build && Number.isFinite(rank) && (!best || rank<=current*(1+allowance)))
@@ -466,7 +541,11 @@ function optimize(m,c,report=()=>{}) {
       designs.push({score,density,fraction})
       if(!best || rank<current || (rank===current && score.movement<best.score.movement))
         best=retain(item)
-    } catch(error) {results.push({curve,target,variant,error:error.message})}
+      // Keep just one printable alternative. A later, tighter band can disqualify it.
+      if(score.build?.walls && (!printable || cost(printable.score)>cost(best.score)*(1+allowance) ||
+          printOrder(score,printable.score)<0))
+        printable=score===best.score ? best : retain(item)
+    } catch(error) {results.push({curve,target,variant,trialDirection:direction,error:error.message})}
   }
   let index=0
   const count=targets.length*choices.length
@@ -477,7 +556,7 @@ function optimize(m,c,report=()=>{}) {
       for(let j=1;j<=steps;j++) {
         if(j>1) evaluate(density,false,'Redistributing material')
         const amount=seed+(fraction-seed)*j/(steps+1)
-        density=update(m,filter,density,j===1?seedEnergy:energy,amount*m.total)
+        density=redistribute(density,j===1?seedEnergy:energy,amount*m.total)
       }
     } catch(error) {
       results.push({target:fraction,error:error.message})
@@ -511,15 +590,23 @@ function optimize(m,c,report=()=>{}) {
         else if(mass>0) adjusted[i]=clamp(density[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
       }
       const fraction=Math.min(score.target,score.volumeFraction)*.9995
-      testShape(score.curve,adjusted,fraction,score.target,variant)
+      testShape(score.curve,adjusted,fraction,score.target,variant,score)
     }
   }
   if(c.build && c.curve==='Auto') {
     const {score,density}=best
-    report({stage:'refine',variant:'support'})
-    const adjusted=supportTrial(m,density,score.build.print.direction,c.build.angle)
+    const directions=[score.build.print]
+    if(c.build.direction==='Auto'){
+      const second=printCandidates(score.build.options).find(o=>o.direction!==score.build.print.direction &&
+        o.contact>0 && o.margin>0)
+      if(second) directions.push(second)
+    }
     const fraction=Math.min(score.target,score.volumeFraction)*.9995
-    testShape(score.curve,adjusted,fraction,score.target,'support')
+    for(const {direction} of directions) {
+      report({stage:'refine',variant:'support',direction})
+      const adjusted=supportTrial(m,density,direction,c.build.angle)
+      testShape(score.curve,adjusted,fraction,score.target,'support',score,direction)
+    }
   }
   const strict=best.score
   if(c.goal==='movement' && strict.movement>c.limit)
@@ -532,8 +619,8 @@ function optimize(m,c,report=()=>{}) {
       design.score.normalVariation-selected.score.normalVariation
     if(order<0) selected=design
   }
-  // Only the leading solve keeps displacement vectors. Rebuild any alternate from its exact contour.
-  if(selected!==best) {
+  if(selected.score===printable?.score) best=printable
+  else if(selected!==best) {
     const {score,density,fraction}=selected
     const item=candidate(score.curve,density,fraction)
     best=retain({...item,score})
@@ -551,5 +638,5 @@ function optimize(m,c,report=()=>{}) {
   } catch(error) {
     geometry.originalError=error.message
   }
-  return {...score,...geometry,fields,results,history,refinement,choice,frames}
+  return {...score,...geometry,fields,results,history,refinement,choice,frames,searchCells}
 }

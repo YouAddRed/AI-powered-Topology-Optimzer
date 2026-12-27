@@ -29,7 +29,8 @@ function dot(a,b) {
 }
 
 class Elasticity {
-  constructor({nx,ny,nz,pitch,E,nu,active},fixed) {
+  constructor({nx,ny,nz,pitch,E,nu,active},fixed,normal=null) {
+    this.normal=normal
     const sy=nx+1, sz=sy*(ny+1), count=sz*(nz+1), dofs=3*count
     const {K,gradients,mu}=brickMatrix(pitch,E,nu)
     this.local=K
@@ -147,6 +148,7 @@ class Elasticity {
       }
       y[i]=p; y[i+1]=q; y[i+2]=r
     }
+    if(this.normal) for(const i of this.normal) y[i]=0
   }
 
   solve(f,u,tol=0.0001,limit=1400,onStep=null) {

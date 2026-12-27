@@ -835,7 +835,8 @@ $('run').onclick = () => {
     }
     if (p.stage === 'density') {
       iterationHistory.push(p.compliance)
-      $('state').textContent = 'Iteration ' + p.iter + ' of ' + config.iterations
+      $('state').textContent = 'Iteration ' + p.iter + ' of ' + config.iterations +
+        (p.searchCells<model.total ? ' · ' + pretty(p.searchCells) + ' cells by symmetry' : '')
       $('progress').style.width = (60 * p.iter) / config.iterations + '%'
       plotCompliance(iterationHistory)
     }
@@ -844,7 +845,7 @@ $('run').onclick = () => {
       $('progress').style.width = 60 + (36 * p.index) / p.count + '%'
     }
     if (p.stage === 'refine') {
-      $('state').textContent = p.variant === 'smooth' ? 'Checking a smoother contour' : p.variant === 'support' ? 'Checking support between layers' : 'Redistributing material'
+      $('state').textContent = p.variant === 'smooth' ? 'Checking a smoother contour' : p.variant === 'support' ? 'Checking layers with ' + p.direction + ' up' : 'Redistributing material'
       $('progress').style.width = p.variant === 'support' ? '98%' : p.variant === 'smooth' ? '97%' : '96%'
     }
     if (p.stage === 'original') {
@@ -1051,11 +1052,18 @@ $('report').onclick = () => {
       pretty(reference) + ' to ' + pretty(overhang) + ' mm².'
   }
   const variant = { energy: 'Adjusted', smooth: 'Smoothed', support: 'Layer check' }
+  const directions = results.filter(r=>r.trialDirection).map(r=>r.trialDirection)
+  const search = result.searchCells<model.total
+    ? '<p>Mirror symmetry let us search ' + pretty(result.searchCells) + ' cells. Each finished shape was checked on all ' + pretty(model.total) + ' cells.</p>' : ''
+  const printTrials = directions.length
+    ? '<p>We tried reshaping unsupported regions with ' + directions.join(' and ') + ' up. Each finished shape gets its own print check.</p>' : ''
   const rows = trials.map(r => {
     const label = r === chosen ? 'Selected' : r === best ? 'Best score' : ''
-    const note = [label, variant[r.variant], atLimit && r.movement > config.limit && 'Over limit'].filter(Boolean).join(' · ')
+    const adjustment = r.trialDirection ? 'Layer check ' + r.trialDirection : variant[r.variant]
+    const note = [label, adjustment, atLimit && r.movement > config.limit && 'Over limit'].filter(Boolean).join(' · ')
     return '<tr' + (r === chosen ? ' class="best"' : '') + '><td>' + r.curve +
       (note ? '<small>' + note + '</small>' : '') +
+      '<small>' + r.build.print.direction + ' up · ' + pretty(r.build.print.overhang) + ' mm²</small>' +
       '</td><td>' + pct(r.volumeFraction) + '</td><td>' + precision(r.movement) +
       '</td><td>' + precision(r.compliance) + '</td><td>' + precision(r.normalVariation) + '</td></tr>'
   })
@@ -1088,10 +1096,10 @@ $('report').onclick = () => {
     rows.join('') + '</tbody></table>' +
     '<p class="note">Move is the largest average displacement along a force. Work is compliance. Lower values mean a stiffer part under the same loads. ' +
     (config.goal === 'efficient' ? 'We multiply compliance by volume to rank efficiency. Lower is better. ' : '') +
-    'Variation measures how much the surface turns across triangle edges per unit area. Lower values suggest smoother contours.</p></details>' +
-    '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
+    'The area under each curve name shows faces past your overhang angle, excluding the bed. Variation measures how much the surface turns across triangle edges per unit area. Lower values suggest smoother contours.</p></details>' +
+    printTrials + '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
     ' mm² of possible overhangs. Upright balance with +Z up is measured separately. ' + balanceText(chosen.build.upright) + '</p>' +
-    '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
+    search + '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
     '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
     comparison('Total strain energy','energyNmm','N·mm') +
     comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
@@ -1145,7 +1153,7 @@ $('help').onclick = () =>
     '<p>Use + Force for loads that act together. Drag to paint a new force or click for a single contact. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
-    '<p>Auto tries five curves per target. Inside a 1% performance band, it considers print issues and smoothness. Your movement limit still holds.</p>' +
+    '<p>Auto tries five curves per target. It can reshape the part for two print directions. Within 1% of the best score, it favors a stable base, fewer thin spots, less overhang and smoother curves. Your movement limit still holds.</p>' +
     '<h3>How will you make it?</h3>' +
     '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. For filament printing, set your wall target and overhang angle. After a run, open Print check to compare six directions. Save print STL points the selected axis up. Export STL keeps your design coordinates. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +
