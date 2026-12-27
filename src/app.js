@@ -521,6 +521,8 @@ function metrics() {
   const fraction = result?.volumeFraction ?? (automatic ? null : config?.fraction)
   const targets = model ? materialTargets(model, config) : []
   $('materialTitle').textContent = result ? 'Volume kept' : 'Volume to keep'
+  $('volumeRing').hidden = !fraction
+  $('volumeRing').style.setProperty('--kept', 100 * (fraction || 0) + '%')
   $('used').textContent = fraction ? (100 * fraction).toFixed(1) + '%' : automatic ? 'Auto' : '—'
   $('volume').textContent = result ? pretty(result.volume / 1000) + ' cm³' :
     automatic && targets.length ? targets.length + (targets.length === 1 ? ' amount' : ' amounts to try') : 'Of original volume'

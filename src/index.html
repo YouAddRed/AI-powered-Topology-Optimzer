@@ -54,7 +54,6 @@
           <circle cx="12" cy="12" r="2" />
         </symbol>
         <symbol id="printer" viewBox="0 0 24 24"><path d="M3 19h18M6 16l3-5h6l3 5zM6 3h12v4H6zM10 7l2 2 2-2"/></symbol>
-        <symbol id="graph" viewBox="0 0 24 24"><path d="M3 3v17h18M6 7l5 7 4-4 5 5" /></symbol>
         <symbol id="splitIcon" viewBox="0 0 24 24">
           <path d="M12 2v20M9 5H4v14h5m6-14h5v14h-5" />
         </symbol>
@@ -68,10 +67,11 @@
     <header>
       <div class="brand">
         <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
-          <path fill="currentColor" d="M2 28 12 4h18l-2.6 6H16L8.5 28Zm10-5 4-10h10l-2.5 6h-5L17 23Z"/>
+          <path fill="currentColor" d="M1 28 11 4h20l-2.5 6H15L7.5 28Z"/>
+          <path fill="#ffc29d" d="m16 13-4 10h6l1.6-4H25l2.5-6Z"/>
         </svg>Forma <b>3D</b>
       </div>
-      <span class="sub">Topology studies</span>
+      <span class="sub">Topology optimizer</span>
       <button class="icon" id="help" title="How to set up a study" aria-label="Study guide">
         <svg><use href="#info" /></svg><span>Guide</span>
       </button>
@@ -340,7 +340,6 @@
         </div>
         <section id="results">
           <div class="resultHead">
-            <svg><use href="#graph" /></svg>
             <h2 id="resultTitle">Results</h2>
             <span id="gain"></span>
             <button id="printCheck" hidden><svg><use href="#printer"/></svg>Print check</button>
@@ -351,7 +350,7 @@
           </div>
           <div id="metrics">
             <div>
-              <span id="materialTitle">Volume kept</span><strong id="used"></strong>
+              <span id="materialTitle">Volume kept</span><strong class="volumeValue"><span id="volumeRing" aria-hidden="true" hidden></span><span id="used"></span></strong>
               <small id="volume"></small>
             </div>
             <div>
