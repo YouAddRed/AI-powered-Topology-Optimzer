@@ -33,6 +33,21 @@ With the 16-cell cantilever, 12 iterations and a 0.0255 mm movement limit, the m
 
 `tests/inspection.cjs` reconstructs the saved surface, checks all print metrics against the study and times seven runs after two warmups. On the 116,500-triangle example with Node 24.22.3 on Windows, median times were 26.02 ms for the six directions (22.05 to 41.15), 38.55 ms for the wall scan (33.50 to 66.27) and 12.04 ms for one rotation and face classification (9.55 to 13.87). These timings exclude reconstruction, solving, canvas rendering and download.
 
+## Slicing the cantilever
+
+This comparison used the original-coordinate STL and the browser’s **Save print STL** download in Bambu Studio 02.07.01.62 through its [command-line interface](https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage). Both files contained 116,500 triangles. To repeat, start with the solved example and export both files. Use **+X up** for the print copy. Place each file on its own plate without automatic orientation.
+
+Use the Bambu Lab A1 with a 0.4 mm nozzle, Generic PLA, 0.20 mm Standard, two walls, 15% infill and automatic tree supports at 45°. Both slices completed without a reported warning. The generated toolpaths confirmed the settings, heights and layer counts.
+
+| Measurement | Original (+Z up) | Suggested (+X up) |
+| --- | ---: | ---: |
+| Overhang area in Forma | 4,453.84 mm² | 415.19 mm² |
+| Layers | 330 | 720 |
+| Total filament estimate | 63.65 g | 50.03 g |
+| Time estimate | 3 h 34 min | 2 h 32 min |
+
+The suggested orientation used 21.4% less estimated filament and took 29.0% less estimated time. Both toolpaths included supports. The surface percentage in Forma cannot predict those savings on another model. These were slicer estimates. There was no physical print or load test.
+
 ## Curve selection and solver benchmark
 
 The original selection suite runs with print preferences disabled. It includes a 16-cell beam with 12 iterations and a 0.0255 mm movement limit. The previous search kept 41.97% of the material. Checking all five curves finds a passing Bézier contour at 30.00%. A second study with two simultaneous forces and a separate side case checks that a movement improvement can qualify even when total compliance rises. The suite also compares the exported surface with every valid score inside the 1% allowance and checks energy conservation.

@@ -8,6 +8,8 @@ Where can you take material out of a part, and how much more will it move? Place
 
 [Open the print check](https://forma-topology.pages.dev/#print-check) and switch from **+X up** to **+Z up**. On the example beam, the orange area grows from 415 to 4,454 mm² at 45°. That area tells you where to inspect the layers. A slicer may bridge some of it. Support volume depends on the print settings.
 
+In a [Bambu Studio comparison](TESTING.md#slicing-the-cantilever), the same beam took an estimated 63.65 g of PLA upright and 50.03 g with +X up. Both orientations still needed supports at those settings.
+
 - If the part has to stand on its own, set **Print & balance → In use → Freestanding** before solving. Forma keeps the lowest occupied layer and requires a flat base with the center of mass inside the footprint when +Z points up. Use **Mounted** for parts that rely on fasteners. Either way, the blue fixed supports still describe the structural calculation.
 - Set an angle from vertical and a wall target for your printer. The starting values are 45° and 1.2 mm. Open **Print check** after the run and drag the part to look underneath. Blue shows bed contact, orange shows steep undersides and pink marks faces with thin samples.
 - Compare the two dots. One shows the projected center of mass in the print position. The other shows it upright. The check assumes a rigid, uniformly dense solid on a level surface under its own weight. A push, a payload or uneven infill can change the result.
