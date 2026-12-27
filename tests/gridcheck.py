@@ -1,0 +1,56 @@
+"""Check the independent worker, the displayed maps and report invalidation."""
+from browser import ROOT, main
+from pathlib import Path
+import base64, json, tempfile, time
+
+def check(cdp, js):
+    def wait(condition, timeout=100):
+        end=time.monotonic()+timeout
+        while not js(condition):
+            if time.monotonic()>end:
+                raise RuntimeError(condition+' '+str(js("document.body.innerText.slice(-390)")))
+            time.sleep(.1)
+
+    def view(width,height,name):
+        cdp('Emulation.setDeviceMetricsOverride',width=width,height=height,deviceScaleFactor=1,mobile=False)
+        js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
+        folder=Path(tempfile.gettempdir(),'FormaTests')
+        folder.mkdir(exist_ok=True)
+        (folder/(name+'.png')).write_bytes(base64.b64decode(cdp('Page.captureScreenshot',format='png')['data']))
+        assert js("document.documentElement.scrollWidth<=innerWidth && $('gridDialog').scrollWidth<=$('gridDialog').clientWidth+1")
+    cdp('Page.enable')
+    cdp('Page.navigate',url=(ROOT/'Forma3D.html').as_uri())
+    wait("document.getElementById('state')?.textContent==='Solved example'")
+    js("const saved=result; $('verify').click()")
+    wait("!!checkJob && $('gridDialog').open && !$('gridResults').offsetWidth",5)
+    js("$('gridDone').click()")
+    wait("!checkJob && !$('gridDialog').open && result===saved && !result.verification")
+    js("$('verify').click()")
+    wait("!checkJob")
+    assert js("!!result.verification && result.verification.residual<=1.05e-6 && $('gridRows').rows.length===5"),js("$('gridStatus').textContent")
+    assert js("Math.abs(result.verification.volumeMM3/result.volume-1)<1e-5 && gridView.mesh===result.mesh && result===saved")
+    print(js("$('gridStatus').textContent"),flush=True)
+    view(1440,900,'finer')
+    for key in ['stress','strain','difference']:
+        js("$('gridLayer').value='"+key+"'; $('gridLayer').dispatchEvent(new Event('change'))")
+        assert js("gridView.solid.colors.some(Boolean) && !$('gridHigh').textContent.includes('NaN')")
+        view(320,710,'finer-'+key)
+    js("$('closeGrid').click()")
+    wait("!gridView.mesh")
+    js("$('verify').click()")
+    assert js("!checkJob && $('gridDialog').open && !$('gridResults').hidden")
+    js("$('closeGrid').click(); $('report').click()")
+    assert js("$('contents').innerText.includes('Finer grid check')")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=folder)
+        js("$('json').click()")
+        for _ in range(80):
+            files=list(Path(folder).glob('*.json'))
+            if files: break
+            time.sleep(.1)
+        report=json.loads(files[0].read_bytes())
+        assert report['verification']==js('result.verification') and 'gridMaps' not in report
+    js("$('close').click();$('force').value=280;$('force').dispatchEvent(new Event('input',{bubbles:true}))")
+    wait("!result && $('verify').hidden")
+    print('Stop, fine-grid solve, maps, cache, report and invalidation passed',flush=True)
+if __name__=='__main__': main(check)

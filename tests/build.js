@@ -47,6 +47,15 @@
 
   const bridge=prism([[0,0],[1,0],[1,2],[5,2],[5,0],[6,0],[6,3],[0,3]],
     [[0,1,2],[0,2,7],[7,2,3],[7,3,6],[3,4,5],[3,5,6]],8)
+  if(layerStarts(bridge,.2).starts.length || layerStarts(bracket,.2).starts.length)
+    throw Error('Connected overhang or bed foot flagged as a separate island')
+  const raised={...bridge,positions:bridge.positions.map((v,i)=>
+    i%3===2 && !v && bridge.positions[i-2]>=5 ? 1.1 : v)}
+  const marks=new Uint8Array(raised.indices.length/3)
+  if(layerStarts(raised,.2,marks).starts.join()!=='6' || !marks.includes(4) ||
+     layerStarts(raised,.5).starts.join()!=='3' || layerStarts(raised,1.5).starts.length ||
+     layerStarts(bedMesh(raised,'-Z'),.2).starts.length)
+    throw Error('Missed the raised foot, layer height or print direction')
   const feet=buildCheck(bridge).upright
   near(feet.margin,3)
   near(feet.contact,16)

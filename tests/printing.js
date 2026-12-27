@@ -45,6 +45,20 @@
   if(!initial.length || standing.volumeFraction>=Math.min(...initial.map(s=>s.volumeFraction)) ||
     standing.movement>stand.limit || standing.build.upright.margin<=0 || standing.choice.penalty>.001)
     throw Error('Missed a lighter freestanding design between passing and failing targets')
+  const tower={...c,build:{...build,wall:8,stand:false}}
+  const reinforced=optimize(problem(tower),tower)
+  const leader=reinforced.results[reinforced.choice.bestIndex]
+  if(reinforced.variant!=='wall' || reinforced.choice.penalty>.001 ||
+     reinforced.build.walls.thin>=leader.build.walls.thin || reinforced.volumeFraction>.4)
+    throw Error('Failed to reinforce thin walls inside the score band')
+  const required={...tower,build:{...tower.build,requireWalls:true}}
+  const qualified=optimize(problem(required),required)
+  if(!qualified.build.walls.tested || qualified.build.walls.thin || !qualified.results.some(r=>r.build?.walls.thin))
+    throw Error('Wall requirement failed to filter thin shapes')
+  const impossible={...required,build:{...required.build,wall:10}}
+  let refusal=''
+  try { optimize(problem(impossible),impossible) } catch(e) { refusal=e.message }
+  if(!refusal.includes('wall samples')) throw Error('Returned a design despite failing wall samples')
   const offset={...defaults,resolution:16,iterations:12,goal:'volume',fraction:.4,build:buildDefaults,
     support:'bridge',u:.35,face:'+Z',direction:'+X'}
   const two=optimize(problem(offset),offset)
