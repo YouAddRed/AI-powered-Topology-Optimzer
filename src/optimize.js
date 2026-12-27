@@ -369,7 +369,7 @@ function printOrder(a,b) {
   const bed=p=>Number(p.margin>0 && p.contact>0)
   const thin=({build:{walls}})=>walls.tested ? Math.ceil(1000*walls.thin/walls.tested) : 1001
   return bed(y)-bed(x) || thin(a)-thin(b) ||
-    Math.round(1000*x.overhang/x.area)-Math.round(1000*y.overhang/y.area) ||
+    Math.round(10000*x.overhang/x.area)-Math.round(10000*y.overhang/y.area) ||
     a.normalVariation-b.normalVariation
 }
 
@@ -467,8 +467,8 @@ function optimize(m,c,report=()=>{}) {
       if(final) displacement.fill(0)
       const progress=n>=20000?steps=>report({stage:'equilibrium',phase,steps,load:k+1}):null
       // A node shared by all copies can amplify the relative residual by sqrt(copies).
-      const tol=final ? 1e-5 : 5e-4/Math.sqrt(copies)
-      const solved=solver.solve(f,displacement,tol,(final?2500:1400)*capacity,progress)
+      const tol=final ? 1e-6 : 5e-4/Math.sqrt(copies)
+      const solved=solver.solve(f,displacement,tol,(final?3200:1400)*capacity,progress)
       compliance+=solved.compliance*copies
       residual=Math.max(residual,solved.residual*Math.sqrt(copies))
       const e=solver.energies(displacement)
@@ -503,12 +503,8 @@ function optimize(m,c,report=()=>{}) {
     const {mesh,fill,level}=surface(m,density,curve,fraction)
     const stats=validateMesh(mesh)
     const volumeFraction=stats.volume/(m.total*m.pitch**3)
-    if(base) {
-      if(volumeFraction>Math.min(base.target,base.volumeFraction))
-        throw Error('The adjustment used more material.')
-      if(Math.abs(volumeFraction-base.target)>base.target*.006)
-        throw Error('The adjustment missed the requested volume.')
-    }
+    if(!fitsVolume(volumeFraction,fraction) || (base && !fitsVolume(volumeFraction,base.target)))
+      throw Error('The finished mesh missed the requested volume.')
     const build=c.build && buildCheck(mesh,c.build)
     if(c.build?.stand && !(build.upright.margin>0 && build.upright.contact>0))
       throw Error('The upright part has no balanced flat base. Try a finer grid or a wider footprint.')
@@ -525,14 +521,15 @@ function optimize(m,c,report=()=>{}) {
     if(c.goal==='movement') return score.movement<=c.limit ? score.volumeFraction : Infinity
     return score.compliance
   }
-  const allowance=c.curve==='Auto' ? .01 : 0
+  const allowance=c.curve==='Auto' ? .001 : 0
   const designs=[]
   let best, printable
-  function testShape(curve,density,fraction,target,variant,base,direction) {
+  function testShape(curve,density,fraction,base,trial) {
+    const target=base?.target ?? fraction
     try {
       const item=candidate(curve,density,fraction,base)
       const score=item.score
-      if(variant) Object.assign(score,{target,variant,trialDirection:direction})
+      if(trial) Object.assign(score,{target,...trial})
       const rank=cost(score), current=best && cost(best.score)
       // The leading cost only decreases. A shape outside this band cannot win later.
       if(c.build && Number.isFinite(rank) && (!best || rank<=current*(1+allowance)))
@@ -545,11 +542,9 @@ function optimize(m,c,report=()=>{}) {
       if(score.build?.walls && (!printable || cost(printable.score)>cost(best.score)*(1+allowance) ||
           printOrder(score,printable.score)<0))
         printable=score===best.score ? best : retain(item)
-    } catch(error) {results.push({curve,target,variant,trialDirection:direction,error:error.message})}
+    } catch(error) {results.push({curve,target,...trial,error:error.message})}
   }
-  let index=0
-  const count=targets.length*choices.length
-  for(const fraction of targets) {
+  function testTarget(fraction,round) {
     let density=rho
     const steps=Math.floor(Math.abs(fraction-seed)/.12)
     try {
@@ -560,13 +555,27 @@ function optimize(m,c,report=()=>{}) {
       }
     } catch(error) {
       results.push({target:fraction,error:error.message})
-      index+=choices.length
-      continue
+      return
     }
     if(steps) density=Float32Array.from(density)
     for(const curve of choices) {
-      report({stage:'curve',curve,fraction,index:index++,count})
-      testShape(curve,density,fraction,fraction)
+      if(round) report({stage:'narrow',round,curve,fraction})
+      else report({stage:'curve',curve,fraction,index:index++,count})
+      testShape(curve,density,fraction)
+    }
+  }
+  let index=0
+  const count=targets.length*choices.length
+  for(const fraction of targets) testTarget(fraction)
+  if(c.curve==='Auto' && c.goal==='movement' && best && best.score.movement<=c.limit) {
+    // Probe the gap below the lightest pass. A failed trial only steers the next probe.
+    let high=best.score.target
+    let low=Math.max(m.minPercent/100,...targets.filter(t=>t<high))
+    for(let round=1;round<=10 && high-low>high*.001;round++) {
+      const mid=(low+high)/2
+      testTarget(mid,round)
+      if(best.score.target===mid) high=mid
+      else low=mid
     }
   }
   if(!best) throw Error('No connected shape passed the checks. '+results[0].error)
@@ -589,8 +598,10 @@ function optimize(m,c,report=()=>{}) {
         if(variant==='smooth') adjusted[i]=.7*density[i]+.3*average
         else if(mass>0) adjusted[i]=clamp(density[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
       }
-      const fraction=Math.min(score.target,score.volumeFraction)*.9995
-      testShape(score.curve,adjusted,fraction,score.target,variant,score)
+      const fraction=score.volumeFraction
+      testShape(score.curve,adjusted,fraction,score,{variant,scale:1})
+      const half=Float32Array.from(density,(value,i)=>(value+adjusted[i])/2)
+      testShape(score.curve,half,fraction,score,{variant,scale:.5})
     }
   }
   if(c.build && c.curve==='Auto') {
@@ -601,11 +612,11 @@ function optimize(m,c,report=()=>{}) {
         o.contact>0 && o.margin>0)
       if(second) directions.push(second)
     }
-    const fraction=Math.min(score.target,score.volumeFraction)*.9995
+    const fraction=score.volumeFraction
     for(const {direction} of directions) {
       report({stage:'refine',variant:'support',direction})
       const adjusted=supportTrial(m,density,direction,c.build.angle)
-      testShape(score.curve,adjusted,fraction,score.target,'support',score,direction)
+      testShape(score.curve,adjusted,fraction,score,{variant:'support',trialDirection:direction})
     }
   }
   const strict=best.score

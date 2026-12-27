@@ -233,10 +233,11 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
     if (colors) {
       for (let d = 0; d < 3; d++) lit[i + d] = colors[i + d] * (0.54 + tone / 450)
     } else {
-      const light = 0.59 * key + 0.28 * rim + 0.14 * z + 0.28 * gleam
-      lit[i] = 27 + 187 * light
-      lit[i + 1] = 45 + 183 * light
-      lit[i + 2] = 73 + 168 * light
+      const light = 0.58 * key + 0.27 * rim + 0.13 * z + 0.22 * gleam
+      const bounce = Math.max(0, x * 0.75 + y * 0.55 - z * 0.25)
+      lit[i] = 25 + 202 * light + 55 * bounce
+      lit[i + 1] = 44 + 202 * light + 33 * bounce
+      lit[i + 2] = 65 + 198 * light + 20 * bounce
     }
   }
   if (scratch.image?.width !== w || scratch.image.height !== h) {
@@ -443,7 +444,7 @@ class Viewer {
   }
   arrows() {
     if (!this.vectors) return
-    if (!this.basis || !this.mesh || !this.overlays || this.playback) {
+    if (!this.basis || !this.mesh || !this.overlays || this.playback || this.focused) {
       this.vectors.replaceChildren()
       return
     }
@@ -462,7 +463,8 @@ class Viewer {
       const text = (index === -1 ? 'Side' : 'F'+(index+1)) + '  ' + (+force.toPrecision(4)) + ' N' +
         (top===Infinity ? ' · back' : '')
       const width = text.length*6.7 + 38
-      const tx = clamp(x+(x<w/2?-24:24),width/2+5,w-width/2-5)
+      const rightInset = innerWidth>860 ? 74 : 5
+      const tx = clamp(x+(x<w/2?-24:24),width/2+5,w-width/2-rightInset)
       const above = Math.min(y-44,(top ?? Infinity)-25)
       let ty = clamp(above<60 ? y+44 : above,18,h-18)
       for (const label of labels) if (Math.abs(label.x-tx)<width && Math.abs(label.y-ty)<30)
@@ -597,13 +599,13 @@ class Viewer {
     const step = grid * scale < 15 ? grid * 5 : grid
     const radius = Math.min(90, Math.ceil((W + H) / (scale * step)))
     const gradient = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.59)
-    gradient.addColorStop(0, '#627fa83b')
+    gradient.addColorStop(0, '#557ba540')
     gradient.addColorStop(1, '#627fa800')
     for (let i = -radius; i <= radius; i++) {
       const k = i * step,
         R = radius * step
-      line(at(k, -R, 0), at(k, R, 0), gradient, 0.72)
-      line(at(-R, k, 0), at(R, k, 0), gradient, 0.72)
+      line(at(k, -R, 0), at(k, R, 0), gradient, i % 5 ? 0.58 : 1.04)
+      line(at(-R, k, 0), at(R, k, 0), gradient, i % 5 ? 0.58 : 1.04)
     }
     ctx.save()
     const ctr = at(sx / 2, sy / 2, 0)
@@ -616,7 +618,7 @@ class Viewer {
     ctx.fillStyle = shadow
     ctx.fillRect(-1, -1, 2, 2)
     ctx.restore()
-    if (this.overlays && !this.playback) {
+    if (this.overlays && !this.playback && !this.focused) {
       ctx.setLineDash([4, 5])
       for (let corner = 0; corner < 8; corner++)
         for (let d = 0; d < 3; d++)
@@ -646,7 +648,7 @@ class Viewer {
       )
     }
     ctx.drawImage(buffer, 0, 0, W, H)
-    if (this.overlays && !this.playback) {
+    if (this.overlays && !this.playback && !this.focused) {
       const tops = paintContacts(ctx, this, at, basis, scale, colors)
       if (canvas === this.canvas) this.paintTops = tops
       for (const [index, point] of (c.points?.supports || []).entries()) {
@@ -660,7 +662,7 @@ class Viewer {
         ctx.stroke()
         ctx.fillStyle = 'white'
         ctx.textAlign = 'center'
-        ctx.font = '600 11px Segoe UI, sans-serif'
+        ctx.font = '600 11px "IBM Plex Sans", sans-serif'
         ctx.fillText(index + 1, x, y + 4)
       }
     }
@@ -669,7 +671,7 @@ class Viewer {
       this.basis = basis
       this.arrows()
     }
-    ctx.font = 'bold 10px Consolas, monospace'
+    ctx.font = '700 10px "IBM Plex Sans", sans-serif'
     ctx.textAlign = 'center'
     if (this.playback && W < 630) return
     for (const d of [0, 1, 2]) {

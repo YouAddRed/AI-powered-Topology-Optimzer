@@ -305,6 +305,7 @@ view.commitStroke = stroke => {
 function placementControls() {
   const tool = view.tool, count = points.supports.length
   const inspecting = !!layers[mode.layer] || mode.compare || mode.layer === 'replay'
+  $('focusModel').disabled = !!worker || !!tool || !model
   $('placement').hidden = !!worker || !model || inspecting
   $('brushForce').disabled = $('moveForce').disabled = $('addForce').disabled = !model
   const brushing = isBrush()
@@ -376,6 +377,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key !== 'Escape') return
   if (view.tool) selectTool(null)
+  else if (view.focused) focusModel(false)
   else if (player) setMode('solid')
 })
 function setPoints(next) {
@@ -726,6 +728,7 @@ function clearGrid() {
   view.hit = null
 }
 function loadPreset(name, sample = false) {
+  if (view.focused) focusModel(false)
   $('preset').value = name
   supportPreset = presets[name].support
   clearedPoints = false
@@ -842,7 +845,11 @@ $('run').onclick = () => {
     }
     if (p.stage === 'curve') {
       $('state').textContent = (p.index + 1) + ' of ' + p.count + ' · ' + Math.round(100 * p.fraction) + '% · ' + p.curve
-      $('progress').style.width = 60 + (36 * p.index) / p.count + '%'
+      $('progress').style.width = 60 + ((config.goal === 'movement' && config.curve === 'Auto' ? 24 : 36) * p.index) / p.count + '%'
+    }
+    if (p.stage === 'narrow') {
+      $('state').textContent = 'Checking lighter shapes · ' + pretty(100 * p.fraction) + '% · ' + p.curve
+      $('progress').style.width = 84 + p.round + '%'
     }
     if (p.stage === 'refine') {
       $('state').textContent = p.variant === 'smooth' ? 'Checking a smoother contour' : p.variant === 'support' ? 'Checking layers with ' + p.direction + ' up' : 'Redistributing material'
@@ -869,6 +876,14 @@ $('fitView').onclick = () => {
   view.fitPending = true
   view.draw()
 }
+function focusModel(enabled) {
+  view.focused = enabled
+  document.body.classList.toggle('focused', enabled)
+  $('focusModel').setAttribute('aria-pressed', enabled)
+  $('focusModel').title = enabled ? 'Show panels and loads (Esc)' : 'Hide panels and loads'
+  view.draw()
+}
+$('focusModel').onclick = () => focusModel(!view.focused)
 $('fixtures').onclick = () => {
   view.overlays = !view.overlays
   placementControls()
@@ -1042,12 +1057,15 @@ $('report').onclick = () => {
         best.curve + ' at ' + pct(best.volumeFraction) + ' of the original volume.'
   let trade = ''
   if (choice.allowance) {
-    const difference = atLimit ? pct(choice.penalty) + ' more material' :
-      pct(choice.penalty/(1+choice.penalty)) + (fixed ? ' less stiffness' : ' less stiffness per cm³')
+    const band = pct(choice.allowance)
+    const gap = choice.penalty > 0 && choice.penalty < .000001
+      ? 'less than 0.0001%' : Number((100 * choice.penalty).toFixed(4)) + '%'
     const overhang = chosen.build.print.overhang, reference = best.build.print.overhang
     trade = chosen === best
-      ? 'This shape kept the best score after checking print options within 1%.'
-      : 'Within the 1% allowance, we favored bed contact, wall samples, fewer steep faces and smoother curves. The trade-off was ' + difference + '.'
+      ? 'This design had the best score we found. We also checked print quality for shapes within ' + band + ' of that score.'
+      : 'The selected shape is ' + gap + ' from the best score we found. Within ' + band +
+        ', we favor a stable base, fewer thin spots, less overhang and smoother curves, in that order.'
+    if (atLimit && chosen !== best) trade += ' The gap measures extra material. Both shapes meet your movement limit.'
     if (overhang < reference) trade += ' The area flagged for supports fell from ' +
       pretty(reference) + ' to ' + pretty(overhang) + ' mm².'
   }
@@ -1060,7 +1078,8 @@ $('report').onclick = () => {
   const rows = trials.map(r => {
     const label = r === chosen ? 'Selected' : r === best ? 'Best score' : ''
     const adjustment = r.trialDirection ? 'Layer check ' + r.trialDirection : variant[r.variant]
-    const note = [label, adjustment, atLimit && r.movement > config.limit && 'Over limit'].filter(Boolean).join(' · ')
+    const step = r.scale === .5 ? adjustment + ' (half step)' : adjustment
+    const note = [label, step, atLimit && r.movement > config.limit && 'Over limit'].filter(Boolean).join(' · ')
     return '<tr' + (r === chosen ? ' class="best"' : '') + '><td>' + r.curve +
       (note ? '<small>' + note + '</small>' : '') +
       '<small>' + r.build.print.direction + ' up · ' + pretty(r.build.print.overhang) + ' mm²</small>' +
@@ -1144,7 +1163,7 @@ $('help').onclick = () =>
   modal(
     'Set up a study',
     '<h3>Start with the space you have.</h3>' +
-    '<p>Pick a shape or import one closed STL in millimeters. Your file stays in this browser. Choose Paint F1 to see the grid. If a thin connection disappears, try more cells.</p>' +
+    '<p>Pick a shape or import one closed STL in millimeters. Your file stays in this browser. Choose Paint F1 to mark a load. If a thin connection disappears, try more cells.</p>' +
     '<h3>Where does the part attach?</h3>' +
     '<p>Blue marks what stays fixed. Choose Fix points to replace the preset supports. Click a patch again to remove it. Adjust its size in Supports &amp; contacts.</p>' +
     '<h3>Where will you push or pull?</h3>' +
@@ -1153,11 +1172,12 @@ $('help').onclick = () =>
     '<p>Use + Force for loads that act together. Drag to paint a new force or click for a single contact. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
-    '<p>Auto tries five curves per target. It can reshape the part for two print directions. Within 1% of the best score, it favors a stable base, fewer thin spots, less overhang and smoother curves. Your movement limit still holds.</p>' +
+    '<p>Auto tests five curves at each material target. With a movement limit, it also looks for lighter shapes between targets. Only designs that meet your limit and score within 0.1% of the best one tested can win on print quality or smoothness. More trials take longer.</p>' +
     '<h3>How will you make it?</h3>' +
     '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. For filament printing, set your wall target and overhang angle. After a run, open Print check to compare six directions. Save print STL points the selected axis up. Export STL keeps your design coordinates. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +
     '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
+    '<p>Use the diagonal arrows next to the zoom controls for a clear view of the part. Press Escape or tap them again to bring the panels back.</p>' +
     '<p>Use Energy, Stress or Strain with Compare. The original is on the left. Drag the divider to see both designs on the same scale. Red marks the high end of the display. It tells you where to look closer. Gray areas on imported parts lack nearby grid samples.</p>' +
     '<p>Save the STL before editing. The export uses the grid origin and millimeters. This model estimates stiffness under steady loads. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'
   )

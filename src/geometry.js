@@ -88,6 +88,10 @@ function contourLevel(field,{forced,boundary},level,g){
   }
 }
 
+function fitsVolume(actual,target) {
+  return actual<=target && target-actual<=target*.0002
+}
+
 function surface(m,density,curve,fraction) {
   const {nx,ny,nz,active,pitch}=m
   const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
@@ -123,7 +127,6 @@ function surface(m,density,curve,fraction) {
   }
   // The two-positive case is a clipped prism. Sum its three tetrahedral volumes.
   function integrate(emit) {
-    fill.fill(0)
     let total=0
     for(let z=0;z<sz-1;z++) for(let y=0;y<sy-1;y++) for(let x=0;x<sx-1;x++){
       const start=x+sx*y+plane*z
@@ -159,25 +162,37 @@ function surface(m,density,curve,fraction) {
           if(emit) triangle(vertex(a,c,t),vertex(a,d,u),vertex(a,b,v),size===1?a:b,size===1?b:a)
         }
       }
-      fill[(x>>1)+nx*((y>>1)+ny*(z>>1))]+=volume/48
+      if(emit) fill[(x>>1)+nx*((y>>1)+ny*(z>>1))]+=volume/48
       total+=volume/48
     }
     return total
   }
   const bounds=contourBounds(m)
   const target=fraction*active.reduce((a,b)=>a+b,0)
-  let low=-.05,high=1.1
-  for(let iter=0;iter<15;iter++){
-    const mid=(low+high)/2
-    contourLevel(field,bounds,mid,g)
-    if(integrate(false)>target) low=mid
-    else high=mid
+  // Leave room for Float32 vertex rounding below the material limit.
+  const tolerance=target*5e-6, goal=target-2*tolerance
+  let low={level:-.05},high={level:1.1}
+  for(let iter=0;iter<32;iter++){
+    // Alternate interpolation with bisection so a nearly flat field still converges.
+    let t=.5
+    if(iter%2 && low.volume!==undefined && high.volume!==undefined)
+      t=(low.volume-goal)/(low.volume-high.volume)
+    const level=low.level+t*(high.level-low.level)
+    if(level===low.level || level===high.level) break
+    contourLevel(field,bounds,level,g)
+    const sample={level,volume:integrate(false)}
+    if(sample.volume>goal+tolerance) low=sample
+    else {
+      high=sample
+      if(sample.volume>=goal-tolerance) break
+    }
   }
-  contourLevel(field,bounds,high,g)
+  contourLevel(field,bounds,high.level,g)
   const actual=integrate(true)
-  if(!faces.length || Math.abs(actual-target)>target*.006) throw Error('This surface missed the target volume. Try a finer grid or another curve.')
+  if(!faces.length || !fitsVolume(actual,target))
+    throw Error('This surface missed the target volume. Try a finer grid or another curve.')
   const mesh={positions:new Float32Array(points),indices:new Uint32Array(faces)}
-  return {mesh,fill,level:high}
+  return {mesh,fill,level:high.level}
 }
 
 function validateMesh({positions:p,indices:f}) {
