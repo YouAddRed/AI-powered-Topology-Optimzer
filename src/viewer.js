@@ -506,14 +506,19 @@ class Viewer {
       s = Math.sin(this.el),
       t = Math.cos(this.el)
     const basis = [co, si, si * s, -co * s, -t, si * t, -co * t, s]
-    const scale =
-      this.zoom *
-      Math.min(
-        (0.77 * W) / (0.86 * sx + 0.51 * sy),
-        (0.675 * H) / (0.95 * sz + 0.16 * sx + 0.27 * sy),
-        (0.92 * W) / Math.max(...dims)
-      )
+    const baseScale = Math.min(
+      (0.77 * W) / (0.86 * sx + 0.51 * sy),
+      (0.675 * H) / (0.95 * sz + 0.16 * sx + 0.27 * sy),
+      (0.92 * W) / Math.max(...dims)
+    )
     const centerY = H * 0.5 + (W < 600 ? 28 : 9)
+    if (this.fitPending) {
+      const width = Math.abs(co) * sx + Math.abs(si) * sy
+      const height = Math.abs(si * s) * sx + Math.abs(co * s) * sy + Math.abs(t) * sz
+      this.zoom = Math.min(0.8 * W / width, 1.5 * (H - centerY) / height) / baseScale
+      this.fitPending = false
+    }
+    const scale = this.zoom * baseScale
     const project = (x, y, z) => {
       x -= sx / 2
       y -= sy / 2

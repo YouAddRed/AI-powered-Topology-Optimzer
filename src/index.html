@@ -220,11 +220,11 @@
               </summary>
               <div class="more">
                 <label class="row">Surface<select id="curve">
-                  <option value="Auto">Try five curves</option>
+                  <option value="Auto">Auto · five curves</option>
                 </select></label>
                 <label class="row">Iterations<input type="number" min="5" max="300" step="1" id="iterations" required /></label>
                 <div class="row">Smoothing radius<output id="smoothing"></output></div>
-                <p class="note">Set from the grid and the size of your part. Smoothing can soften tiny details. It can’t guarantee a minimum wall thickness.</p>
+                <p class="note">Auto favors smoother surfaces within 1% of the best score. Check thin walls separately.</p>
               </div>
             </details>
           </fieldset>

@@ -56,27 +56,48 @@ class Elasticity {
           neighbors[14*i+slots[8*a+b]]=3*(n+shifts[b])
       }
     }
-    const rows=this.rows=new Int32Array(count+1)
+    const rows=new Int32Array(count+1)
     let total=0
     for(let i=0;i<neighbors.length;i++) {
       if(i%14===0) rows[i/14]=total
       if(neighbors[i]>=0) total++
     }
     rows[count]=total
-    this.columns=new Int32Array(total)
+    const columns=new Int32Array(total)
     total=0
     for(let i=0;i<neighbors.length;i++) if(neighbors[i]>=0){
-      this.columns[total]=neighbors[i]
+      columns[total]=neighbors[i]
       neighbors[i]=9*total++
     }
+    this.full={rows,columns}
     this.block=neighbors
     this.values=new Float64Array(9*total)
     this.inv=new Float64Array(dofs)
     this.tmp=Array.from({length:4},()=>new Float64Array(dofs))
   }
 
+  // Pack the occupied blocks in place. Assembly always starts from the full grid layout.
+  compact() {
+    const {rows,columns}=this.full, K=this.values
+    const layout=this.packed ??= {rows:new Int32Array(rows.length),columns:new Int32Array(columns.length)}
+    let next=0
+    for(let i=0;i<rows.length-1;i++) {
+      for(let j=rows[i];j<rows[i+1];j++) {
+        const start=9*j
+        let k=0
+        while(k<9 && K[start+k]===0) k++
+        if(k===9) continue
+        layout.columns[next]=columns[j]
+        for(let d=0;d<9;d++) K[9*next+d]=K[start+d]
+        next++
+      }
+      layout.rows[i+1]=next
+    }
+    return layout
+  }
+
   assemble(stiffness) {
-    const {elements,block,slots,local,values:K,rows,inv}=this
+    const {elements,block,slots,local,values:K,inv}=this
     K.fill(0)
     for(let e=0;e<stiffness.length;e++) {
       const scale=stiffness[e]
@@ -96,6 +117,8 @@ class Elasticity {
         }
       }
     }
+    this.layout=stiffness.includes(0) ? this.compact() : this.full
+    const {rows}=this.layout
     inv.fill(0)
     for(let i=0;i<rows.length-1;i++) if(rows[i]<rows[i+1]) {
       const k=9*rows[i]
@@ -104,7 +127,7 @@ class Elasticity {
   }
 
   multiply(x,y) {
-    const {rows,columns,values:K}=this
+    const {rows,columns}=this.layout, K=this.values
     y.fill(0)
     for(let n=0;n<rows.length-1;n++) {
       const first=rows[n],end=rows[n+1]
@@ -131,20 +154,24 @@ class Elasticity {
     const norm=dot(f,f)
     if(!norm) throw Error('Move the force away from the fixed points.')
     this.multiply(u,Ap)
+    let rz=0,rr=0,steps=0
     for(let i=0;i<f.length;i++){
       r[i]=f[i]-Ap[i]
       z[i]=p[i]=inv[i]*r[i]
+      rz+=r[i]*z[i]
+      rr+=r[i]*r[i]
     }
-    let rz=dot(r,z), steps=0
-    while(dot(r,r)>norm*tol*tol && steps<limit){
+    while(rr>norm*tol*tol && steps<limit){
       this.multiply(p,Ap)
       const denom=dot(p,Ap)
       if(!(denom>0)) throw Error('The model is unstable. Check where the part attaches and look for gaps.')
       const alpha=rz/denom
       let next=0
+      rr=0
       for(let i=0;i<f.length;i++){
         u[i]+=alpha*p[i]
         r[i]-=alpha*Ap[i]
+        rr+=r[i]*r[i]
         z[i]=inv[i]*r[i]
         next+=r[i]*z[i]
       }

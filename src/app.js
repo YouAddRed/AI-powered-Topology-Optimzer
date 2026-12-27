@@ -195,7 +195,11 @@ function editLoads() {
   selectForce(selected)
 }
 function updateLoad(change) {
-  loads = loads.map((load, i) => i === selected ? { ...load, ...change } : load)
+  const load = loads[selected]
+  if (change.vector) {
+    change.lastVector = change.vector.some(Boolean) ? undefined : load.lastVector || load.vector
+  }
+  loads = loads.map((item, i) => i === selected ? { ...item, ...change } : item)
 }
 view.selectForce = selectForce
 view.setVector = vector => {
@@ -209,6 +213,7 @@ function placementControls() {
   const tool = view.tool, count = points.supports.length
   const inspecting = !!layers[mode.layer] || mode.compare || mode.layer === 'replay'
   $('placement').hidden = !!worker || !model || inspecting
+  $('moveForce').disabled = $('addForce').disabled = !model
   $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
     !$('notice').hidden || inspecting
   $('placeForce').setAttribute('aria-pressed', tool === 'load')
@@ -236,7 +241,9 @@ function placementControls() {
 }
 function selectTool(tool) {
   if (view.tool === tool) tool = null
-  if (!view.tool) previousMode = mode
+  if (!view.tool) previousMode = player
+    ? { layer: 'replay', position: player.position, running: !!player.request }
+    : mode
   view.tool = tool
   if (tool) {
     view.overlays = true
@@ -249,6 +256,7 @@ function selectTool(tool) {
     }
   }
   if (tool || !result) setMode('domain')
+  else if (previousMode.layer === 'replay') startReplay(previousMode.position, previousMode.running)
   else setMode(previousMode.layer, previousMode.compare)
 }
 $('placeForce').onclick = $('moveForce').onclick = () => selectTool('load')
@@ -308,7 +316,7 @@ view.place = (point) => {
     const dims = [grid.nx, grid.ny, grid.nz]
     const [u, v] = point.cell.map((n, i) => (n + 0.5) / dims[i])
       .filter((_, i) => i !== axisOf(point.face))
-    const load = { ...point, u, v, vector: loads[selected].vector }
+    const load = { ...loads[selected], ...point, u, v }
     if (view.tool === 'add') {
       selected = loads.length
       loads = [...loads,load]
@@ -426,14 +434,14 @@ function play(running) {
   player.request = requestAnimationFrame(advance)
 }
 
-function startReplay() {
+function startReplay(position = 0, running = true) {
   if (!result?.frames.length) return
   setMode('replay')
   player = {}
-  showFrame(0)
-  play(true)
+  showFrame(position)
+  play(running)
 }
-$('replay').onclick = startReplay
+$('replay').onclick = () => startReplay()
 $('play').onclick = () => play(!player.request)
 $('scrub').oninput = () => {
   play(false)
@@ -517,10 +525,10 @@ function metrics() {
   $('fraction').min = model?.minPercent ?? 12
   $('goalHint').classList.toggle('prompt', !!model?.goalIssue)
   $('goalHint').textContent = model?.goalIssue || (goal === 'movement'
-    ? 'Keep the lightest shape that meets your limit. We check movement along each force.'
+    ? 'Find a light shape that meets your limit. We check movement along each force.'
     : goal === 'volume'
       ? 'Keep ' + (model?.minPercent ?? 12) + '–80% of the starting volume. The contacts need room to stay solid.'
-      : 'Try several amounts of material. Keep the shape that gives you the most stiffness per cm³.')
+      : 'Compare stiffness per cm³ at several amounts of material.')
   $('state').classList.toggle('solved', !!result)
   plotCompliance(iterationHistory)
 }
@@ -577,7 +585,7 @@ function refresh(sample = false) {
     result = null
     view.tool = null
     setMode('domain')
-    view.mesh = null
+    view.mesh = view.hit = null
     view.arrows()
     $('scene').width = $('scene').width
   }
@@ -624,9 +632,9 @@ $('study').oninput = (e) => {
     actions.length = 0
   } else if (id === 'force') {
     if (e.target.validity.valid) {
-      const current = loads[selected].vector
+      const current = loads[selected].lastVector || loads[selected].vector
       const n = Math.hypot(...current)
-      const vector = n ? current.map(v => v*Number(e.target.value)/n) : [0,0,-Number(e.target.value)]
+      const vector = current.map(v => v*Number(e.target.value)/n)
       updateLoad({vector})
       const row = $('forceList').children[selected]
       vector.forEach((v,i) => row.children[i+1].value = +v.toPrecision(7))
@@ -634,7 +642,7 @@ $('study').oninput = (e) => {
     }
   } else if (dimIds.includes(id) || id === 'resolution') {
     if (loads.some(f => f.cell) || points.supports.length) clearedPoints = true
-    loads = loads.map(({vector,face,u,v}) => ({vector,face,u,v}))
+    loads = loads.map(({cell,...load}) => load)
     clearGrid()
   } else if (id === 'support') {
     supportPreset = $('support').value
@@ -651,6 +659,7 @@ $('study').oninput = (e) => {
   }
   if (id === 'nu' || id === 'E') $('material').value = 'Custom'
   labels()
+  $('undoPoint').hidden = !actions.length
   result = null
   $('run').disabled = true
   toggleResultActions(false)
@@ -702,18 +711,21 @@ $('run').onclick = () => {
     if (p.stage === 'density') {
       iterationHistory.push(p.compliance)
       $('state').textContent = 'Iteration ' + p.iter + ' of ' + config.iterations
-      $('progress').style.width = (85 * p.iter) / config.iterations + '%'
+      $('progress').style.width = (60 * p.iter) / config.iterations + '%'
       plotCompliance(iterationHistory)
     }
     if (p.stage === 'curve') {
-      $('state').textContent = 'Trying ' + Math.round(100 * p.fraction) + '% · ' + p.curve
-      $('progress').style.width = 85 + (14 * p.index) / p.count + '%'
+      $('state').textContent = (p.index + 1) + ' of ' + p.count + ' · ' + Math.round(100 * p.fraction) + '% · ' + p.curve
+      $('progress').style.width = 60 + (36 * p.index) / p.count + '%'
     }
     if (p.stage === 'refine') {
-      $('state').textContent = 'Checking one last adjustment'
+      $('state').textContent = p.variant === 'smooth' ? 'Checking a smoother contour' : 'Redistributing material'
+      $('progress').style.width = p.variant === 'smooth' ? '98%' : '96%'
+    }
+    if (p.stage === 'original') {
+      $('state').textContent = 'Checking the original under the same loads'
       $('progress').style.width = '99%'
     }
-    if (p.stage === 'original') $('state').textContent = 'Checking the original under the same loads'
     if (p.stage === 'done') finish(p.solved)
     if (p.stage === 'error') finish(null, p.message)
   }
@@ -728,7 +740,7 @@ $('iso').onclick = () => view.reset()
 $('plus').onclick = () => view.zoomBy(1.18)
 $('minus').onclick = () => view.zoomBy(1 / 1.18)
 $('fitView').onclick = () => {
-  view.zoom = 1
+  view.fitPending = true
   view.draw()
 }
 $('fixtures').onclick = () => {
@@ -779,30 +791,44 @@ $('close').onclick = () => $('modal').close()
 $('report').onclick = () => {
   if (!result) return
   if (player) setMode('solid')
-  const trials = result.results.filter(r => !r.error).sort((a,b) => a.volumeFraction-b.volumeFraction)
-  const lightest = trials[0]
-  const efficiency = r => 1 / (r.compliance * r.volumeFraction)
-  const gain = Math.round(100 * (efficiency(result) / efficiency(lightest) - 1))
-  const reason = config.goal === 'movement'
-    ? 'This is the lightest shape we found that stayed within ' + config.limit + ' mm at the loaded contacts.'
-    : config.goal === 'volume'
-      ? 'You asked to keep ' + Math.round(100 * config.fraction) + '%. This shape had the lowest compliance at that target.'
-      : gain > 0 && lightest.target !== result.target
-        ? 'Keeping ' + (100 * result.volumeFraction).toFixed(1) + '% gave you ' + gain +
-          '% more stiffness per cm³ than the lightest shape we checked, which kept ' + (100 * lightest.volumeFraction).toFixed(1) + '%.'
-        : 'This shape gave you the most stiffness per cm³ among the options we checked.'
+  const { results, choice } = result
+  const chosen = results[choice.selectedIndex], best = results[choice.bestIndex]
+  const pct = fraction => pretty(100 * fraction) + '%'
+  const trials = results.filter(r => !r.error)
+  const rank = r => r === chosen ? 0 : r === best ? 1 : 2
+  trials.sort((a,b) => rank(a)-rank(b) || a.volumeFraction-b.volumeFraction)
+  const atLimit = config.goal === 'movement'
+  const fixed = config.goal === 'volume'
+  const reason = atLimit
+    ? 'The largest movement at a load was ' + precision(result.movement) +
+      ' mm. Your limit was ' + config.limit + ' mm. The lightest passing shape kept ' + pct(best.volumeFraction) + ' of the original volume.'
+    : fixed
+      ? 'You asked to keep ' + pct(config.fraction) + ' of the part. The selected shape keeps ' + pct(result.volumeFraction) + '.'
+      : 'We compared stiffness per cm³ under the same loads. The best score came from ' +
+        best.curve + ' at ' + pct(best.volumeFraction) + ' of the original volume.'
+  let trade = ''
+  if (choice.allowance) {
+    const difference = atLimit ? pct(choice.penalty) + ' more material' :
+      pct(choice.penalty/(1+choice.penalty)) + (fixed ? ' less stiffness' : ' less stiffness per cm³')
+    trade = chosen === best
+      ? 'This shape also had the smoothest surface among the designs within 1% of the best score.'
+      : 'We chose a smoother surface within your 1% allowance. It has ' +
+        pct(1-chosen.normalVariation/best.normalVariation) + ' less surface variation for ' + difference + '.'
+  }
+  const variant = { energy: 'Adjusted', smooth: 'Smoothed' }
   const rows = trials.map(r => {
-    const chosen = r.curve === result.curve && r.volume === result.volume
-    return '<tr' + (chosen ? ' class="best"' : '') + '><td>' + (chosen ? '✓ ' : '') + r.curve +
-      '</td><td>' + (100 * r.volumeFraction).toFixed(2) + '%</td><td>' + precision(r.movement) +
-      '</td><td>' + precision(r.compliance) + '</td></tr>'
+    const label = r === chosen ? 'Selected' : r === best ? 'Best score' : ''
+    const note = [label, variant[r.variant], atLimit && r.movement > config.limit && 'Over limit'].filter(Boolean).join(' · ')
+    return '<tr' + (r === chosen ? ' class="best"' : '') + '><td>' + r.curve +
+      (note ? '<small>' + note + '</small>' : '') +
+      '</td><td>' + pct(r.volumeFraction) + '</td><td>' + precision(r.movement) +
+      '</td><td>' + precision(r.compliance) + '</td><td>' + precision(r.normalVariation) + '</td></tr>'
   })
-  const check = result.refinement
-  const refinement = !check ? '' : check.accepted
-    ? 'Refinement lowered compliance from ' + precision(check.before) + ' to ' + precision(check.after) +
-      ' N·mm without using more material.'
-    : 'Refinement kept the previous shape. The adjustment ' + (check.error
-      ? 'didn’t pass the mesh or solver checks.' : 'didn’t improve stiffness within the design limits.')
+  const refinement = !result.refinement ? '' : '<p>Refinement ' + (chosen.variant === 'smooth'
+    ? 'softened the density changes between neighboring cells. We checked the new surface under your loads.'
+    : chosen.variant === 'energy'
+      ? 'shifted material toward cells storing more strain energy.'
+      : 'left the original curve fit in place.') + '</p>'
   const forces = result.cases[0].motions.map((v,i) =>
     '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
       Number(v.toPrecision(5)) + ' mm along the force</li>')
@@ -819,13 +845,15 @@ $('report').onclick = () => {
   }
   modal(
     'Why this shape?',
-    '<p>' + reason + '</p><p>Lower compliance means a stiffer part under the same forces.' +
-    (config.goal === 'efficient' ? ' To compare stiffness per cm³, we multiply compliance by volume. The smallest product wins.' : '') + '</p>' +
-    '<table><thead><tr><th>Surface</th><th>Kept</th><th>Movement<br>mm</th><th>Compliance<br>N·mm</th></tr></thead><tbody>' +
+    '<p>' + reason + '</p>' + (trade ? '<p id="tradeoff">' + trade + '</p>' : '') + refinement +
+    '<details id="trials"><summary>Compare ' + trials.length + (trials.length === 1 ? ' shape' : ' shapes') +
+    '<svg><use href="#chevron" /></svg></summary>' +
+    '<table><thead><tr><th>Surface</th><th>Kept</th><th>Move<br>mm</th><th>Work<br>N·mm</th><th>Variation<br>1/mm</th></tr></thead><tbody>' +
     rows.join('') + '</tbody></table>' +
-    '<p class="note">✓ Selected shape. We average movement across each contact along its force and show the largest absolute value.</p>' +
+    '<p class="note">Move is the largest average displacement along a force. Work is compliance. Lower values mean a stiffer part under the same loads. ' +
+    (config.goal === 'efficient' ? 'We multiply compliance by volume to rank efficiency. Lower is better. ' : '') +
+    'Variation measures how much the surface turns across triangle edges per unit area. Lower values suggest smoother contours.</p></details>' +
     '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
-    '<p>' + refinement + '</p>' +
     '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
     comparison('Total strain energy','energyNmm','N·mm') +
     comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
@@ -875,7 +903,7 @@ $('help').onclick = () =>
     '<p>Use + Force for loads that act together. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
-    '<p>The search tests a limited set of shapes. Smoothing follows the grid and part size. Check thin features again at a finer setting and measure the finished mesh before manufacturing.</p>' +
+    '<p>Auto tries five curves at each material target. Within 1% of the best score it picks the smoothest surface. A movement limit still has to hold. Pick one curve in Solver settings to skip this trade-off.</p>' +
     '<h3>Read the result.</h3>' +
     '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
     '<p>Use Energy, Stress or Strain with Compare. The original is on the left. Drag the divider to see both designs on the same scale. Red marks the high end of the display. It tells you where to look closer. Gray areas on imported parts lack nearby grid samples.</p>' +

@@ -343,9 +343,30 @@ function optimize(m,c,report=()=>{}) {
     if(c.goal==='movement') return score.movement<=c.limit ? score.volumeFraction : Infinity
     return score.compliance
   }
+  const designs=[]
   let best
+  function testShape(curve,density,fraction,target,variant) {
+    try {
+      const item=candidate(curve,density,fraction)
+      const score=item.score
+      if(variant) {
+        if(score.volumeFraction>Math.min(target,best.score.volumeFraction))
+          throw Error('The adjustment used more material.')
+        if(Math.abs(score.volumeFraction-target)>target*.006)
+          throw Error('The adjustment missed the requested volume.')
+        score.target=target
+        score.variant=variant
+      }
+      results.push(score)
+      designs.push({score,density,fraction})
+      const rank=cost(score), current=best && cost(best.score)
+      if(!best || rank<current || (rank===current && score.movement<best.score.movement))
+        best=retain(item)
+    } catch(error) {results.push({curve,target,variant,error:error.message})}
+  }
+  let index=0
+  const count=targets.length*choices.length
   for(const fraction of targets) {
-    // Reuse the density search. Large changes need intermediate steps to move material into the new members.
     let density=rho
     const steps=Math.floor(Math.abs(fraction-seed)/.12)
     try {
@@ -356,54 +377,59 @@ function optimize(m,c,report=()=>{}) {
       }
     } catch(error) {
       results.push({target:fraction,error:error.message})
+      index+=choices.length
       continue
     }
     if(steps) density=Float32Array.from(density)
-    const leading=best?.score.curve
-    const options=leading ? [leading,...choices.filter(x=>x!==leading)] : choices
-    for(const curve of options) {
-      report({stage:'curve',curve,fraction,index:targets.indexOf(fraction),count:targets.length})
-      try {
-        const item=candidate(curve,density,fraction)
-        results.push(item.score)
-        const rank=cost(item.score), current=best && cost(best.score)
-        if(!best || rank<current || (rank===current && item.score.movement<best.score.movement)) best=retain(item)
-        if(leading) break
-      } catch(error) {results.push({curve,target:fraction,error:error.message})}
+    for(const curve of choices) {
+      report({stage:'curve',curve,fraction,index:index++,count})
+      testShape(curve,density,fraction,fraction)
     }
   }
   if(!best) throw Error('No connected shape passed the checks. '+results[0].error)
-  let refinement
+  const leader=best.score
   if(c.curve==='Auto') {
-    const {score,work,fill,density}=best
-    report({stage:'refine'})
-    const mean=score.compliance/(score.volumeFraction*m.total)
-    const {rows,col,val}=filter
-    const adjusted=density.slice()
-    for(let i=0;i<n;i++) if(m.active[i] && !m.keep[i]){
-      let sum=0, mass=0
-      for(let j=rows[i];j<rows[i+1];j++){
-        sum+=val[j]*work[col[j]]
-        mass+=val[j]*fill[col[j]]
+    for(const variant of ['energy','smooth']) {
+      report({stage:'refine',variant})
+      const {score,work,fill,density}=best
+      const mean=score.compliance/(score.volumeFraction*m.total)
+      const {rows,col,val}=filter
+      const adjusted=density.slice()
+      for(let i=0;i<n;i++) if(m.active[i] && !m.keep[i]){
+        let sum=0, mass=0, average=0
+        for(let j=rows[i];j<rows[i+1];j++){
+          const k=col[j]
+          sum+=val[j]*work[k]
+          mass+=val[j]*fill[k]
+          average+=val[j]*density[k]
+        }
+        if(variant==='smooth') adjusted[i]=.7*density[i]+.3*average
+        else if(mass>0) adjusted[i]=clamp(density[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
       }
-      if(mass>0) adjusted[i]=clamp(density[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
+      const fraction=Math.min(score.target,score.volumeFraction)*.9995
+      testShape(score.curve,adjusted,fraction,score.target,variant)
     }
-    refinement={before:score.compliance,volumeBefore:score.volumeFraction,accepted:false}
-    try {
-      const trial=candidate(score.curve,adjusted,Math.min(score.target,score.volumeFraction)*.9995)
-      refinement.after=trial.score.compliance
-      refinement.volumeAfter=trial.score.volumeFraction
-      if(trial.score.volumeFraction<=Math.min(score.target,score.volumeFraction) &&
-         trial.score.compliance<score.compliance && Number.isFinite(cost(trial.score))) {
-        refinement.accepted=true
-        trial.score.target=score.target
-        results[results.indexOf(score)]=trial.score
-        best=retain(trial)
-      }
-    } catch(error) {refinement.error=error.message}
   }
-  if(c.goal==='movement' && best.score.movement>c.limit)
-    throw Error('No tested shape met '+c.limit+' mm. The smallest movement was '+best.score.movement.toPrecision(4)+' mm. Check the supports or try a different shape.')
+  const strict=best.score
+  if(c.goal==='movement' && strict.movement>c.limit)
+    throw Error('No tested shape met '+c.limit+' mm. The smallest movement was '+strict.movement.toPrecision(4)+' mm. Check the supports or try a different shape.')
+  const allowance=c.curve==='Auto' ? .01 : 0
+  const ceiling=cost(strict)*(1+allowance)
+  let selected=best
+  for(const design of designs) {
+    if(cost(design.score)<=ceiling && design.score.normalVariation<selected.score.normalVariation)
+      selected=design
+  }
+  // Keep one set of displacement vectors in memory. Rebuild a smoother pick from its exact contour.
+  if(selected!==best) {
+    const {score,density,fraction}=selected
+    const item=candidate(score.curve,density,fraction)
+    best=retain({...item,score})
+  }
+  const choice={bestIndex:results.indexOf(strict),selectedIndex:results.indexOf(best.score),
+    allowance,penalty:cost(best.score)/cost(strict)-1}
+  const refinement=c.curve==='Auto' ? {before:leader.compliance,volumeBefore:leader.volumeFraction,
+    accepted:!!best.score.variant,after:best.score.compliance,volumeAfter:best.score.volumeFraction} : undefined
   const {score,solutions,work,...geometry}=best
   const fields=fe.fields(solutions,best.fill,work)
   report({stage:'original'})
@@ -413,5 +439,5 @@ function optimize(m,c,report=()=>{}) {
   } catch(error) {
     geometry.originalError=error.message
   }
-  return {...score,...geometry,fields,results,history,refinement,frames}
+  return {...score,...geometry,fields,results,history,refinement,choice,frames}
 }

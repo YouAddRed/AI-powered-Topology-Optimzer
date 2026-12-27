@@ -709,6 +709,7 @@ i + i {
 }
 #vectors:active [data-force] { cursor: grabbing }
 [data-place] #vectors [data-force] { pointer-events: none }
+[data-place="load"] #vectors [data-force] circle,
 [data-place="add"] #vectors [data-force] circle { pointer-events: visiblePainted }
 #vectors[inert] [data-force] { pointer-events: none }
 #vectorHint {
@@ -952,6 +953,9 @@ td:first-child,
 th:first-child {
   text-align: left;
 }
+#trials table { margin: 6px 0 12px; font-variant-numeric: tabular-nums }
+#trials td small { display: block; font-size: 0.88em }
+#tradeoff { border-left: 2px solid var(--accent); padding-left: 12px }
 tr.best {
   font-weight: 650;
   color: #185c4f;
@@ -1255,6 +1259,7 @@ button:enabled:active { transform: translateY(1px) }
   #gain { display: none }
 }
 @media (min-width: 861px) and (max-width: 990px) {
+  #fixtures { right: 16px; gap: 5px; padding: 0 8px }
   .meta {
     align-items: start;
     flex-direction: column;
