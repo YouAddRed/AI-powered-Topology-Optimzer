@@ -19,8 +19,8 @@ for(let i=0;i<10;i++){
   const elapsed=performance.now()-start
   reference ??= result
   assert.deepEqual(result,reference)
-  assert.ok(result.results.length===27 && result.history.length===24 &&
-    result.originalFields && result.residual<=1.05e-5)
+  assert.ok(result.results.length===29 && result.history.length===24 &&
+    result.originalFields && result.residual<=1.05e-6)
   samples[i%2].push(Math.round(elapsed))
 }
 console.log(process.version,reference.triangles,'triangles',reference.compliance,'N mm')

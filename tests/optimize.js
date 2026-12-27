@@ -10,10 +10,10 @@
     }
   })
   if(!(last<first*.9 && result.compliance<first)) throw Error('Missed improvement')
-  if(!(result.residual<.0001 && result.results.filter(r=>!r.variant).length===5 && result.cases.length===2)) throw Error('Incomplete result')
+  if(!(result.residual<=1.05e-6 && result.results.filter(r=>!r.variant).length===5 && result.cases.length===2)) throw Error('Incomplete result')
   if(!result.results.some(r=>r.error?.includes('shells'))) throw Error('Disconnected candidate was not rejected')
   if(result.results[result.choice.selectedIndex].error) throw Error('Selected invalid candidate')
-  if(result.results.some(r=>1.01*r.compliance<result.compliance)) throw Error('Exceeded the compliance allowance')
+  if(result.results.some(r=>1.001*r.compliance<result.compliance)) throw Error('Exceeded the compliance allowance')
   const full = new Elasticity(m,m.fixed)
   full.assemble(m.active)
   let originalCompliance=0

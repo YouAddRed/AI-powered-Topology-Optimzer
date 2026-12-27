@@ -69,7 +69,7 @@ def ui(cdp,js):
     assert js("""$('modal').open && document.querySelectorAll('#contents tbody tr').length===result.results.filter(r=>!r.error).length &&
         document.querySelectorAll('tr.best').length===1 && new Set(result.results.filter(r=>!r.error).map(r=>r.target)).size>=3""")
     screen('why')
-    assert js("$('tradeoff').textContent.includes('1%') && result.choice.penalty<=.01")
+    assert js("$('tradeoff').textContent.includes('0.1%') && result.choice.allowance===.001 && result.choice.penalty<=.001")
     js("document.querySelector('#trials summary').click()")
     assert js("document.querySelector('#trials tr.best small').textContent.includes('Selected')")
     screen('why-mobile',390,844)

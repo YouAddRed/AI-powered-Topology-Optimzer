@@ -6,18 +6,30 @@
       c.goal==='movement'?(r.movement<=c.limit?r.volumeFraction:Infinity):r.compliance
     const rows=result.results.filter(r=>!r.error && Number.isFinite(score(r)))
     const best=Math.min(...rows.map(score))
-    for(const fraction of materialTargets(m,c)) {
+    const initial=materialTargets(m,c)
+    const targets=new Set(result.results.filter(r=>!r.variant).map(r=>r.target))
+    if(c.goal==='movement' && rows.some(r=>!r.variant && r.target>m.minPercent/100) &&
+       !rows.some(r=>r.target===m.minPercent/100) && targets.size===initial.length)
+      throw Error('Skipped the search between material targets')
+    for(const fraction of new Set([...initial,...targets])) {
       const tried=result.results.filter(r=>r.target===fraction && !r.variant)
       if(new Set(tried.map(r=>r.curve)).size!==5) throw Error('Skipped curves at '+fraction)
     }
-    const eligible=rows.filter(r=>score(r)<=1.01*best)
-    if(!(score(result)<=1.01*best)) throw Error('Exceeded the one percent allowance')
+    for(const variant of ['energy','smooth']) {
+      const steps=result.results.filter(r=>r.variant===variant).map(r=>r.scale)
+      if(!steps.includes(1) || !steps.includes(.5)) throw Error('Missing adjustment size for '+variant)
+    }
+    const eligible=rows.filter(r=>score(r)<=1.001*best)
+    if(!(score(result)<=1.001*best)) throw Error('Exceeded the 0.1% allowance')
     if(!(result.normalVariation>0 && result.normalVariation===Math.min(...eligible.map(r=>r.normalVariation))))
       throw Error('Missed the smoothest qualifying surface')
     const {choice,results}=result
+    if(choice.allowance!==.001 || choice.penalty!==score(result)/best-1) throw Error('Misreported the trade-off')
+    if(!rows.every(r=>r.volumeFraction<=r.target && r.volumeFraction>=.9998*r.target && r.residual<=1.05e-6))
+      throw Error('Insufficient precision for a ranked shape')
     if(score(results[choice.bestIndex])!==best || results[choice.selectedIndex].volume!==result.volume)
       throw Error('Report does not identify both designs')
-    if(result.residual>1.05e-5 || Math.abs(result.fields.energy.reduce((s,e)=>s+e,0)*2/result.compliance-1)>1e-4)
+    if(result.residual>1.05e-6 || Math.abs(result.fields.energy.reduce((s,e)=>s+e,0)*2/result.compliance-1)>1e-4)
       throw Error('Wrong physics on the selected surface')
     if(validateMesh(surface(m,result.density,result.curve,result.fraction).mesh).volume!==result.volume)
       throw Error('Selected STL cannot be reproduced')

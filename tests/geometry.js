@@ -8,14 +8,35 @@
   const stats=validateMesh(cube)
   if(stats.area!==6 || Math.abs(stats.normalVariation-2*Math.SQRT2)>1e-12)
     throw Error('Flat face diagonals must not contribute to the twelve cube creases')
-  for(const curve of curves) {
-    const {mesh,fill}=surface(m,density,curve,0.41)
+  function checkFit(grid,field,curve,fraction) {
+    const {mesh,fill}=surface(grid,field,curve,fraction)
     const stats=validateMesh(mesh)
-    if(Math.abs(stats.volume/8/active.length-.41)>.001 || Math.abs(stats.volume/8-fill.reduce((a,b)=>a+b))>.01) throw Error('Volume mismatch')
+    const target=fraction*grid.active.reduce((a,b)=>a+b)
+    const measured=stats.volume/grid.pitch**3, integrated=fill.reduce((a,b)=>a+b)
+    for(const volume of [measured,integrated])
+      if(!(volume<=target && target-volume<=target*.00005)) throw Error(curve+' missed the volume budget')
+    if(Math.abs(measured-integrated)>target*1e-6) throw Error('Mesh and cell volumes disagree')
+    return {mesh,stats,fill}
+  }
+  const lowContrast=Float32Array.from(density,d=>.5+.01*d)
+  for(const curve of curves) {
+    checkFit(m,lowContrast,curve,.41)
+    const {mesh,stats}=checkFit(m,density,curve,.41)
     const bytes=writeSTL(mesh), obj=readSTL(bytes)
     const vox=voxelize(obj,24)
     if(Math.abs(vox.active.reduce((a,b)=>a+b)*vox.pitch**3/stats.volume-1)>.08) throw Error('Import changed volume')
     out.push([curve,stats.volume,stats.triangles])
+  }
+  const keep=Uint8Array.from(active,(_,i)=>i%nx<nx/2)
+  const reserved={...m,keep}
+  const {fill}=checkFit(reserved,keep,'Catmull-Rom',.52)
+  if(fill[1+nx*(3+ny*3)]!==1) throw Error('Fitting removed reserved material')
+  // The reserved half exceeds 50.12%. The next jump in the contour skips 53%.
+  for(const fraction of [.5012,.53]){
+    let rejected=false
+    try {surface(reserved,keep,'Catmull-Rom',fraction)}
+    catch(error){rejected=error.message.includes('target volume')}
+    if(!rejected) throw Error('Accepted an unattainable volume at '+fraction)
   }
   return out
 })()

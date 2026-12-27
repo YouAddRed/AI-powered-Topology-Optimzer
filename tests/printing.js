@@ -18,15 +18,15 @@
   const m=problem(c),r=optimize(m,c)
   if(!r.results.some(x=>x.variant==='support')) throw Error('No build-direction trial')
   if(!(r.build.upright.margin>0 && r.build.upright.contact>0)) throw Error('Standing result would tip')
-  if(!(r.build.walls.tested>0 && r.build.options.length===6 && r.residual<=1.05e-5)) throw Error('Incomplete inspection')
+  if(!(r.build.walls.tested>0 && r.build.options.length===6 && r.residual<=1.05e-6)) throw Error('Incomplete inspection')
   const chosen=r.results[r.choice.selectedIndex]
-  if(Math.abs(r.volumeFraction-.4)>.4*.006 || r.choice.penalty>.0100001) throw Error('Print preference changed the goal')
+  if(r.volumeFraction>.4 || r.volumeFraction<.4*.9998 || r.choice.penalty>.001) throw Error('Print preference changed the goal')
   const oriented=bedMesh(r.mesh,r.build.print.direction)
   if(Math.abs(validateMesh(oriented).volume/r.volume-1)>1e-5) throw Error('Print STL changed volume')
   if(buildCheck(oriented,build).upright.margin<=0) throw Error('Bed orientation is unstable')
   const other={...c,curve:'Cubic Bézier',build:{...build,direction:'-X'}}
   const single=optimize(problem(other),other)
-  if(single.build.print.direction!=='-X' || single.results.length!==1) throw Error('Ignored manual selection')
+  if(single.build.print.direction!=='-X' || single.results.length!==1 || single.choice.allowance!==0) throw Error('Ignored manual selection')
   if(chosen.build.print.direction!==r.build.print.direction) throw Error('Report mismatch')
   const limit={...defaults,goal:'movement',limit:.0255,resolution:16,iterations:12,build:{...build,stand:false}}
   const beam=optimize(problem(limit),limit)
@@ -34,19 +34,27 @@
     throw Error('Upright risk, printed balance and mounted response must stay separate')
   const passing=beam.results.filter(x=>x.movement<=limit.limit)
   const min=Math.min(...passing.map(x=>x.volumeFraction))
-  if(beam.volumeFraction>min*1.01) throw Error('Build choice exceeded the volume allowance')
+  if(beam.volumeFraction>min*1.001) throw Error('Build choice exceeded the volume allowance')
   const best=beam.results[beam.choice.bestIndex]
   if(!(beam.build.print.overhang<best.build.print.overhang)) throw Error('Missed lower-support option')
+  const stand={...limit,build}
+  const gridStand=problem(stand), targets=materialTargets(gridStand,stand)
+  const standing=optimize(gridStand,stand)
+  const initial=standing.results.filter(s=>!s.variant && targets.includes(s.target) &&
+    s.movement<=stand.limit)
+  if(!initial.length || standing.volumeFraction>=Math.min(...initial.map(s=>s.volumeFraction)) ||
+    standing.movement>stand.limit || standing.build.upright.margin<=0 || standing.choice.penalty>.001)
+    throw Error('Missed a lighter freestanding design between passing and failing targets')
   const offset={...defaults,resolution:16,iterations:12,goal:'volume',fraction:.4,build:buildDefaults,
     support:'bridge',u:.35,face:'+Z',direction:'+X'}
   const two=optimize(problem(offset),offset)
   const attempts=two.results.filter(s=>s.trialDirection)
   const earlier=two.results.slice(0,-1).filter(s=>!s.error)
   const top=Math.min(...earlier.map(s=>s.compliance))
-  const alternative=earlier.filter(s=>s.compliance<=top*1.01 && s.build.walls).sort(printOrder)[0]
+  const alternative=earlier.filter(s=>s.compliance<=top*1.001 && s.build.walls).sort(printOrder)[0]
   if(attempts.length!==2 || attempts[0].trialDirection===attempts[1].trialDirection ||
      two.trialDirection!==attempts[1].trialDirection || two.build.print.overhang>=alternative.build.print.overhang ||
-     two.choice.penalty>.01 || two.residual>1.05e-5 || two.volumeFraction>.4)
+     two.choice.penalty>.001 || two.residual>1.05e-6 || two.volumeFraction>.4)
     throw Error('Missed a qualifying second print direction')
   if(Math.abs(two.fields.energy.reduce((a,b)=>a+b)*2/two.compliance-1)>1e-4)
     throw Error('Selected print maps came from a different solve')

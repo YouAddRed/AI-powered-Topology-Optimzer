@@ -1,11 +1,13 @@
 """Exercise the print inspector and verify the downloaded binary, including the bed offset."""
 from browser import main, ROOT
-import time, base64, tempfile, struct
+import time, json, base64, tempfile, struct
 from pathlib import Path
 
 def inspect(cdp,js):
     folder=Path(tempfile.gettempdir(),'FormaTests')
     folder.mkdir(exist_ok=True)
+    example=json.loads((ROOT/'examples'/'Cantilever.json').read_text(encoding='utf8'))
+    expected=84+50*example['triangles']
 
     def wait(expr, seconds=50):
         start=time.monotonic()
@@ -39,7 +41,7 @@ def inspect(cdp,js):
     assert js("$('standPlot').querySelector('circle') && $('standPlot').innerHTML!==$('bedPlot').innerHTML")
     js("const uprightText=$('standStatus').textContent; orient('+Z')")
     assert js("$('standPlot').innerHTML===$('bedPlot').innerHTML")
-    assert js("$('standStatus').textContent===uprightText && $('overhangStatus').textContent.includes('4,453')")
+    assert js("$('standStatus').textContent===uprightText && $('overhangStatus').textContent.includes(pretty(result.build.upright.overhang)+' mm²')")
     js("$('flipView').click()")
     assert js("bedView.el>0 && result.mesh===beforePrintMesh && !worker")
     screen('print-mobile',390,844)
@@ -53,9 +55,9 @@ def inspect(cdp,js):
         for _ in range(150):
             time.sleep(.1)
             files=list(Path(out).glob('*-print-+X.stl'))
-            if files and files[0].stat().st_size==84+50*116500: break
+            if files and files[0].stat().st_size==expected: break
         data=files[0].read_bytes()
-        assert len(data)==84+50*struct.unpack_from('<I',data,80)[0]==84+50*116500
+        assert len(data)==84+50*struct.unpack_from('<I',data,80)[0]==expected
         lo=[float('inf')]*3
         hi=[0]*3
         for face in struct.iter_unpack('<12fH',data[84:]):
