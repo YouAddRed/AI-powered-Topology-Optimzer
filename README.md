@@ -12,7 +12,18 @@ A 200 N force still totals 200 N if you paint a wider strip. Each covered grid f
 
 ![Two painted forces on the front and top of the beam](Force-paint.png)
 
+## Check a finished shape on a finer grid
+
+Choose **Grid check** to solve the selected mesh again with half the cell width. Close it to stop. The check uses the existing fixtures and forces. Your STL stays the same. Compare movement, work, energy, stress and strain. Rotate the energy change map to find the regions most sensitive to grid size. **Why this shape?** includes the numbers in the downloaded report.
+
+The saved beam moved 0.01261 mm on its design grid and 0.01278 mm on the finer grid. Peak stress changed much more. Two grids alone cannot establish convergence. See [how this works](MODEL.md#finer-grid-check).
+
+![Grid check on the saved cantilever](Grid-check.png)
+
 ## Can the part stand up? How should it print?
+
+- Under **Print & balance**, choose **Require all to pass** if any thin wall sample should rule out a shape. Auto can try three adjustments around thin areas. Samples can miss small features.
+- In **Print check**, set the layer height. Red marks possible islands. If a balanced direction gives fewer starts, try it with one click. Confirm the actual toolpath in your slicer.
 
 [Open the print check](https://forma-topology.pages.dev/#print-check) and switch from **+X up** to **+Z up**. On the example beam, the orange area grows from 415 to 4,429 mm² at 45°. That area tells you where to inspect the layers. A slicer may bridge some of it. Support volume depends on the print settings.
 
@@ -98,6 +109,7 @@ To deploy a separate copy with [Cloudflare Pages Git integration](https://develo
 - [Model assumptions and limitations](MODEL.md)
 - [What the terms mean](GLOSSARY.md)
 - [Solver audit](AUDIT.md) and [replay design decision](docs/adr/0001-study-replay.md)
+- [Release checkpoint and next steps](CHECKPOINT.md)
 - [Workspace design rules](DESIGN.md)
 - [Rebuild and verification instructions](TESTING.md)
 

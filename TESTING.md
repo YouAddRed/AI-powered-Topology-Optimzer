@@ -27,6 +27,10 @@ The default suite checks a stretched bar against its analytical solution, load s
 
 Run `node tests/check.cjs paint` to check partial-face weights, overlapping strokes, total force and moment, shared nodes, work, the separate side case, invalid contacts and grid changes in all six face directions. Refining and restoring a patch must preserve its area and centroid on a matching grid. A missing recess must block the load.
 
+## Finer grid and wall checks
+
+Run `node tests/check.cjs refined verify build printing`. The tests recombine child volumes, check signed mesh volume and connectivity, preserve partial loads and their centroids, verify strain energy and reject missing supports. They cover a raised bridge foot, a change in layer height, wall reinforcement and an impossible wall rule. The grid browser check runs the saved cantilever, stops and restarts the worker, checks the maps and JSON and edits a force to invalidate results.
+
 ## Manufacturing checks
 
 The default suite includes `build`, `walls` and `printing`. Run those three alone to test the signed balance margin on an asymmetric bracket, a bridge with separate feet, a wedge at the cutoff angle, a part resting on an edge, six rotations and thin panels. The solve tests compare fixed nodes with and without a protected base, check the first occupied layer in both directions, and require a mounted beam that risks tipping upright to retain a different stable print position. They enforce the 0.1% allowance, fixed volume tolerance and movement limit.
@@ -75,6 +79,7 @@ On Windows with Python 3.10 or later and Chrome installed, run the browser test.
 
 ```text
 python tests/workspace.py
+python tests/gridcheck.py
 python tests/ui.py
 python tests/placement.py
 python tests/brush.py
