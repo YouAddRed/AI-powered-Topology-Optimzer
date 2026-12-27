@@ -103,7 +103,8 @@ def placement(cdp, js):
     button('compare')
     screen('forces-energy')
     assert js("!$('comparison').hidden && !$('heat').hidden && result.originalFields.energy.length===model.active.length")
-    with tempfile.TemporaryDirectory() as out:
+    # Chrome can still hold its download history open until the test profile closes.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as out:
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=out)
         button('export')
         button('report')

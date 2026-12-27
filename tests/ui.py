@@ -81,7 +81,8 @@ def ui(cdp,js):
     js("$('close').click();$('solid').click()")
     screen("phone",390,844)
     cdp("Emulation.setDeviceMetricsOverride",width=1380,height=880,deviceScaleFactor=1,mobile=False)
-    with tempfile.TemporaryDirectory() as out:
+    # Chrome can still hold its download history open until the test profile closes.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as out:
         cdp("Browser.setDownloadBehavior",behavior="allow",downloadPath=out)
         js("$('export').click()")
         expected=(ROOT/'examples'/'Cantilever.stl').read_bytes()

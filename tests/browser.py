@@ -58,7 +58,7 @@ def main(work):
             except subprocess.TimeoutExpired: proc.terminate(); proc.wait()
 
 def numerical(cdp,js):
-    for name in ['solid','geometry','optimize']:
+    for name in ['solid','geometry','build','optimize']:
         p = ROOT/'src'/(name+'.js')
         if p.exists(): js(p.read_text(encoding='utf8'))
     for name in sys.argv[1:] or ['solid']:
