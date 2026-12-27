@@ -42,7 +42,19 @@ A curved shape checked for connectivity, volume and response to the loads.
 
 **Selected design**
 
-The **candidate** used for the maps and exported STL. Auto picks the smoothest passing candidate within 1% of the best goal score.
+The **candidate** used for the maps and exported STL. Within 1% of the best goal score, Auto prefers a stable flat print position, passing wall samples, less steep surface area, then lower surface variation.
+
+**Footprint**
+
+The smallest convex outline enclosing every point touching the plane. It can span open space between separate feet. Flat contact area counts only the patches actually touching the plane.
+
+**Balance margin**
+
+The distance in millimeters from the projected center of mass to the nearest edge of the footprint. Positive is inside. Zero is on the edge. Negative means the part is expected to tip under its own weight.
+
+**Overhang area**
+
+Downward-facing surface past the chosen angle from vertical, excluding the first layer on the bed. It is measured in mm². A slicer determines how much support to generate.
 
 **Surface variation**
 

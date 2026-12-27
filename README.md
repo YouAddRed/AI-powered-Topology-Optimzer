@@ -1,8 +1,19 @@
 # Forma 3D
 
-[Open Forma 3D](https://forma-topology.pages.dev/) · [Watch the beam change](https://forma-topology.pages.dev/#replay) · [Energy](https://forma-topology.pages.dev/#energy-compare) · [Stress](https://forma-topology.pages.dev/#stress-compare) · [Strain](https://forma-topology.pages.dev/#strain-compare)
+[Open Forma 3D](https://forma-topology.pages.dev/) · [Inspect the print](https://forma-topology.pages.dev/#print-check) · [Watch the beam change](https://forma-topology.pages.dev/#replay) · [Energy](https://forma-topology.pages.dev/#energy-compare) · [Stress](https://forma-topology.pages.dev/#stress-compare) · [Strain](https://forma-topology.pages.dev/#strain-compare)
 
 Where can you take material out of a part, and how much more will it move? Place forces and supports on a solid, then compare several lighter versions under the same loads. The 3D finite element solver runs in your browser. Your model stays there too.
+
+## Can the part stand up? How should it print?
+
+[Open the print check](https://forma-topology.pages.dev/#print-check) and switch from **+X up** to **+Z up**. On the example beam, the orange area grows from 415 to 4,454 mm² at 45°. That area tells you where to inspect the layers. A slicer may bridge some of it. Support volume depends on the print settings.
+
+- If the part has to stand on its own, set **Print & balance → In use → Freestanding** before solving. Forma keeps the lowest occupied layer and requires a flat base with the center of mass inside the footprint when +Z points up. Use **Mounted** for parts that rely on fasteners. Either way, the blue fixed supports still describe the structural calculation.
+- Set an angle from vertical and a wall target for your printer. The starting values are 45° and 1.2 mm. Open **Print check** after the run and drag the part to look underneath. Blue shows bed contact, orange shows steep undersides and pink marks faces with thin samples.
+- Compare the two dots. One shows the projected center of mass in the print position. The other shows it upright. The check assumes a rigid, uniformly dense solid on a level surface under its own weight. A push, a payload or uneven infill can change the result.
+- **Save print STL** places the selected orientation on the bed at Z = 0. **Export STL** keeps the study coordinates. Neither adds supports. Inspect the toolpaths for missing walls, bridges, adhesion and clearance before printing.
+
+![Print preview with the projected center of mass on the print bed and in the upright position](Print-check.png)
 
 ## Watch a finished study
 
@@ -16,7 +27,7 @@ The intermediate shapes are visual approximations. **Export STL** always saves t
 - **Limit movement** takes a distance in millimeters. The search starts with the lightest tested shape that meets it. Forma checks the average movement of each loaded patch along its force, including the separate side case if enabled. If none passes, the app reports the smallest movement it found and leaves export off.
 - **Keep a set percentage** is useful when you have a volume allowance. Pick a whole percentage up to 80%. The minimum starts at 12% and rises when the contacts take up more space.
 
-**Auto** checks all five curves at each target. It takes longer, especially on fine grids. When designs score within 1% of the best, Forma favors a smoother contour. A movement limit still holds, and fixed volume keeps its original tolerance. To skip the trade-off, choose a specific curve under **Solver settings**.
+**Auto** checks five curves at each target, then tries moving material, smoothing the surface and reducing unsupported regions. Within 1% of the best score it favors a balanced print position, passing wall samples, fewer steep faces and smoother contours, in that order. Movement limits still hold, and fixed volume keeps its original tolerance. Choose a specific curve under **Solver settings** to skip the refinements and the 1% allowance.
 
 Open **Why this shape?** to compare the actual volumes and movements, see skipped trials and save the study as JSON. These are estimates for the tested designs. A point elsewhere on the part can move farther.
 
@@ -36,12 +47,10 @@ Open **Forma3D.html** in a current desktop browser. The app runs locally. The HT
    - The face and position sliders move the selected force. Changing dimensions or resolution projects each force onto its chosen face and resets picked supports. Check the new locations before running.
 3. Open **Material** to choose approximate elastic properties or enter your own values in MPa.
 4. Pick a **Design goal**. For a first run, try a 24 or 32 cell grid. **Solver settings** shows the smoothing radius in millimeters. It follows the part size and grid spacing. Measure thin walls on the finished shape separately.
-5. Choose **Run optimization**. Track the iteration count and compliance while the solver works. After the iterations, watch the counter as Forma checks each curve and tests two adjustments. You can stop a run at any time.
+5. Choose **Mounted** or **Freestanding** in **Print & balance**, then click **Run optimization**. Track the iteration count and compliance while the solver works. You can stop a run at any time.
 6. Select **Compare** and drag the divider to reveal the original grid on the left and the optimized shape on the right. Both views rotate and zoom together. Use the arrow keys to move the divider and double-click it to recenter.
-7. Choose **Energy** for strain energy per cell, **Stress** for von Mises stress, or **Strain** for the largest absolute principal strain. Red marks the top of the display scale. **Auto** checks all five curves at each target. It takes longer, especially on fine grids. When designs score within 1% of the best, Forma favors a smoother contour. A movement limit still holds, and fixed volume keeps its original tolerance. To skip the trade-off, choose a specific curve under **Solver settings**.
-
-Open **Why this shape?** for the values before and after optimization.
-8. Repeat at a higher resolution to check that important members remain connected. Select **Export STL** to save the selected solid. Export before changing settings. Edits clear the result.
+7. Choose **Energy** for strain energy per cell, **Stress** for von Mises stress, or **Strain** for the largest absolute principal strain. Red marks the top of the display scale. Open **Why this shape?** for the values before and after optimization.
+8. Open **Print check**. Compare orientations and check any highlighted faces. Repeat at a higher resolution to check that important members stay connected. Save the STL before changing settings. Edits clear the result.
 
 Use the circular arrow next to **Set up your part** to restore the example. While you rotate or zoom a dense result, the viewer displays a lighter preview. At rest, the viewer and STL export use the full mesh.
 

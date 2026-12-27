@@ -19,13 +19,23 @@ node tests/check.cjs
 node tests/check.cjs refine
 node tests/check.cjs presets
 node tests/check.cjs fine
+node tests/check.cjs build walls printing
+node tests/inspection.cjs
 ```
 
 The default suite checks a stretched bar against its analytical solution, load scaling, an off-axis compliance derivative, five reconstructed volumes, STL round trips, simultaneous forces, cancellation and a separate side case. It also compares the automatic choice with the recorded scores, exercises a movement limit that can be met and one that cannot, verifies fixed volume, and checks the contact-dependent lower bound, smoothing radius and surface replay. The refinement suite checks the accepted volume and compliance against the original winner, verifies that the signed work of the individual forces sums to the combined compliance, and reproduces the final surface from the saved field. The preset checks also test a deliberately disconnected coarse import. The fine case runs a 64 × 16 × 20 bridge grid.
 
+## Manufacturing checks
+
+The default suite includes `build`, `walls` and `printing`. Run those three alone to test the signed balance margin on an asymmetric bracket, a bridge with separate feet, a wedge at the cutoff angle, a part resting on an edge, six rotations and thin panels. The solve tests compare fixed nodes with and without a protected base, check the first occupied layer in both directions, and require a mounted beam that risks tipping upright to retain a different stable print position. They enforce the 1% allowance, fixed volume tolerance and movement limit.
+
+With the 16-cell cantilever, 12 iterations and a 0.0255 mm movement limit, the mounted candidate kept 30.00% and moved 0.02549 mm. Its upright margin was −24.04 mm. Turning on Freestanding for the same fixture and force changed the feasible designs. The selected candidate kept 55.00%, moved 0.01206 mm and had a +13.59 mm upright margin. The 1% rule compares choices inside each study. Requiring a base can cost substantially more material.
+
+`tests/inspection.cjs` reconstructs the saved surface, checks all print metrics against the study and times seven runs after two warmups. On the 116,500-triangle example with Node 24.22.3 on Windows, median times were 26.02 ms for the six directions (22.05 to 41.15), 38.55 ms for the wall scan (33.50 to 66.27) and 12.04 ms for one rotation and face classification (9.55 to 13.87). These timings exclude reconstruction, solving, canvas rendering and download.
+
 ## Curve selection and solver benchmark
 
-The selection suite includes a 16-cell beam with 12 iterations and a 0.0255 mm movement limit. The previous search kept 41.97% of the material. Checking all five curves finds a passing Bézier contour at 30.00%. A second study with two simultaneous forces and a separate side case checks that a movement improvement can qualify even when total compliance rises. The suite also compares the exported surface with every valid score inside the 1% allowance and checks energy conservation.
+The original selection suite runs with print preferences disabled. It includes a 16-cell beam with 12 iterations and a 0.0255 mm movement limit. The previous search kept 41.97% of the material. Checking all five curves finds a passing Bézier contour at 30.00%. A second study with two simultaneous forces and a separate side case checks that a movement improvement can qualify even when total compliance rises. The suite also compares the exported surface with every valid score inside the 1% allowance and checks energy conservation.
 
 To time the linear solver change, use a Git checkout containing the previous release and run `node tests/benchmark.cjs`. It loads the earlier elasticity code from `ebde6a3` and holds the rest of the current search fixed. It alternates five runs per version in one Node process. Each time covers constructing and solving a 24-cell, 24-iteration beam study, all 27 trials and the result maps. It excludes startup and rendering. Every result must match exactly, including the displacement-derived fields, STL geometry, solver steps and history.
 
@@ -39,6 +49,7 @@ On Windows with Python 3.10 or later and Chrome installed, run the browser test.
 python tests/ui.py
 python tests/placement.py
 python tests/replay.py
+python tests/manufacture.py
 ```
 
 The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. It checks the chosen row in the report, the narrow layout, the manual volume range, and export behavior when a movement limit succeeds or fails. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
@@ -46,6 +57,8 @@ The UI test opens a temporary profile, checks the example download against the s
 The input checks distinguish separate bodies across a sub-cell gap from a hollow part and translate a distant ASCII input back to the origin without changing the grid. They reject open and duplicate triangles, test supports on half-cell boundaries and prevent force patches from crossing slots. They distinguish roundoff from a small real force. The field tests cover tension, shear, uniform expansion, rigid rotation, a separate load case, voids, strain energy and a failed leading curve.
 
 The replay test cancels force placement during playback and checks that the timeline remains usable. It also checks distinct intermediate shapes, pause, scrubbing, skip, full playback and the three shared color scales. It stops a run after several iterations, then solves a real imported STL, checks that playback begins on its source triangles and ends on its selected mesh, edits the load, and repeats a run with reduced motion.
+
+The manufacturing test opens `#print-check`, compares the two footprint diagrams, changes direction without starting a solver, checks the 320 and 390 pixel layouts and reads the binary download. It also solves a freestanding study, switches direction over thin spots and checks that an edit clears the result. To validate the downloaded copy independently, append `-- "%TEMP%/FormaTests/Oriented.stl"` to the Blender command below in Command Prompt.
 
 The energy checks compare the original field against a separate full-solid solve. The browser test checks both canvases for heatmap colors, switches back to solid shading, checks the divider position and opens the `#energy-compare` example. The placement test exports a two-force study while both heatmaps are visible.
 
