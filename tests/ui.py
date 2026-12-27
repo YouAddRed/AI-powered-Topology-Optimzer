@@ -57,6 +57,10 @@ def ui(cdp,js):
       return count>rgba.length/4000
     }""")
     assert js("hasHeat('original') && hasHeat('scene')")
+    js("$('strain').click()")
+    screen("strain-narrow-desktop",861,744)
+    assert js("$('heat').getBoundingClientRect().right < $('fixtures').getBoundingClientRect().left")
+    screen("strain-desktop",1440,920)
     js("$('solid').click()")
     screen("solid-again")
     assert js("!$('comparison').hidden && $('heat').hidden && !hasHeat('original') && !hasHeat('scene')")
@@ -65,6 +69,9 @@ def ui(cdp,js):
     assert js("""$('modal').open && document.querySelectorAll('#contents tbody tr').length===result.results.filter(r=>!r.error).length &&
         document.querySelectorAll('tr.best').length===1 && new Set(result.results.filter(r=>!r.error).map(r=>r.target)).size>=3""")
     screen('why')
+    assert js("$('tradeoff').textContent.includes('1%') && result.choice.penalty<=.01")
+    js("document.querySelector('#trials summary').click()")
+    assert js("document.querySelector('#trials tr.best small').textContent.includes('Selected')")
     screen('why-mobile',390,844)
     assert js("$('modal').scrollWidth <= $('modal').clientWidth")
     screen('why-narrow',320,730)

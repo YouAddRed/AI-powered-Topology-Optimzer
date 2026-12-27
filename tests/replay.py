@@ -34,6 +34,13 @@ def replay(cdp, js):
        }
        click('play');snap(0)""")
     assert js("view.mesh===originalMesh() && $('play').getAttribute('aria-label')==='Play replay'")
+    for tool in ('moveForce','addForce'):
+        js(f"snap(320);click('{tool}');click('done')")
+        assert js("!$('playback').hidden && !!player && $('scrub').value==='320'"), "Replay lost on cancel"
+        js("click('play')")
+        wait("Number($('scrub').value)>330")
+        js("click('play')")
+    js("snap(0)")
     screen('replay-start')
     images=set()
     for pos in [160,320,460,650,920]:
@@ -87,14 +94,15 @@ def replay(cdp, js):
     field=cdp("DOM.querySelector",nodeId=doc,selector="#file")['nodeId']
     cdp("DOM.setFileInputFiles",nodeId=field,files=[str(ROOT/'examples'/'Cantilever.stl')])
     wait("$('preset').value==='custom' && !$('run').disabled")
-    assert js("view.mesh.indices.length===116808*3 && !view.mesh.voxels")
+    facets=int.from_bytes((ROOT/'examples'/'Cantilever.stl').read_bytes()[80:84],'little')
+    assert js(f"view.mesh.indices.length==={facets}*3 && !view.mesh.voxels")
     js("change('iterations',14)")
     wait("!$('run').disabled && config.iterations===14")
     js("click('run')")
     wait("!worker",85)
     assert js("!!result && !$('playback').hidden && iterationHistory.length===14")
     js("snap(0)")
-    assert js("view.mesh.indices.length===116808*3")
+    assert js(f"view.mesh.indices.length==={facets}*3")
     screen('replay-import-start')
     js("snap(440)")
     screen('replay-import-mid')

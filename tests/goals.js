@@ -8,18 +8,18 @@
   const choices=r.results.filter(row=>!row.error)
   if(new Set(choices.map(x=>x.target)).size<3) throw Error('Too few material amounts checked')
   const efficiencyCost=x=>x.volumeFraction*x.compliance
-  if(choices.some(x=>efficiencyCost(x)<efficiencyCost(r))) throw Error('Missed the best stiffness per volume')
+  if(choices.some(x=>1.01*efficiencyCost(x)<efficiencyCost(r))) throw Error('Exceeded the efficiency allowance')
   const limit=choices.map(x=>x.movement).sort((a,b)=>a-b)[Math.floor(choices.length/2)]
   const constrained=optimize(m,{...base,goal:'movement',limit})
   if(!(constrained.movement<=limit)) throw Error('Movement limit exceeded')
-  if(constrained.results.some(x=>x.movement<=limit && x.volumeFraction<constrained.volumeFraction))
+  if(constrained.results.some(x=>x.movement<=limit && 1.01*x.volumeFraction<constrained.volumeFraction))
     throw Error('Passed over a lighter feasible shape')
   let failed=false
   try {optimize(m,{...base,goal:'movement',limit:1e-10})}
   catch(error){failed=error.message.includes('mm')}
   if(!failed) throw Error('Unattainable movement limit needs a clear message')
   const manual=optimize(m,{...base,goal:'volume',fraction:.4})
-  if(manual.results.length!==5 || Math.abs(manual.volumeFraction-.4)>.0025) throw Error('Fixed volume changed')
+  if(manual.results.filter(x=>!x.variant).length!==5 || Math.abs(manual.volumeFraction-.4)>.0025) throw Error('Fixed volume changed')
   for(const result of [r,constrained,manual]) {
     if(result.movement!==Math.max(...result.cases.map(k=>k.deflection))) throw Error('Wrong displacement')
     const replay=surface(m,result.density,result.curve,result.fraction)

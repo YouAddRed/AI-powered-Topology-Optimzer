@@ -50,5 +50,15 @@
   rho.fill(1)
   f[f.length-1]=-2*F
   near(test(rho),bending*4)
+  // Alternate partial and full grids on the same solver, just as contour trials do.
+  const sample=Float64Array.from(u,(_,i)=>Math.sin(i*.07))
+  const product=new Float64Array(u.length)
+  for(const empty of [true,false,true]) {
+    const scales=Float64Array.from(rho,(_,i)=>empty && i%3!==1 ? 0 : 1)
+    flex.assemble(scales)
+    flex.multiply(sample,product)
+    const work=flex.energies(sample).reduce((sum,e,i)=>sum+e*scales[i],0)
+    near(dot(product,sample),work)
+  }
   return result
 })()

@@ -51,12 +51,29 @@ def placement(cdp, js):
         mouse('mouseReleased',x+34,y-18)
         frame()
 
+    js("""function change(id,v){$(id).value=v;$(id).dispatchEvent(new Event('input',{bubbles:true}))}
+        change('preset','stand');change('force',0);change('force',.5)""")
+    wait("!$('run').disabled && model.loads[0].magnitude===.5")
+    assert js("model.loads[0].vector.join()==='0.5,0,0'"), "Decimal input redirected F1"
+    js("change('preset','bridge');view.reset(Math.PI/2,1.55)")
+    frame()
+    button('fitView')
+    assert js("""[0,160].every(x=>[0,55].every(z=>{
+        const y=view.project(x,0,z)[1]
+        return y>=0 && y<=$('scene').clientHeight
+    }))"""), "Fit clipped the bridge"
+    button('placeForce')
+    js("change('iterations','')")
+    wait("!model")
+    assert js("$('moveForce').disabled && $('addForce').disabled && !view.hit")
+    button('restore')
+    button('placeForce')
     drag_force(0)
     assert js("model.loads[0].vector[0]<0 && model.loads[0].vector[2]<-200 && $('export').disabled")
     button('undoPoint')
+    button('done')
     assert js("model.loads[0].vector.join()==='0,0,-200'")
-    js("""function change(id,v){$(id).value=v;$(id).dispatchEvent(new Event('input',{bubbles:true}))}
-        change('force',0)""")
+    js("change('force',0)")
     wait("!!model?.issue && $('run').disabled && !!view.mesh")
     js("change('force',200);change('resolution',16);change('iterations',15)")
     wait("!$('run').disabled && config.resolution===16")

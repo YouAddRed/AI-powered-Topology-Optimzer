@@ -14,6 +14,28 @@
     try { readSTL(writeSTL({...box,indices})) } catch { rejected=true }
     check(rejected,'accepted missing or duplicate face')
   }
+  function pair(outer,other,shift,reverse=false) {
+    const indices=other.indices.map(i=>i+8)
+    if(reverse) indices.reverse()
+    return readSTL(writeSTL({
+      positions:Float32Array.from([...outer.positions,...other.positions.map((x,i)=>x+shift[i%3])]),
+      indices:Uint32Array.from([...outer.indices,...indices])
+    }))
+  }
+  const left=cube(7.8,8,8)
+  let disconnected=false
+  try { designGrid({...defaults,resolution:16},pair(left,left,[8.2,0,0])) }
+  catch(error) { disconnected=error.message.includes('separate solids') }
+  check(disconnected,'a sub-cell gap connected two bodies')
+  const hollow=pair(box,cube(5,5,5),[2.5,2.5,2.5],true)
+  check(designGrid({...defaults,resolution:16},hollow).total===4096-512,'lost the enclosed void')
+  const prism=cube(32,5.51,5.51)
+  const ascii=offset=>{
+    const lines=Array.from(prism.indices,i=>'vertex '+Array.from(prism.positions.slice(3*i,3*i+3),v=>v+offset).join(' '))
+    return readSTL(new TextEncoder().encode(lines.join('\n')).buffer)
+  }
+  const near=voxelize(ascii(0),32),far=voxelize(ascii(1000000),32)
+  check(near.ny===far.ny && near.nz===far.nz && near.active.every((x,i)=>x===far.active[i]),'translation changed the grid')
   for(const [dims,support,axis] of [[[10.25,16,8],'right',0],[[16,10.25,8],'back',1]]){
     const c={...defaults,resolution:32,support,face:'-X'}
     const grid=designGrid(c,readSTL(writeSTL(cube(...dims))))
