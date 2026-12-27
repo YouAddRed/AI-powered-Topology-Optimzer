@@ -4,6 +4,14 @@
 
 Where can you take material out of a part, and how much more will it move? Place forces and supports on a solid, then compare several lighter versions under the same loads. The 3D finite element solver runs in your browser. Your model stays there too.
 
+## Draw where a force acts
+
+[Open the beam with the brush ready](https://forma-topology.pages.dev/#paint). Drag across the beam where a load touches it. The first stroke replaces the original contact. Keep drawing to extend the area, or choose **Erase** to trim it. The readout shows how much surface you covered in mm².
+
+A 200 N force still totals 200 N if you paint a wider strip. Each covered grid face gets a share proportional to the area you painted. Going over the same spot twice has no extra effect. For another force with its own direction and magnitude, choose **Done**, then **+ Force** and drag again.
+
+![Two painted forces on the front and top of the beam](Force-paint.png)
+
 ## Can the part stand up? How should it print?
 
 [Open the print check](https://forma-topology.pages.dev/#print-check) and switch from **+X up** to **+Z up**. On the example beam, the orange area grows from 415 to 4,454 mm² at 45°. That area tells you where to inspect the layers. A slicer may bridge some of it. Support volume depends on the print settings.
@@ -39,14 +47,15 @@ Open **Why this shape?** to compare the actual volumes and movements, see skippe
 
 Open **Forma3D.html** in a current desktop browser. The app runs locally. The HTML file includes the solver, viewer, and a completed example.
 
-1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Use **Original** to inspect the input, then **Move F1** to see the grid used for placement.
+1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Use **Original** to inspect the input, then **Paint F1** to see the grid used for placement.
 2. Set forces and supports on the model. Drag the part to orbit and scroll to zoom.
-   - Select **Move F1** and click a surface on the original grid. The preview gives the contact coordinates in millimeters.
-   - Choose **+ Force** and click each additional location. Each new force starts with the selected vector. All numbered forces act together. Choose **Done** or press Escape when finished.
-   - Drag an orange dot to change its force in the current view. The arrow points from the dot toward the load patch. Rotate the part to edit from a different angle. For exact forces, enter signed X, Y and Z components in newtons under **Applied forces**. Select a row to change its magnitude or position. Use **×** to remove it.
+   - Choose **Paint F1** and drag with a mouse or finger. The brush size is in screen pixels. Zoom in for finer work. Drag on the background or hold Shift and drag to rotate while painting.
+   - Use **Move F1** to replace a painted area with a single round contact. The preview shows the coordinates in millimeters.
+   - Choose **+ Force** and drag to paint another load or click for a round contact. It starts with the selected force vector. All numbered forces act together. Choose **Done** or press Escape to leave the tool.
+   - Drag a force label to adjust its vector in the current view. The icon shows direction. The dot marks the center of the loaded area. Rotate the part if a label says **back**. For exact values, enter signed X, Y and Z components in newtons under **Applied forces**. Select a row to edit that force or use **×** to remove it.
    - Select **Fix points**. The first click replaces the preset support. Click again elsewhere to add another numbered blue support. Click a blue patch to remove it. Removing the last point restores the preset.
-   - Use **Undo** to reverse a placement, removal or drag. Adjust **Contact diameter** under **Supports & contacts** to resize all patches. Keep loads and supports apart.
-   - The face and position sliders move the selected force. Changing dimensions or resolution projects each force onto its chosen face and resets picked supports. Check the new locations before running.
+   - Use **Undo** to reverse a stroke, placement, removal or drag. **Point diameter** under **Supports & contacts** sizes round contacts and picked supports. Keep forces away from fixed points.
+   - Changing dimensions or resolution resamples the paint, moves round contacts to the nearest exposed surface on the chosen side and resets picked supports. Check the areas and positions before running. If a painted surface disappears, restore the previous grid or paint again.
 3. Open **Material** to choose approximate elastic properties or enter your own values in MPa.
 4. Pick a **Design goal**. For a first run, try a 24 or 32 cell grid. **Solver settings** shows the smoothing radius in millimeters. It follows the part size and grid spacing. Measure thin walls on the finished shape separately.
 5. Choose **Mounted** or **Freestanding** in **Print & balance**, then click **Run optimization**. Track the iteration count and compliance while the solver works. You can stop a run at any time.

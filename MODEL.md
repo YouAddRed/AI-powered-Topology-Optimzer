@@ -51,15 +51,29 @@ The saved report puts the settings in `config.build`, the selected shape’s six
 
 The model uses millimeters, newtons, and MPa. It assumes a homogeneous isotropic material, linear elasticity, and small displacements. The material presets are approximate examples.
 
-Blue supports constrain all three translations at the nodes of each selected cell face. For each numbered force the solver splits its signed XYZ vector evenly across its orange faces. Each face shares its load equally among its four nodes. Forces add at shared nodes. All numbered forces act simultaneously. Opposing forces at different points can bend or twist the part even when the net force is zero. The solver rejects a case that cancels at every node and rejects loads that share nodes with a support.
+Blue supports constrain all three translations at the nodes of each selected cell face. Forces add at shared nodes. All numbered forces act simultaneously. Opposing forces at different points can bend or twist the part even when the net force is zero. The solver rejects a case that cancels at every node and rejects loads that share nodes with a support.
+
+### Painted forces
+
+A brush stroke sweeps a screen-space circle over the visible faces of the design grid. Each exposed face has 8 × 8 equal-area samples. A stroke adds or erases samples. Repeated passes over one sample count once per force. One sample represents 1/64 of the squared grid spacing. On a curved or inclined STL the staircase of grid faces can overestimate physical area. Check the contact again on a finer grid.
+
+The input vector is the **total** force in global coordinates. Each painted sample receives an equal fraction, even when a stroke wraps around an edge. Direction stays constant across the patch. This represents uniform traction along the chosen vector. A pressure that follows the local normal would be a different load.
+
+At local sample coordinates `(u,v)`, the four corner weights are `(1-u)(1-v)`, `u(1-v)`, `(1-u)v` and `uv`. They preserve both the total force and the turning moment about the origin of the sampled patch. A fully covered face gives each corner a quarter. Any covered cell stays reserved during the search. Partial coverage refines the force distribution within an element. It does not refine the displacement mesh.
+
+In the JSON report, `paintedAreas` gives the area, face count and centroid in millimeters for each painted force. Each `config.loads` entry with paint carries its own `paintGrid` dimensions and `paint` list. A triple holds the face code and two unsigned 32-bit masks. The code is `6*(x + nx*(y + ny*z)) + side`, with sides −X, +X, −Y, +Y, −Z, +Z numbered 0 through 5. Sample bits run across the next axis and then the remaining axis in cyclic XYZ order, starting at the low bit of the first mask. Paint takes precedence over the remembered position sliders.
+
+Changing the grid resamples the original footprint in normalized coordinates onto same-facing surfaces within one target cell of the old plane. Tiny marks can disappear when coarsening. A missing surface or an entirely lost patch blocks solving. Reverting the grid restores the original mask until another stroke changes it.
+
+### Round contacts and load cases
 
 The optional side case applies the selected fraction of F1's magnitude at F1 alone. It acts along +Y, or +X when the absolute Y component of F1 exceeds both other components. This case has its own equilibrium solve.
 
-A mouse pick records the visible cell and its outward face on the original voxel grid. Each patch grows across connected, exposed faces in that plane. A recess or gap can clip the patch. The coordinate readout identifies the selected face center. The arrow points to the centroid of the loaded faces. The position sliders instead target the nearest exposed patch from the selected side of the bounding box.
+A single click records the visible cell and its outward face on the original voxel grid. A round contact grows across connected exposed faces in that plane. A recess or gap can clip it. The position sliders target the nearest exposed patch from the chosen side of the bounding box. The solver splits the vector evenly over the selected whole faces.
 
-Patch diameter is a fraction of the shorter grid dimension in the plane of the face. The patch changes in whole cell increments. The study report stores picks in `config.points` as zero-based cell coordinates and signed axis labels. The first picked support replaces the preset. The first pick always covers at least one cell face.
+Point diameter is a fraction of the shorter grid dimension in the plane of the face. A picked contact covers at least one face. The report stores force positions in `config.loads` and picked supports in `config.points.supports` as zero-based cell coordinates and signed axis labels. The first picked support replaces the preset.
 
-Dragging the dot at an arrow's tail changes the two components in the viewing plane and preserves the component pointing toward the camera, subject to rounding. Arrow lengths scale nonlinearly to keep the handles visible. Use the numbers for exact magnitudes.
+The dot on a force label marks its area-weighted centroid. For a curved or disconnected patch this point can lie outside the painted area. Dragging the label changes the two components in the viewing plane and preserves the component pointing toward the camera, subject to rounding. Use the numeric fields for exact magnitudes.
 
 For each patch the solver averages the displacement along its force direction using the same nodal weights as the load. The report retains the sign, so a negative value indicates motion against the force. The main deflection readout is the largest absolute value across these patches. Other points on the part may move farther.
 

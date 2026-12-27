@@ -16,6 +16,10 @@ The small cubes used to approximate the **starting part** for analysis. A thin f
 
 An area where a force acts or a support holds the part fixed.
 
+**Painted contact**
+
+The part of the design grid covered by one force’s brush strokes. Each face carries a share of the total force based on how much of it is painted. Overlapping strokes count once.
+
 **Load case**
 
 A group of forces that act at the same time. The numbered forces share one case. An optional side force acts separately.
