@@ -29,7 +29,31 @@ Run `node tests/check.cjs paint` to check partial-face weights, overlapping stro
 
 ## Finer grid and wall checks
 
-Run `node tests/check.cjs refined verify build printing`. The tests recombine child volumes, check signed mesh volume and connectivity, preserve partial loads and their centroids, verify strain energy and reject missing supports. They cover a raised bridge foot, a change in layer height, wall reinforcement and an impossible wall rule. The grid browser check runs the saved cantilever, stops and restarts the worker, checks the maps and JSON and edits a force to invalidate results.
+Run `node tests/check.cjs refined adaptive verify build printing`. The tests recombine child volumes, check signed mesh volume and connectivity, preserve partial loads and their centroids, verify strain energy and reject missing supports. They cover a raised bridge foot, a change in layer height, wall reinforcement and an impossible wall rule. The grid browser check runs the saved cantilever, stops and restarts the worker, checks the maps and JSON and edits a force to invalidate results.
+
+## Adaptive grid benchmark
+
+Use a separate process for each case. The benchmark times geometry integration and verification. It excludes reconstructing the example or optimizing the bridge. Process peak memory includes setup.
+
+```text
+node tests/grid-benchmark.cjs beam uniform
+node tests/grid-benchmark.cjs beam adaptive
+node tests/grid-benchmark.cjs bridge uniform
+node tests/grid-benchmark.cjs bridge adaptive
+```
+
+On Windows with Node 24.22.3, the beam times and peak working sets below are medians of three runs per method. The bridge has one run per method. Times vary with other work on the machine.
+
+| Shape and method | Elements | Independent nodes | Movement (mm) | Time (s) | Process peak (MiB) |
+|---|---:|---:|---:|---:|---:|
+| Beam, full | 29,596 | 38,273 | 0.01277700 | 41.27 | 134.8 |
+| Beam, adaptive | 18,378 | 21,656 | 0.01276548 | 17.16 | 104.3 |
+| Bridge, full | 61,332 | 69,012 | 0.000738562 | 36.40 | 203.2 |
+| Bridge, adaptive | 37,511 | 40,173 | 0.000738509 | 15.58 | 138.5 |
+
+The adaptive movement differs from the full grid by 0.0901% on the beam and 0.0071% on the bridge. These are observations on two fixtures. They do not bound the error on a new part or apply to stress peaks. The bridge uses 20,480 design cells and 163,840 samples. Only the offline benchmark bypasses the browser’s full-grid size limit for this reference.
+
+The operator tests compare projected forces component by component with the full matrix, including mixed cells, fixed nodes and sparse tips. Other checks cover force and moment balance, two load cases, total energy, missing contacts and the 64,000-cell sampling boundary. The browser tests cancel and switch workers, rotate the maps and check both summaries survive JSON export.
 
 ## Manufacturing checks
 
@@ -85,6 +109,8 @@ python tests/placement.py
 python tests/brush.py
 python tests/replay.py
 python tests/manufacture.py
+python tests/filament.py
+python tests/compare.py
 ```
 
 The workspace test checks six viewport sizes, offline fonts, reduced motion, full-width model inspection and restoration of Compare. The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. It checks the chosen row in the report, the narrow layout, the manual volume range, and export behavior when a movement limit succeeds or fails. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
@@ -95,7 +121,9 @@ The input checks distinguish separate bodies across a sub-cell gap from a hollow
 
 The replay test cancels force placement during playback and checks that the timeline remains usable. It also checks distinct intermediate shapes, pause, scrubbing, skip, full playback and the three shared color scales. It stops a run after several iterations, then solves a real imported STL, checks that playback begins on its source triangles and ends on its selected mesh, edits the load, and repeats a run with reduced motion.
 
-The manufacturing test opens `#print-check`, compares the two footprint diagrams, changes direction without starting a solver, checks the 320 and 390 pixel layouts and reads the binary download. It also solves a freestanding study, switches direction over thin spots and checks that an edit clears the result. To validate the downloaded copy independently, append `-- "%TEMP%/FormaTests/Oriented.stl"` to the Blender command below in Command Prompt.
+The comparison test switches between alternatives, checks both sets of solved fields against the shared color scale and downloads an independent STL. The filament test switches wall modes, reloads stored settings, checks invalid inputs and sends the derived thickness through the optimizer. It checks layer height and the solid mass estimate after solving.
+
+The manufacturing test opens `#print-check`, compares the two footprint diagrams, changes direction without starting a solver, checks the 320 and 390 pixel layouts and reads the binary download. It checks an off-axis export against the preview bounds, a single-point contact and the return to an axial print position. It also solves a freestanding study, switches direction over thin spots and checks that an edit clears the result. To validate the downloaded copy independently, append `-- "%TEMP%/FormaTests/Oriented.stl"` to the Blender command below in Command Prompt.
 
 The energy checks compare the original field against a separate full-solid solve. The browser test checks both canvases for heatmap colors, switches back to solid shading, checks the divider position and opens the `#energy-compare` example. The placement test exports a two-force study while both heatmaps are visible.
 

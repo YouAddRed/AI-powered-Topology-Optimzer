@@ -12,16 +12,29 @@ A 200 N force still totals 200 N if you paint a wider strip. Each covered grid f
 
 ![Two painted forces on the front and top of the beam](Force-paint.png)
 
+## Compare two designs under the same loads
+
+Open **Why this shape? → Compare designs in 3D** after an Auto run or on the saved beam. Choose an alternative and move the slider to reveal each shape. Compare energy, stress or strain on a shared scale. **Save alternative STL** downloads a separate file. Your original selection stays put.
+
+The solver keeps up to two other passing designs. One has the next best score. The other has less overhang without more movement, or a smoother surface if no such print option qualifies. The comparison tells you when an alternative falls outside Auto’s 0.1% range.
+
+![Comparing the selected beam with another solved surface](Compare-designs.png)
+
 ## Check a finished shape on a finer grid
 
-Choose **Grid check** to solve the selected mesh again with half the cell width. Close it to stop. The check uses the existing fixtures and forces. Your STL stays the same. Compare movement, work, energy, stress and strain. Rotate the energy change map to find the regions most sensitive to grid size. **Why this shape?** includes the numbers in the downloaded report.
+Choose **Grid check** to solve the selected mesh again under the same loads. Up to 20,000 starting cells you can switch between the full half-width grid and an adaptive check. For larger designs, Forma runs the adaptive check up to 64,000 starting cells, subject to memory limits. Close the window to stop. Your STL stays the same.
+
+Choose **Refined regions** in the adaptive view. Blue shows where the solver has added detail. Rotate the **Energy change** map to find areas most sensitive to grid size. If you run both checks, the window shows how far apart their movement estimates are. **Why this shape?** includes the numbers in the downloaded report.
 
 The saved beam moved 0.01261 mm on its design grid and 0.01278 mm on the finer grid. Peak stress changed much more. Two grids alone cannot establish convergence. See [how this works](MODEL.md#finer-grid-check).
 
 ![Grid check on the saved cantilever](Grid-check.png)
 
+[See the locally refined regions](Adaptive.png) · [Compare timings and movement](TESTING.md#adaptive-grid-benchmark)
+
 ## Can the part stand up? How should it print?
 
+- Under **Print & balance → Wall target**, choose **Filament lines**. Two 0.67 mm lines give a 1.34 mm target. Use your slicer’s line width if you know it. A blank width uses nozzle diameter as a rough estimate. **Save setup** keeps one setup, including the current elastic properties, in this browser. Choose **Use saved setup** on another part. Optional density estimates the mass of the solid model.
 - Under **Print & balance**, choose **Require all to pass** if any thin wall sample should rule out a shape. Auto can try three adjustments around thin areas. Samples can miss small features.
 - In **Print check**, set the layer height. Red marks possible islands. If a balanced direction gives fewer starts, try it with one click. Confirm the actual toolpath in your slicer.
 
@@ -32,6 +45,7 @@ In a [Bambu Studio comparison](TESTING.md#slicing-the-cantilever), an earlier ve
 - If the part has to stand on its own, set **Print & balance → In use → Freestanding** before solving. Forma keeps the lowest occupied layer and requires a flat base with the center of mass inside the footprint when +Z points up. Use **Mounted** for parts that rely on fasteners. Either way, the blue fixed supports still describe the structural calculation.
 - Set an angle from vertical and a wall target for your printer. The starting values are 45° and 1.2 mm. Open **Print check** after the run and drag the part to look underneath. Blue shows bed contact, orange shows steep undersides and pink marks faces with thin samples.
 - Compare the two dots. One shows the projected center of mass in the print position. The other shows it upright. The check assumes a rigid, uniformly dense solid on a level surface under its own weight. A push, a payload or uneven infill can change the result.
+- Try an angle in **Print check**. Tilt around the bed’s X axis first, then Y. Contact, balance, overhang and possible islands follow the preview. Changing sides clears both angles. This does not change the load study.
 - **Save print STL** places the selected orientation on the bed at Z = 0. **Export STL** keeps the study coordinates. Neither adds supports. Inspect the toolpaths for missing walls, bridges, adhesion and clearance before printing.
 
 ![Print preview with the projected center of mass on the print bed and in the upright position](Print-check.png)

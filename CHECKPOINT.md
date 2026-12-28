@@ -1,16 +1,18 @@
 # Forma release checkpoint
 
-Resume with **adaptive refinement**. Start from current GitHub main. The previous baseline was b4abe97. The site is [Forma 3D](https://forma-topology.pages.dev/). Keep the [design rules](DESIGN.md), the 0.1% score band and the existing movement and material checks.
+Resume from GitHub main with **directional material behavior for filament prints**. The baseline before this release was d1d4776. The live site is [Forma 3D](https://forma-topology.pages.dev/). Preserve the [design rules](DESIGN.md), the 0.1% Auto score band, fixed volume tolerance, movement limits and required wall rules.
 
 ## What works
 
-1. Grid check independently integrates the finished triangles at half pitch, transfers painted and fixed contacts and re-solves all load cases. Its maps and report compare the two grids. See [MODEL.md](MODEL.md#finer-grid-check).
-2. Auto tries three thin-wall adjustments when needed. The optional strict wall rule rejects missing or failing samples. Print check flags possible islands at the chosen layer height and can suggest a better orientation among six axes.
+1. **Grid check** offers full and adaptive solves up to 20,000 starting cells. Above that it uses adaptive refinement up to 64,000 starting cells, subject to matrix limits. The refined-region map shows where the solver added independent nodes. See [the model](MODEL.md#finer-grid-check) and [the benchmarks](TESTING.md#adaptive-grid-benchmark).
+2. **Print & balance → Wall target → Filament lines** derives thickness from line width and count. One saved setup can reuse the settings and material on another part. **Print check** also takes custom X and Y tilt, updates contact, overhang, balance and possible islands, and exports the preview orientation.
+3. **Why this shape? → Compare designs in 3D** reconstructs and solves up to two other feasible trials. Compare the fields on a shared scale and save the complete alternative STL. The original Auto selection stays fixed.
 
 ## Next work in priority order
 
-1. Prototype local refinement near contacts, thin connections and high energy differences. Use the uniform half-pitch check in `src/refined.js` and `src/verify.js` as the reference. Check interface compatibility, force and moment balance, strain energy, memory and solve time. The present verification limit is 20,000 starting cells. Keep the limit until the alternative passes these checks.
-2. Continue manufacturing work on nozzle and material profiles, directional stiffness, additional orientation angles and slicer estimates. No print or physical load test has been performed.
-3. Let people compare and export competing feasible designs with their own solved fields. Follow with surface refinement, workspace improvements and measured acceleration experiments.
+1. The current material model is isotropic. Start with an opt-in check of a selected print orientation using measured directional elastic data. Verify rotated test bars, shear, energy and the isotropic limit before using directional behavior in ranking. Keep the existing model when measurements are missing.
+2. Compare the current example and its alternatives with slicer toolpaths and estimates. Check that wall gaps and support needs agree with the preview across axial and tilted exports. There has been no physical print or load test.
+3. Extend grid comparisons to thin connections, imported parts and the largest studies. Investigate residual-based refinement for the optimization loop only after measuring movement, stress sensitivity, time and memory against full solves.
+4. Continue surface refinement and workspace improvements. Prioritize reopening a study with its geometry, loads, supports and print settings intact.
 
 Run the [numerical and browser checks](TESTING.md) before publishing. The app builds with `node build.cjs`. The public and offline copies should match byte for byte.
