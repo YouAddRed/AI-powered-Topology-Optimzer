@@ -1,0 +1,117 @@
+'use strict'
+
+// Every occupied half-pitch brick contributes its measured stiffness. A coarse
+// parent ties its midpoints to its eight corners, even on a refined neighbor.
+function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed},split) {
+  const sy=nx+1,sz=sy*(ny+1),count=sz*(nz+1)
+  if(nx%2 || ny%2 || nz%2 || fill.length!==nx*ny*nz || split.length*8!==fill.length)
+    throw Error('Invalid adaptive grid. Choose a coarser design grid.')
+  const corners=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
+  const origin=e=>e%nx+sy*(Math.floor(e/nx)%ny)+sz*Math.floor(e/(nx*ny))
+  // -1 means unused, 0 independent, 1..7 the midpoint axes, and 8 fixed.
+  const type=new Int8Array(count).fill(-1),master=new Int32Array(count).fill(-1)
+  for(let e=0;e<fill.length;e++) if(fill[e]>0) {
+    const n=origin(e)
+    for(const d of corners) type[n+d]=master[n+d]=0
+  }
+  for(let p=0;p<split.length;p++) if(!split[p]) {
+    const x=p%(nx/2),y=Math.floor(p/(nx/2))%(ny/2),z=Math.floor(p/(nx*ny/4))
+    const n=2*(x+sy*y+sz*z)
+    // Only children of this parent touch its center, and all eight do.
+    if(type[n+1+sy+sz]<0) continue
+    for(let k=0;k<=2;k++) for(let j=0;j<=2;j++) for(let i=0;i<=2;i++)
+      type[n+i+sy*j+sz*k]=(i&1)+2*(j&1)+4*(k&1)
+  }
+  for(const n of fixed) type[n]=8
+
+  // The set bits select axes to average. A fixed corner still counts in
+  // the divisor when its prescribed displacement is zero.
+  const offsets=[[0]]
+  for(const d of [1,sy,sz]) for(let i=0,end=offsets.length;i<end;i++)
+    offsets.push(offsets[i].flatMap(k=>[k-d,k+d]))
+  offsets.push([])
+  // Replace each active midpoint with just the corners it needs. A fixed
+  // center in a partially filled parent can leave a far corner unused.
+  for(let n=0;n<count;n++) if(master[n]===0 && type[n]>0) {
+    master[n]=-1
+    for(const d of offsets[type[n]]) if(type[n+d]===0) master[n+d]=0
+  }
+  let masterCount=0
+  for(let n=0;n<count;n++) if(master[n]===0) master[n]=masterCount++
+  if(masterCount>180000) throw Error('Too many independent nodes for this check. Choose a coarser design grid.')
+
+  function transfer(input,transpose) {
+    const output=new Float64Array(3*(transpose?masterCount:count))
+    for(let n=0;n<count;n++) if(type[n]>=0) {
+      const row=offsets[type[n]]
+      for(const d of row) {
+        const m=master[n+d]
+        if(m<0) continue
+        const i=3*(transpose?n:m),j=3*(transpose?m:n)
+        for(let k=0;k<3;k++) output[j+k]+=input[i+k]/row.length
+      }
+    }
+    return output
+  }
+
+  // Project the local brick once per distinct arrangement of hanging nodes.
+  const {K}=brickMatrix(pitch,E,nu),cache=new Map()
+  function project(n) {
+    let key=0
+    for(const d of corners) key=(key<<4)|type[n+d]
+    if(cache.has(key)) return cache.get(key)
+    const support=corners.map(d=>offsets[type[n+d]].map(i=>i+d))
+    const nodes=[...new Set(support.flat())].sort((a,b)=>a-b)
+    const size=nodes.length,blocks=new Float64Array(9*size*size)
+    for(let a=0;a<8;a++) for(let b=0;b<8;b++) {
+      for(const u of support[a]) for(const v of support[b]) if(u<=v) {
+        const target=9*(nodes.indexOf(u)*size+nodes.indexOf(v))
+        const weight=1/(support[a].length*support[b].length)
+        for(let i=0;i<3;i++) for(let j=0;j<3;j++)
+          blocks[target+3*i+j]+=K[(3*a+i)*24+3*b+j]*weight
+      }
+    }
+    const projected={nodes,blocks}
+    cache.set(key,projected)
+    return projected
+  }
+
+  // Coupled masters lie in the same parent. Their coordinate differences
+  // span [-2,2]³, so dx + 5*dy + 25*dz uniquely indexes 63 forward slots.
+  const position=new Int32Array(masterCount),slots=new Uint8Array(63*masterCount)
+  for(let n=0;n<count;n++) if(master[n]>=0)
+    position[master[n]]=n%sy+5*(Math.floor(n/sy)%(ny+1))+25*Math.floor(n/sz)
+  const rows=new Int32Array(masterCount+1)
+  function assemble(columns,values) {
+    for(let e=0;e<fill.length;e++) if(fill[e]>0) {
+      const n=origin(e),{nodes,blocks}=project(n)
+      for(let a=0;a<nodes.length;a++) {
+        const i=master[n+nodes[a]]
+        if(i<0) continue
+        for(let b=a;b<nodes.length;b++) {
+          const j=master[n+nodes[b]]
+          if(j<0) continue
+          const slot=63*i+position[j]-position[i]
+          if(!columns) {
+            slots[slot]=1
+            continue
+          }
+          const block=rows[i]+slots[slot],local=9*(a*nodes.length+b)
+          columns[block]=3*j
+          for(let k=0;k<9;k++) values[9*block+k]+=fill[e]*blocks[local+k]
+        }
+      }
+    }
+  }
+  assemble()
+  for(let i=0;i<masterCount;i++) {
+    let length=0
+    for(let j=63*i;j<63*(i+1);j++) if(slots[j]) slots[j]=length++
+    rows[i+1]=rows[i]+length
+  }
+  const total=rows[masterCount]
+  if(total>2400000) throw Error('Too many stiffness blocks for this check. Choose a coarser design grid.')
+  const columns=new Int32Array(total),values=new Float64Array(9*total)
+  assemble(columns,values)
+  return {layout:{rows,columns},values,masterCount,expand:x=>transfer(x,false),reduce:f=>transfer(f,true)}
+}

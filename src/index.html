@@ -176,7 +176,26 @@
                   <option value="Auto">Auto · six sides</option>
                 </select></label>
                 <label class="row">Overhang limit (°)<input id="angle" type="number" min="1" max="75" step="any" required /></label>
-                <label class="row">Wall target (mm)<input id="wall" type="number" min="0.01" max="5000" step="any" required /></label>
+                <label class="row">Wall target<select id="wallMode">
+                  <option value="manual">Millimeters</option>
+                  <option value="lines">Filament lines</option>
+                </select></label>
+                <label class="row" id="manualWall">Thickness (mm)<input id="wall" type="number" min="0.01" max="5000" step="any" required /></label>
+                <fieldset id="lineSetup" aria-label="Filament setup" disabled hidden>
+                  <label class="row">Nozzle (mm)<input id="nozzle" type="number" min="0.01" max="10" step="any" value="0.4" required /></label>
+                  <label class="row">Line width (mm)<input id="lineWidth" type="number" min="0.01" max="50" step="any" aria-describedby="widthHint" /></label>
+                  <label class="row">Wall lines<input id="wallLines" type="number" min="1" max="100" step="1" value="3" required /></label>
+                  <output id="lineTarget" for="nozzle lineWidth wallLines"></output>
+                  <p class="note" id="widthHint">Use your slicer’s line width. Leave it blank to estimate with the nozzle diameter.</p>
+                  <label class="row">Layer height (mm)<input id="printLayer" type="number" min="0.01" max="10" step="any" value="0.2" required /></label>
+                  <label class="row">Solid density (g/cm³)<input id="filamentDensity" type="number" min="0.001" max="100" step="any" placeholder="Optional" /></label>
+                  <p class="note" id="setupHint"></p>
+                  <div class="setupActions">
+                    <button id="saveSetup" type="button">Save setup</button>
+                    <button id="loadSetup" type="button" hidden>Use saved setup</button>
+                  </div>
+                  <p class="note" id="setupMessage" role="status" hidden></p>
+                </fieldset>
                 <label class="row">Wall samples<select id="wallRule">
                     <option value="prefer">Prefer passing</option>
                     <option value="require">Require all to pass</option>
@@ -300,7 +319,7 @@
           <div id="heading">
             <h2 id="title">Cantilever beam</h2>
             <div class="meta">
-              <span id="state" role="status">Solved example</span><span id="cells"></span>
+              <span id="state" role="status">Opening example…</span><span id="cells"></span>
             </div>
           </div>
           <div class="tabs" role="group" aria-label="Model view">
@@ -431,6 +450,39 @@
       </div>
       <div id="contents"></div>
     </dialog>
+    <dialog id="trialDialog" aria-labelledby="trialTitle">
+      <div class="resultHead">
+        <h2 id="trialTitle">Compare designs</h2>
+        <button id="closeTrial" aria-label="Close design comparison">×</button>
+      </div>
+      <label class="stack">Compare the selected shape with<select id="trialPick"></select></label>
+      <p id="trialStatus" role="status"></p>
+      <div class="buildGrid" id="trialResults" hidden>
+        <div class="inspection" id="trialPane">
+          <canvas id="trialView" aria-label="Alternative design. Drag to rotate both shapes."></canvas>
+          <canvas id="chosenView" aria-hidden="true"></canvas>
+          <select id="trialLayer" aria-label="Comparison map">
+            <option value="solid">Shape</option>
+            <option value="energy">Strain energy</option>
+            <option value="stress">Stress</option>
+            <option value="strain">Strain</option>
+          </select>
+          <div id="trialScale" hidden>0 <span></span> <b id="trialHigh"></b></div>
+          <label id="trialSwipe">Selected<input id="trialSplit" type="range" min="0" max="100" value="50" aria-label="Percentage of selected design visible" />Alternative</label>
+        </div>
+        <div>
+          <table aria-label="Selected and alternative results">
+            <thead><tr><th>Measure</th><th>Selected</th><th>Alternative</th></tr></thead>
+            <tbody id="trialRows"></tbody>
+          </table>
+          <p class="note" id="trialPrint"></p>
+        </div>
+      </div>
+      <div class="printFooter">
+        <p class="note">Drag the slider to compare. Both maps use the same scale. Saving this alternative leaves your selected shape unchanged.</p>
+        <button id="saveTrial" disabled>Save alternative STL</button>
+      </div>
+    </dialog>
     <dialog id="gridDialog" aria-labelledby="gridTitle">
       <div class="resultHead">
         <h2 id="gridTitle">Finer grid check</h2>
@@ -442,6 +494,7 @@
           <canvas id="gridView" aria-label="Verification map. Drag to rotate and scroll to zoom."></canvas>
           <select id="gridLayer" aria-label="Verification map">
             <option value="difference">Energy change</option>
+            <option value="refinement" id="refinementLayer" hidden>Refined regions</option>
             <option value="stress">Fine grid stress</option>
             <option value="strain">Fine grid strain</option>
           </select>
@@ -453,13 +506,17 @@
             <tbody id="gridRows"></tbody>
           </table>
           <p id="gridLimit" hidden></p>
+          <p id="gridAgreement" hidden></p>
           <p id="gridLegend"></p>
           <p id="gridDetail" class="note"></p>
         </div>
       </div>
       <div class="printFooter">
         <p class="note">Both grids use the same shape, loads and supports. This checks sensitivity to cell size. It cannot establish safe working loads.</p>
-        <button id="gridDone">Stop check</button>
+        <div class="gridActions">
+          <button id="otherCheck" hidden></button>
+          <button id="gridDone">Stop check</button>
+        </div>
       </div>
     </dialog>
     <dialog id="buildDialog" aria-labelledby="buildTitle">
@@ -474,7 +531,13 @@
           <div class="swatches"><span>Bed contact</span><span>Overhang</span><span>Thin spot</span><span>Island</span></div>
         </div>
         <div class="buildReadout" aria-live="polite">
-          <label class="row">Print with<select id="printDirection"></select></label>
+          <label class="row">Start with<select id="printDirection"></select></label>
+          <fieldset id="tilt" aria-label="Tilt around the bed axes in degrees">
+            <label>X (°)<input id="tiltX" type="number" min="-180" max="180" step="any" value="0" required /></label>
+            <label>Y (°)<input id="tiltY" type="number" min="-180" max="180" step="any" value="0" required /></label>
+            <button id="resetTilt" type="button">Reset tilt</button>
+          </fieldset>
+          <p id="tiltNote" class="plotNote">Tilt around bed X first, then Y. Changing the starting side resets both angles.</p>
           <div><svg id="bedPlot" class="footprint" viewBox="0 0 80 60" aria-hidden="true"></svg><h3>On the print bed</h3><p id="bedStatus"></p></div>
           <div><h3>Overhangs</h3><p id="overhangStatus"></p></div>
           <div>
@@ -482,7 +545,7 @@
             <p id="islandStatus"></p>
             <button id="fewerStarts" hidden></button>
           </div>
-          <div><h3>Wall samples</h3><p id="wallStatus"></p></div>
+          <div><h3>Wall samples</h3><p id="wallStatus"></p><p id="filamentStatus" hidden></p></div>
           <div><svg id="standPlot" class="footprint" viewBox="0 0 80 60" aria-hidden="true"></svg><h3>Standing upright · +Z</h3><p id="standStatus"></p></div>
           <p class="plotNote">The dot shows where the center of mass falls on the footprint. Assumes a uniform solid under its own weight.</p>
         </div>

@@ -9,34 +9,75 @@ function fieldSummary(fields) {
   }
 }
 
-function verifyShape(model,config,mesh,energy,progress=()=>{}) {
-  const grid=refinedGrid(model,mesh)
-  const m=applyContacts(grid,config,model.pads)
-  if(m.issue) throw Error(m.issue)
-  const {nx,ny,nz,pitch,fill}=grid
-  const fe=new Elasticity(m,m.fixed)
-  fe.assemble(fill)
+function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') {
+  const grid=refinedGrid(model,mesh,method==='adaptive')
+  return verifyOnGrid(model,config,grid,energy,progress,method)
+}
+
+function solveMeasured(model,config,m,progress,method) {
+  const adaptive=method==='adaptive'
+  const {nx,ny,nz,pitch,fill}=m
+  const recovery=adaptive && new GridFields(m,m.fixed)
+  const plan=adaptive && refinementPlan(model,m,recovery,progress)
+  const matrix=adaptive && adaptiveMatrix(m,plan.split)
+  const solver=adaptive ? new BlockSolver(matrix.masterCount) : new Elasticity(m,m.fixed)
+  if(adaptive) solver.setMatrix(matrix.layout,matrix.values)
+  else solver.assemble(fill)
+  const cells=recovery || solver.cells
   const work=new Float64Array(fill.length),solutions=[]
   const cases=m.forces.map((force,k)=>{
-    const u=new Float64Array(force.length)
-    const solved=fe.solve(force,u,1e-6,3200*Math.max(1,nx/48,ny/48,nz/48),
+    const rhs=adaptive ? matrix.reduce(force) : force
+    const x=new Float64Array(rhs.length)
+    const solved=solver.solve(rhs,x,1e-6,3200*Math.max(1,nx/48,ny/48,nz/48),
       steps=>progress({load:k+1,steps}))
+    const u=adaptive ? matrix.expand(x) : x
     solutions.push(u)
-    const e=fe.energies(u)
+    const e=cells.energies(u)
     for(let i=0;i<work.length;i++) work[i]+=e[i]*fill[i]
     const motions=k ? [solved.compliance/(m.loads[0].magnitude*config.secondary)] :
       m.loads.map(load=>patchMotion(load,u))
     return {...solved,motions,deflection:Math.max(...motions.map(Math.abs))}
   })
-  const fields=fe.fields(solutions,fill,work)
+  const fields=cells.fields(solutions,fill,work)
   const movement=Math.max(...cases.map(c=>c.deflection))
   const summary={
-    grid:[nx,ny,nz],cellSizeMM:pitch,activeCells:grid.total,
+    method,grid:[nx,ny,nz],cellSizeMM:pitch,activeCells:m.total,
+    elements:adaptive ? plan.elements : m.total,
+    freeNodes:adaptive ? matrix.masterCount : solver.inv.reduce((count,v,i)=>count+Number(i%3===0 && v>0),0),
     volumeMM3:fill.reduce((a,b)=>a+b,0)*pitch**3,
     compliance:cases.reduce((a,b)=>a+b.compliance,0),movement,cases,
     residual:Math.max(...cases.map(c=>c.residual)),...fieldSummary(fields)
   }
+  if(adaptive) {
+    summary.refinedParents=plan.refined
+    summary.coarseParents=plan.coarse
+  }
+  if(!(Math.abs(2*summary.energyNmm/summary.compliance-1)<1e-4))
+    throw Error('Internal energy and external work disagree. Try a finer design grid.')
   if(config.goal==='movement') summary.limitMet=movement<=config.limit
+  return {summary,fields,plan}
+}
+
+function inspectAlternative(model,config,design,score,progress=()=>{}) {
+  const {mesh,fill}=surface(model,design.density,score.curve,design.fraction)
+  const {volume,triangles}=validateMesh(mesh)
+  if(triangles!==score.triangles || !(Math.abs(volume/score.volume-1)<1e-7))
+    throw Error('This surface differs from the saved trial.')
+  const total=fill.reduce((n,v)=>n+Number(v>0),0)
+  const {fields,summary}=solveMeasured(model,config,{...model,fill,total},progress,'design')
+  if(!(Math.abs(summary.compliance/score.compliance-1)<1e-6) || summary.limitMet===false)
+    throw Error('The new solve could not reproduce this trial under your loads.')
+  const walls=config.build && wallCheck(mesh,config.build.wall)
+  if(config.build?.requireWalls && (!walls.tested || walls.thin))
+    throw Error('The new surface failed the wall check.')
+  return {mesh,fill:Float32Array.from(fill),fields,summary,walls}
+}
+
+function verifyOnGrid(model,config,grid,energy,progress,method) {
+  const m=applyContacts(grid,config,model.pads)
+  if(m.issue) throw Error(m.issue)
+  const {nx,ny,fill}=grid
+  const {summary,fields,plan}=solveMeasured(model,config,m,progress,method)
   // Sum all eight children before comparing energy over the same physical region.
   const difference=new Float32Array(energy.length)
   for(let i=0;i<difference.length;i++) {
@@ -46,5 +87,7 @@ function verifyShape(model,config,mesh,energy,progress=()=>{}) {
     for(let j=0;j<8;j++) sum+=fields.energy[first+(j&1)+nx*((j>>1&1)+ny*(j>>2))]
     difference[i]=Math.abs(sum-energy[i])
   }
-  return {summary,maps:{difference,stress:fields.stress,strain:fields.strain,fill:Float32Array.from(fill)}}
+  const maps={difference,stress:fields.stress,strain:fields.strain,fill:Float32Array.from(fill)}
+  if(plan) maps.refinement=plan.split
+  return {summary,maps}
 }

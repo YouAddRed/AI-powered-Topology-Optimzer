@@ -701,6 +701,34 @@ function optimize(m,c,report=()=>{}) {
     allowance,penalty:cost(best.score)/cost(strict)-1}
   const refinement=c.curve==='Auto' ? {before:leader.compliance,volumeBefore:leader.volumeFraction,
     accepted:!!best.score.variant,after:best.score.compliance,volumeAfter:best.score.volumeFraction} : undefined
+  // Keep only the fields needed to reconstruct two distinct passing trials.
+  // These choices are made after Auto has settled the winner.
+  const alternatives=[]
+  if(allowance) {
+    const used=[best.score]
+    const passing=designs.filter(d=>Number.isFinite(cost(d.score)))
+    function keep(reason,value) {
+      let pick,low=Infinity
+      for(const d of passing) {
+        if(used.some(s=>s.volume===d.score.volume && s.normalVariation===d.score.normalVariation)) continue
+        const rank=value(d.score)
+        if(rank<low) { low=rank; pick=d }
+      }
+      if(!pick) return
+      const {score,density,fraction}=pick
+      used.push(score)
+      alternatives.push({index:results.indexOf(score),reason,fraction,density,
+        penalty:cost(score)/cost(strict)-1,withinBand:cost(score)<=ceiling})
+    }
+    keep('score',cost)
+    if(c.build) keep('overhang',s=>{
+      const p=s.build.print
+      return p.margin>0 && p.contact>0 && s.movement<=best.score.movement &&
+          p.overhang<best.score.build.print.overhang ? cost(s) : Infinity
+    })
+    if(alternatives.length<2) keep('smooth',s=>
+      s.normalVariation<best.score.normalVariation ? cost(s) : Infinity)
+  }
   const {score,solutions,work,...geometry}=best
   const fields=fe.fields(solutions,best.fill,work)
   report({stage:'original'})
@@ -710,5 +738,5 @@ function optimize(m,c,report=()=>{}) {
   } catch(error) {
     geometry.originalError=error.message
   }
-  return {...score,...geometry,fields,results,history,refinement,choice,frames,searchCells}
+  return {...score,...geometry,fields,results,history,refinement,choice,frames,searchCells,alternatives}
 }

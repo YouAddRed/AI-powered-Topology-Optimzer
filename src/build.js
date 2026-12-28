@@ -13,14 +13,30 @@ function buildBounds(p){
   return {min,max}
 }
 
-function bedMesh({positions:p,indices},direction){
+function bedMesh({positions:p,indices},direction,tiltX=0,tiltY=0){
   const [z,s]=buildAxes[direction],x=(z+1)%3,y=(z+2)%3
   const {min,max}=buildBounds(p),base=s>0?min:max
   const positions=new Float32Array(p.length)
-  for(let i=0;i<p.length;i+=3){
+  if(!tiltX && !tiltY) for(let i=0;i<p.length;i+=3){
     positions[i]=p[i+x]-min[x]
     positions[i+1]=s*p[i+y]-s*base[y]
     positions[i+2]=s*p[i+z]-s*base[z]
+  }
+  else {
+    // Apply right-handed rotations around the bed's X axis and then its Y axis.
+    // Round only after shifting to the bed so small facets keep their depth.
+    const a=tiltX*Math.PI/180,b=tiltY*Math.PI/180
+    const cx=Math.cos(a),sx=Math.sin(a),cy=Math.cos(b),sy=Math.sin(b)
+    const rotated=new Float64Array(p.length)
+    for(let i=0;i<p.length;i+=3){
+      const u=p[i+x]-min[x],v=s*(p[i+y]-base[y]),w=s*(p[i+z]-base[z])
+      const h=sx*v+cx*w
+      rotated[i]=cy*u+sy*h
+      rotated[i+1]=cx*v-sx*w
+      rotated[i+2]=cy*h-sy*u
+    }
+    const offset=buildBounds(rotated).min
+    for(let i=0;i<p.length;i++) positions[i]=rotated[i]-offset[i%3]
   }
   return {positions,indices}
 }

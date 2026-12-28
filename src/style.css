@@ -291,6 +291,11 @@ input:not([type='range']) {
   color: #53647d;
 }
 #goalHint.prompt { color: #884326 }
+#lineSetup { display: grid; gap: 10px }
+#lineTarget { color: var(--accent); font-size: 14px; font-weight: 600 }
+.setupActions { display: flex; gap: 8px }
+.setupActions button { color: var(--accent); font-size: 13px; padding: 6px 12px }
+.setupActions button:hover { text-decoration: underline }
 #forceEditor { gap: 9px }
 #forceEditor .adjust { gap: 7px }
 .forceRow {
@@ -808,7 +813,7 @@ i + i {
   fill-opacity: 0.86;
 }
 [data-place] #notice { bottom: 103px; pointer-events: none }
-#heat span, #gridScale span {
+#heat span, #gridScale span, #trialScale span {
   display: inline-block;
   border-radius: 3px;
   background: linear-gradient(90deg, #284893, #28aadc, #4fd8b2, #e6f04f, #ff9038, #f03f30);
@@ -924,27 +929,50 @@ strong small {
 }
 #printCheck:not([hidden]) + #replay, #printCheck:not([hidden]) ~ #report { margin-left: 6px }
 #printCheck.risk, .buildReadout .risk { color: #97441a }
-#buildDialog, #gridDialog { width: min(880px, 94vw); padding: 22px 24px; }
-#buildDialog h2, #gridTitle { font-size: 24px; letter-spacing: -.7px }
-#closeBuild, #closeGrid { font-size: 24px; color: var(--soft) }
+#buildDialog, #gridDialog, #trialDialog { width: min(880px, 94vw); padding: 22px 24px; }
+#buildDialog h2, #gridTitle, #trialTitle { font-size: 24px; letter-spacing: -.7px }
+#closeBuild, #closeGrid, #closeTrial { font-size: 24px; color: var(--soft) }
 .buildGrid { display: grid; grid-template-columns: 1.38fr 1fr; gap: 24px; margin: 18px 0 }
 .inspection { position: relative; min-height: 364px; background: var(--sky); border-radius: 6px; overflow: hidden }
 #bedView, #gridView { inset: 0; height: calc(100% - 32px) }
-#gridLayer { position: absolute; left: 10px; top: 10px; width: auto; background-color: white }
-#gridScale {
+#gridLayer, #trialLayer { position: absolute; left: 10px; top: 10px; width: auto; background-color: white }
+#gridScale, #trialScale {
   position: absolute; inset: auto 0 0; height: 32px; background: #f2f6fb;
   display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 12px;
 }
-#gridScale span { width: 34% }
+#gridScale span, #trialScale span { width: 34% }
 #gridHigh { font-weight: 600 }
+#compareTrials { margin-bottom: 12px; color: var(--accent) }
+#trialDialog .stack { margin-top: 16px }
+#trialStatus { font-size: 14px }
+#trialPane { --split: 50%; --bar: 40px }
+#trialPane:has(#trialScale:not([hidden])) { --bar: 72px }
+#trialPane canvas { inset: 0; height: calc(100% - var(--bar)) }
+#chosenView { pointer-events: none; clip-path: inset(0 calc(100% - var(--split)) 0 0); background: var(--sky) }
+#trialPane::after { content: ''; position: absolute; left: var(--split); inset-block: 0 var(--bar); width: 1px; background: #1634568c; pointer-events: none }
+#trialPane #trialLayer { z-index: 1 }
+#trialPane #trialScale { bottom: 40px }
+#trialSwipe { position: absolute; inset: auto 0 0; height: 40px; background: #f2f6fb; display: flex; align-items: center; gap: 12px; font-size: 12px; padding: 0 12px }
+#trialSwipe input { margin: 0; min-width: 0; --value: var(--split) }
+#trialResults #trialPrint { margin-top: 12px }
+@media (max-width: 740px) { #trialPane.inspection { min-height: 300px } }
 #gridStatus { margin: 14px 0; font-size: 15px }
-#gridResults { grid-template-columns: 1.16fr 1fr; gap: 18px }
-#gridResults table { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums }
-#gridResults td, #gridResults th { padding: 9px 3px }
+#gridResults, #trialResults { grid-template-columns: 1.16fr 1fr; gap: 18px }
+:is(#gridResults,#trialResults) table { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums }
+:is(#gridResults,#trialResults) :is(td,th) { padding: 9px 3px }
 #gridLegend, #gridLimit { font-size: 14px; line-height: 1.4 }
 #gridLimit { color: #086c58; font-weight: 600 }
 #gridLimit.risk, #results #verify.risk { color: #97441a; text-decoration: underline }
 #gridDone { padding: 7px 14px; min-width: 82px; flex-shrink: 0 }
+.gridActions { display: flex; align-items: center; gap: 12px; flex-shrink: 0 }
+#otherCheck { border: 0; background: transparent; padding: 7px 2px; color: var(--accent) }
+#otherCheck:hover { text-decoration: underline }
+#gridAgreement { font-size: 14px; color: var(--ink); font-weight: 600 }
+#gridResults .inspection:has(#gridScale[hidden]) #gridView { height: 100% }
+@media (max-width: 680px) {
+  #gridDialog .printFooter { flex-wrap: wrap; gap: 4px }
+  .gridActions { margin-left: auto }
+}
 #results #verify { margin-left: auto; font-weight: 600 }
 #results #verify:not([hidden]) + #printCheck { margin-left: 6px }
 @media (max-width: 1150px) { #results #gain { display: none } }
@@ -955,8 +983,8 @@ strong small {
   #results #verify:not([hidden]) + #printCheck { margin-left: 0; margin-right: auto }
 }
 @media (max-width: 460px) {
-  #gridResults table { font-size: 11px }
-  #gridResults td, #gridResults th { padding: 8px 1px }
+  :is(#gridResults,#trialResults) table { font-size: 11px }
+  :is(#gridResults,#trialResults) :is(td,th) { padding: 8px 1px }
   #gridResults td:first-child { max-width: 78px }
   #results .resultHead:has(#verify:not([hidden])) { gap: 4px }
   #results .resultHead #report { padding-left: 4px }
@@ -994,6 +1022,11 @@ strong small {
 .swatches span:nth-child(2)::before { background: #e97923 }
 .swatches span:nth-child(3)::before { background: #c9437e }
 .swatches span:nth-child(4)::before { background: #c43020 }
+#tilt { display: flex; align-items: center; gap: 10px }
+#tilt label { display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; min-width: 0 }
+#tilt input { min-width: 0; padding-inline: 5px }
+#resetTilt { font-size: 12px; padding: 0 8px; white-space: nowrap }
+#buildDialog #tiltNote { margin-top: -7px }
 #layerHeight { max-width: 90px }
 #fewerStarts { height: auto; text-align: left; white-space: normal; padding: 5px 0; border: 0; background: transparent; color: var(--accent); font-size: 12px }
 #fewerStarts:hover { text-decoration: underline }
@@ -1013,16 +1046,16 @@ strong small {
 .footprint circle { stroke: var(--card); stroke-width: 1.5; fill: currentColor }
 .printFooter { display: flex; align-items: center; gap: 24px; justify-content: space-between }
 .printFooter p { max-width: 500px; color: var(--soft) }
-#savePrint { color: white; background: var(--accent); height: 38px; flex-shrink: 0 }
+#savePrint, #saveTrial { color: white; background: var(--accent); height: 38px; flex-shrink: 0 }
 @media (max-width: 740px) {
-  #buildDialog, #gridDialog { padding: 14px }
+  #buildDialog, #gridDialog, #trialDialog { padding: 14px }
   .buildGrid { display: block; margin: 12px 0 }
   .inspection { min-height: 225px; margin-bottom: 14px }
   .swatches { gap: 10px; font-size: 11px }
   .footprint { width: 60px; height: 45px; margin-left: 4px }
   .buildReadout { gap: 8px }
   .printFooter { flex-direction: column; gap: 12px }
-  #savePrint { width: 100% }
+  #savePrint, #saveTrial { width: 100% }
 }
 @media (max-width: 520px) {
   #results .resultHead { flex-wrap: wrap }
@@ -1349,7 +1382,7 @@ button:enabled:active { transform: translateY(1px) }
     bottom: 10px;
     left: 37%;
   }
-  #heat span, #gridScale span {
+  #heat span, #gridScale span, #trialScale span {
     width: 54px;
   }
   aside {
@@ -1605,7 +1638,7 @@ button:enabled:active { transform: translateY(1px) }
   #results { padding-inline: 10px }
   #replay, #report { font-size: 11px }
   .tabs button { font-size: 10px; padding: 0 3px }
-  #heat span, #gridScale span { width: 36px }
+  #heat span, #gridScale span, #trialScale span { width: 36px }
   #metrics strong {
     font-size: 12px;
   }

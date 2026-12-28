@@ -28,98 +28,17 @@ function dot(a,b) {
   return sum
 }
 
-class Elasticity {
-  constructor({nx,ny,nz,pitch,E,nu,active},fixed,normal=null) {
+class BlockSolver {
+  constructor(count,normal=null) {
     this.normal=normal
-    const sy=nx+1, sz=sy*(ny+1), count=sz*(nz+1), dofs=3*count
-    const {K,gradients,mu}=brickMatrix(pitch,E,nu)
-    this.local=K
-    this.gradients=gradients
-    this.mu=mu
-    const locked=new Uint8Array(count)
-    for(const n of fixed) locked[n]=1
-    this.elements=new Int32Array(active.length*8).fill(-1)
-    const shifts=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
-    const offsets=[0,1,sy-1,sy,sy+1]
-    for(let y=-1;y<=1;y++) for(let x=-1;x<=1;x++) offsets.push(sz+sy*y+x)
-    // Store the upper triangle in 3x3 blocks. Each node has <=13 forward neighbors.
-    const slots=new Int32Array(64)
-    for(let a=0;a<8;a++) for(let b=a;b<8;b++)
-      slots[a*8+b]=offsets.indexOf(shifts[b]-shifts[a])
-    this.slots=slots
-    const neighbors=new Int32Array(count*14).fill(-1)
-    for(let e=0;e<active.length;e++) if(active[e]) {
-      const n=e%nx+sy*(Math.floor(e/nx)%ny)+sz*Math.floor(e/(nx*ny))
-      for(let a=0;a<8;a++) if(!locked[n+shifts[a]]) {
-        const i=n+shifts[a]
-        this.elements[8*e+a]=3*i
-        for(let b=a;b<8;b++) if(!locked[n+shifts[b]])
-          neighbors[14*i+slots[8*a+b]]=3*(n+shifts[b])
-      }
-    }
-    const rows=new Int32Array(count+1)
-    let total=0
-    for(let i=0;i<neighbors.length;i++) {
-      if(i%14===0) rows[i/14]=total
-      if(neighbors[i]>=0) total++
-    }
-    rows[count]=total
-    const columns=new Int32Array(total)
-    total=0
-    for(let i=0;i<neighbors.length;i++) if(neighbors[i]>=0){
-      columns[total]=neighbors[i]
-      neighbors[i]=9*total++
-    }
-    this.full={rows,columns}
-    this.block=neighbors
-    this.values=new Float64Array(9*total)
-    this.inv=new Float64Array(dofs)
-    this.tmp=Array.from({length:4},()=>new Float64Array(dofs))
+    this.inv=new Float64Array(3*count)
+    this.tmp=Array.from({length:4},()=>new Float64Array(3*count))
   }
 
-  // Pack the occupied blocks in place. Assembly always starts from the full grid layout.
-  compact() {
-    const {rows,columns}=this.full, K=this.values
-    const layout=this.packed ??= {rows:new Int32Array(rows.length),columns:new Int32Array(columns.length)}
-    let next=0
-    for(let i=0;i<rows.length-1;i++) {
-      for(let j=rows[i];j<rows[i+1];j++) {
-        const start=9*j
-        let k=0
-        while(k<9 && K[start+k]===0) k++
-        if(k===9) continue
-        layout.columns[next]=columns[j]
-        for(let d=0;d<9;d++) K[9*next+d]=K[start+d]
-        next++
-      }
-      layout.rows[i+1]=next
-    }
-    return layout
-  }
-
-  assemble(stiffness) {
-    const {elements,block,slots,local,values:K,inv}=this
-    K.fill(0)
-    for(let e=0;e<stiffness.length;e++) {
-      const scale=stiffness[e]
-      if(scale===0) continue
-      for(let a=0;a<8;a++){
-        const i=elements[e*8+a]
-        if(i<0) continue
-        for(let b=a;b<8;b++){
-          const k=block[14*(i/3)+slots[8*a+b]]
-          if(k<0) continue
-          for(let p=0;p<3;p++){
-            const u=k+3*p,v=72*a+3*b+24*p
-            K[u]+=scale*local[v]
-            K[u+1]+=scale*local[v+1]
-            K[u+2]+=scale*local[v+2]
-          }
-        }
-      }
-    }
-    this.layout=stiffness.includes(0) ? this.compact() : this.full
-    const {rows}=this.layout
+  setMatrix(layout,values) {
+    this.layout=layout
+    this.values=values
+    const {rows}=layout, inv=this.inv, K=this.values
     inv.fill(0)
     for(let i=0;i<rows.length-1;i++) if(rows[i]<rows[i+1]) {
       const k=9*rows[i]
@@ -191,6 +110,27 @@ class Elasticity {
     return {compliance,residual,steps}
   }
 
+}
+
+// Recover energy and peak fields on the measurement grid from expanded displacements.
+class GridFields {
+  constructor({nx,ny,nz,pitch,E,nu,active},fixed) {
+    const sy=nx+1, sz=sy*(ny+1)
+    const {K,gradients,mu}=brickMatrix(pitch,E,nu)
+    this.local=K
+    this.gradients=gradients
+    this.mu=mu
+    this.active=active
+    const locked=new Uint8Array(sz*(nz+1))
+    for(const n of fixed) locked[n]=1
+    this.elements=new Int32Array(active.length*8).fill(-1)
+    const shifts=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
+    for(let e=0;e<active.length;e++) if(active[e]) {
+      const n=e%nx+sy*(Math.floor(e/nx)%ny)+sz*Math.floor(e/(nx*ny))
+      for(let a=0;a<8;a++) if(!locked[n+shifts[a]]) this.elements[8*e+a]=3*(n+shifts[a])
+    }
+  }
+
   fields(solutions,fill,work) {
     const stress=new Float32Array(fill.length), strain=new Float32Array(fill.length)
     const energy=Float32Array.from(work,v=>Math.max(0,.5*v))
@@ -228,7 +168,7 @@ class Elasticity {
   energies(u) {
     const {elements,local}=this
     const energy=new Float64Array(elements.length/8), v=new Float64Array(24)
-    for(let e=0;e<energy.length;e++){
+    for(let e=0;e<energy.length;e++) if(this.active[e]){
       for(let a=0;a<8;a++){
         const k=elements[e*8+a]
         for(let i=0;i<3;i++) v[3*a+i]=k<0?0:u[k+i]
@@ -240,5 +180,98 @@ class Elasticity {
       }
     }
     return energy
+  }
+}
+
+class Elasticity extends BlockSolver {
+  constructor(grid,fixed,normal=null) {
+    const {nx,ny,nz,active}=grid
+    const sy=nx+1, sz=sy*(ny+1), count=sz*(nz+1)
+    super(count,normal)
+    this.cells=new GridFields(grid,fixed)
+    const {elements}=this.cells
+    const shifts=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
+    const offsets=[0,1,sy-1,sy,sy+1]
+    for(let y=-1;y<=1;y++) for(let x=-1;x<=1;x++) offsets.push(sz+sy*y+x)
+    // Store the upper triangle in 3x3 blocks. Each node has <=13 forward neighbors.
+    const slots=new Int32Array(64)
+    for(let a=0;a<8;a++) for(let b=a;b<8;b++)
+      slots[a*8+b]=offsets.indexOf(shifts[b]-shifts[a])
+    this.slots=slots
+    const neighbors=new Int32Array(count*14).fill(-1)
+    for(let e=0;e<active.length;e++) if(active[e]) {
+      for(let a=0;a<8;a++) {
+        const i=elements[8*e+a]
+        if(i<0) continue
+        for(let b=a;b<8;b++) {
+          const j=elements[8*e+b]
+          if(j>=0) neighbors[14*(i/3)+slots[8*a+b]]=j
+        }
+      }
+    }
+    const rows=new Int32Array(count+1)
+    let total=0
+    for(let i=0;i<neighbors.length;i++) {
+      if(i%14===0) rows[i/14]=total
+      if(neighbors[i]>=0) total++
+    }
+    rows[count]=total
+    const columns=new Int32Array(total)
+    total=0
+    for(let i=0;i<neighbors.length;i++) if(neighbors[i]>=0){
+      columns[total]=neighbors[i]
+      neighbors[i]=9*total++
+    }
+    this.full={rows,columns}
+    this.block=neighbors
+    this.values=new Float64Array(9*total)
+  }
+
+  energies(u) { return this.cells.energies(u) }
+  fields(solutions,fill,work) { return this.cells.fields(solutions,fill,work) }
+
+  // Pack the occupied blocks in place. Assembly always starts from the full grid layout.
+  compact() {
+    const {rows,columns}=this.full, K=this.values
+    const layout=this.packed ??= {rows:new Int32Array(rows.length),columns:new Int32Array(columns.length)}
+    let next=0
+    for(let i=0;i<rows.length-1;i++) {
+      for(let j=rows[i];j<rows[i+1];j++) {
+        const start=9*j
+        let k=0
+        while(k<9 && K[start+k]===0) k++
+        if(k===9) continue
+        layout.columns[next]=columns[j]
+        for(let d=0;d<9;d++) K[9*next+d]=K[start+d]
+        next++
+      }
+      layout.rows[i+1]=next
+    }
+    return layout
+  }
+
+  assemble(stiffness) {
+    const {elements,local}=this.cells
+    const {block,slots,values:K}=this
+    K.fill(0)
+    for(let e=0;e<stiffness.length;e++) {
+      const scale=stiffness[e]
+      if(scale===0) continue
+      for(let a=0;a<8;a++){
+        const i=elements[e*8+a]
+        if(i<0) continue
+        for(let b=a;b<8;b++){
+          const k=block[14*(i/3)+slots[8*a+b]]
+          if(k<0) continue
+          for(let p=0;p<3;p++){
+            const u=k+3*p,v=72*a+3*b+24*p
+            K[u]+=scale*local[v]
+            K[u+1]+=scale*local[v+1]
+            K[u+2]+=scale*local[v+2]
+          }
+        }
+      }
+    }
+    this.setMatrix(stiffness.includes(0) ? this.compact() : this.full,K)
   }
 }

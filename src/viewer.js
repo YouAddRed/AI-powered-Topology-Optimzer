@@ -525,7 +525,7 @@ class Viewer {
     this.c = config
     this.mesh = mesh
     this.solid = this.surface(mesh, map?.after, map?.limit, map?.fill)
-    this.original = original && this.surface(original, map?.before, map?.limit, m.active)
+    this.original = original && this.surface(original, map?.before, map?.limit, map?.beforeFill ?? m.active)
     this.draw(!!mesh.transient)
   }
   draw(fast = false) {

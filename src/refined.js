@@ -1,8 +1,12 @@
 'use strict'
 
+// Geometry samples are cheap compared with the stiffness matrix. Keep separate
+// ceilings for the measurement lattice and the number of solved elements.
+const uniformLimit=160000, adaptiveSampleLimit=512000
+
 // surface() cuts each tetrahedron inside a single half-pitch cell. Measure
 // those cells from the oriented STL triangles, independent of the design field.
-function refinedGrid({nx,ny,nz,pitch},mesh) {
+function refinedGrid({nx,ny,nz,pitch},mesh,adaptive=false) {
   if(![nx,ny,nz].every(n=>Number.isInteger(n)&&n>0) || !(pitch>0 && Number.isFinite(pitch)))
     throw Error('Invalid verification grid.')
   nx*=2
@@ -10,7 +14,9 @@ function refinedGrid({nx,ny,nz,pitch},mesh) {
   nz*=2
   pitch/=2
   const count=nx*ny*nz
-  if(count>160000) throw Error('Verification needs more than 160,000 cells. Choose a coarser design grid.')
+  if(count>(adaptive ? adaptiveSampleLimit : uniformLimit))
+    throw Error(adaptive ? 'Start with at most 64,000 design cells for an adaptive check.' :
+      'The full check needs more than 160,000 cells. Try an adaptive check.')
   const {positions:p,indices:f}=mesh
   if(p.length%3 || f.length%3) throw Error('Incomplete mesh for verification.')
   const {volume}=validateMesh(mesh)
