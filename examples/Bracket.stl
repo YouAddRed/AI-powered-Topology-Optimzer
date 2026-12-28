@@ -1,0 +1,142 @@
+solid bracket
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 0
+      vertex 40 0 0
+      vertex 40 0 80
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 0 60 0
+      vertex 40 60 80
+      vertex 40 60 0
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 0
+      vertex 40 0 80
+      vertex 0 0 120
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 0 60 0
+      vertex 0 60 120
+      vertex 40 60 80
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 120
+      vertex 40 0 80
+      vertex 160 0 120
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 0 60 120
+      vertex 160 60 120
+      vertex 40 60 80
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 40 0 80
+      vertex 160 0 80
+      vertex 160 0 120
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 40 60 80
+      vertex 160 60 120
+      vertex 160 60 80
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 0 60 0
+      vertex 40 0 0
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 40 0 0
+      vertex 0 60 0
+      vertex 40 60 0
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 40 0 0
+      vertex 40 60 0
+      vertex 40 0 80
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 40 0 80
+      vertex 40 60 0
+      vertex 40 60 80
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 40 0 80
+      vertex 40 60 80
+      vertex 160 0 80
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 160 0 80
+      vertex 40 60 80
+      vertex 160 60 80
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 160 0 80
+      vertex 160 60 80
+      vertex 160 0 120
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 160 0 120
+      vertex 160 60 80
+      vertex 160 60 120
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 160 0 120
+      vertex 160 60 120
+      vertex 0 0 120
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 0 0 120
+      vertex 160 60 120
+      vertex 0 60 120
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0 0 120
+      vertex 0 60 120
+      vertex 0 0 0
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0 0 0
+      vertex 0 60 120
+      vertex 0 60 0
+    endloop
+  endfacet
+endsolid bracket

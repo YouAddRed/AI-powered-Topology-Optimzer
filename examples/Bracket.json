@@ -1,0 +1,10 @@
+{
+  "triangles": 20,
+  "volume": 576000,
+  "dimensions": [
+    160,
+    60,
+    120
+  ],
+  "units": "mm"
+}
