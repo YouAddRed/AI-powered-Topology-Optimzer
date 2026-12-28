@@ -4,7 +4,11 @@
 
 Where can you take material out of a part, and how much more will it move? Place forces and supports on a solid, then compare several lighter versions under the same loads. The 3D finite element solver runs in your browser. Your model stays there too.
 
-## Draw where a force acts
+## Choose where a force acts
+
+[Open the beam in Cells mode](https://forma-topology.pages.dev/#cells). Click one exposed face or drag from corner to corner across a flat surface. Start on a selected face to remove a rectangle. Repeat to add separate patches. Each selected face carries an equal share of the force.
+
+![Two groups of orange cells sharing one 200 N force](Cell-selection.png)
 
 [Open the beam with the brush ready](https://forma-topology.pages.dev/#paint). Drag across the beam where a load touches it. The first stroke replaces the original contact. Keep drawing to extend the area, or choose **Erase** to trim it. The readout shows how much surface you covered in mm².
 
@@ -12,11 +16,25 @@ A 200 N force still totals 200 N if you paint a wider strip. Each covered grid f
 
 ![Two painted forces on the front and top of the beam](Force-paint.png)
 
+## Try a rib between a support and a load
+
+Open **Why this shape?** after a run with several supports. The reaction shares show which supports do most of the work under your loads. A lightly loaded support may still be important.
+
+Choose **Curved ribs**, then **Generate curves** and run again. Forma tries different paths and thicknesses, starting at the support with the smallest reaction share. A fixed percentage makes the rib use material from elsewhere. With the other goals, **Extra volume** caps the increase over the unbraced design. Start at 0% to redistribute only.
+
+For an imported STL, ribs stay inside the original grid cells by default. Choose **Use empty space** only if the part can grow across gaps inside the grid box. Check holes and clearances in the exported part.
+
+Try the [bracket STL](examples/Bracket.stl) with the [sample guide](examples/Rib-guide.csv). Choose **Use CSV guide** to set two control points in millimeters. Forma sets the ends at a support and a load. Save the selected curve from **Why this shape?** to edit those points for another run.
+
+In this [two-support example](TESTING.md#bracket-study), a rib brought predicted movement down from 0.00905 to 0.00268 mm at the same 40% volume target. Open **Compare designs in 3D** and choose **Material change** to see where each shape uses more material.
+
+![The warm part of the bracket shows material moved into the new rib](Rib-comparison.png)
+
 ## Compare two designs under the same loads
 
 Open **Why this shape? → Compare designs in 3D** after an Auto run or on the saved beam. Choose an alternative and move the slider to reveal each shape. Compare energy, stress or strain on a shared scale. **Save alternative STL** downloads a separate file. Your original selection stays put.
 
-The solver keeps up to two other passing designs. One has the next best score. The other has less overhang without more movement, or a smoother surface if no such print option qualifies. The comparison tells you when an alternative falls outside Auto’s 0.1% range.
+The solver keeps up to two other passing designs. A rib study gives priority to comparing the braced and unbraced shapes. Other choices include the next best score, less overhang without more movement, or a smoother surface. The comparison tells you when an alternative falls outside Auto’s 0.1% range.
 
 ![Comparing the selected beam with another solved surface](Compare-designs.png)
 
@@ -78,13 +96,14 @@ Open **Forma3D.html** in a current desktop browser. The app runs locally. The HT
 
 1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Use **Original** to inspect the input. The diagonal arrows beside the zoom controls expand the model. Press Escape to bring the panels back.
 2. Set forces and supports on the model. Drag the part to orbit and scroll to zoom.
+   - Choose **Cells** to pick whole faces. Switching from paint to cells replaces the painted area on the first pick. Use **Undo** to get it back.
    - Choose **Paint F1** and drag with a mouse or finger. The brush size is in screen pixels. Zoom in for finer work. Drag on the background or hold Shift and drag to rotate while painting.
    - Use **Move F1** to replace a painted area with a single round contact. The preview shows the coordinates in millimeters.
    - Choose **+ Force** and drag to paint another load or click for a round contact. It starts with the selected force vector. All numbered forces act together. Choose **Done** or press Escape to leave the tool.
    - Drag a force label to adjust its vector in the current view. The icon shows direction. The dot marks the center of the loaded area. Rotate the part if a label says **back**. For exact values, enter signed X, Y and Z components in newtons under **Applied forces**. Select a row to edit that force or use **×** to remove it.
    - Select **Fix points**. The first click replaces the preset support. Click again elsewhere to add another numbered blue support. Click a blue patch to remove it. Removing the last point restores the preset.
    - Use **Undo** to reverse a stroke, placement, removal or drag. **Point diameter** under **Supports & contacts** sizes round contacts and picked supports. Keep forces away from fixed points.
-   - Changing dimensions or resolution resamples the paint, moves round contacts to the nearest exposed surface on the chosen side and resets picked supports. Check the areas and positions before running. If a painted surface disappears, restore the previous grid or paint again.
+   - Changing dimensions or resolution resamples paint, snaps cell selections to whole faces, moves round contacts to the nearest exposed surface on the chosen side and resets picked supports. Check the areas and positions before running. If a contact disappears, restore the previous grid or select the area again.
 3. Open **Material** to choose approximate elastic properties or enter your own values in MPa.
 4. Pick a **Design goal**. For a first run, try a 24 or 32 cell grid. **Solver settings** shows the smoothing radius in millimeters. It follows the part size and grid spacing. Measure thin walls on the finished shape separately.
 5. Choose **Mounted** or **Freestanding** in **Print & balance**, then click **Run optimization**. Track the iteration count and compliance while the solver works. You can stop a run at any time.
@@ -119,6 +138,8 @@ To deploy a separate copy with [Cloudflare Pages Git integration](https://develo
 ## Files
 
 - [Cantilever STL](examples/Cantilever.stl) and [study report](examples/Cantilever.json)
+- [Bracket STL](examples/Bracket.stl) and [Bézier control points](examples/Rib-guide.csv)
+- [Optimized bracket STL](examples/Braced.stl), [selected rib guide](examples/Braced.csv) and [two-support report](examples/Braced.json)
 - [Bridge STL](examples/Bridge.stl) and [earlier fixed-volume report](examples/Bridge.json)
 - [Model assumptions and limitations](MODEL.md)
 - [What the terms mean](GLOSSARY.md)

@@ -1,6 +1,6 @@
 # Forma 3D
 
-A study compares ways to distribute material inside a starting part under a specified set of loads and supports.
+A study compares ways to distribute material under a specified set of loads and supports.
 
 ## Language
 
@@ -19,6 +19,18 @@ An area where a force acts or a support holds the part fixed.
 **Painted contact**
 
 The part of the design grid covered by one force’s brush strokes. Each face carries a share of the total force based on how much of it is painted. Overlapping strokes count once.
+
+**Cell selection**
+
+One or more whole exposed faces sharing one total force equally. The selected faces may lie in separate groups.
+
+**Reaction share**
+
+The fraction of all fixed-node reaction magnitudes carried by one support group across the load cases. Supports that share a fixed node count together.
+
+**Curved rib**
+
+A proposed strip of material along a path between a support and a force. The solver checks whether it improves the design goal. The path can follow a generated curve or two control points from a CSV file.
 
 **Load case**
 

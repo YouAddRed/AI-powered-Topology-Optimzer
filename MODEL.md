@@ -18,17 +18,33 @@ The solver runs the full density search once. For each full 12-point change in v
 
 Forma first finds the best score for the selected goal. A shape above a movement limit cannot qualify. If no shape passes, the refinement starts with the one that moved the least. The failure message includes valid adjustments in its minimum.
 
-After refinement, Auto compares every passing shape within 0.1% of the best tested score. The allowed score is at most 1.001 times the best compliance, compliance times volume fraction, or measured volume fraction, depending on the goal. A fixed target still has to meet the original volume tolerance. Choosing a single curve skips the allowance and refinements. It still runs the print and balance checks.
+After refinement, Auto compares passing shapes within 0.1% of the best tested score. The allowed score is at most 1.001 times the best compliance, compliance times volume fraction, or measured volume fraction, depending on the goal. A fixed target still has to meet the original volume tolerance. Choosing a single curve skips the allowance and automatic refinements. It still runs the print and balance checks and any requested rib trials.
 
 Within that group, Forma first favors flat bed contact with a positive balance margin. Next it compares the fraction of thin samples, rounded up to tenths of a percent. Untested walls rank last at this step. It compares overhang share rounded to the nearest hundredth of a percent. Surface variation breaks the remaining ties. At each shared edge, Forma measures the difference between the two unit face normals, multiplies its length by the edge length, and sums these values over the mesh. Dividing by total surface area gives a value in 1/mm. A diagonal across a flat face contributes zero. This favors gentler changes in direction. It can also favor wider members and cannot guarantee a minimum thickness, surface finish or printability.
 
 The JSON report records the starting fraction in `config.fraction`, each trial’s target in `results[].target`, the selected contour target in `fraction` and the measured volume share in `volumeFraction`. The zero-based `choice.bestIndex` and `choice.selectedIndex` refer to the best score and the exported shape in `results`. Their relative cost difference is `choice.penalty`. Each solved row includes `area` in mm² and `normalVariation` in 1/mm. The report displays that score gap as a percentage. It describes the tested designs only. It gives no bound on modeling error or distance from a global optimum.
 
+## Support reactions and curved ribs
+
+Each fixed node belongs to one group. Clamped faces sharing a node belong to the same group. At each fixed node the solver sums the adjacent bricks’ contributions to `K u` using their reconstructed volume fractions. No external load is allowed on a clamped node. Each case reports a resultant in N and a moment about the grid origin in N·mm. The reaction share divides the sum of all nodal reaction magnitudes in a group by the total across groups and cases. This counts opposing reactions in a couple. A low share under these loads gives a search direction, never permission to remove a support.
+
+**Curved ribs** is off by default. The regular search runs first. The solver uses the selected unbraced design as its reference. If no design meets the movement or wall requirement, it can use a failed reference to try to recover. If no connected surface solved at all, it starts from the density field and cannot rank support engagement.
+
+The path starts at the cell nearest the support group’s center and ends at the loaded cell nearest its area centroid. Generated paths start with the smallest reaction share and the largest force magnitude. The solver tests a straight path and cubic Bézier paths bowed in both directions, offsetting the interior control points by 18% of the span along the transverse load direction. An axial load uses a wide transverse axis. Up to two further supports and two further forces get direct trials. Each trial uses one path. The two nominal radii are 12% of the shortest grid dimension clamped to 0.85–3 cells, and 1.6 times that radius.
+
+**Use CSV guide** replaces generated paths with a cubic through the same endpoints. Supply two interior control points in order from support to load, with an optional `X,Y,Z` header. Coordinates are in millimeters relative to the grid minimum and must lie in the grid box. See [the bracket example](examples/Rib-guide.csv). The guide influences density. The surface fit and the volume budget determine which parts of the path survive.
+
+Each trial raises density along the path and refits the contour using the reference curve. Ribs stay in the original occupied cells unless **Use empty space** is selected on an imported part. That setting opens cells along the path inside the rounded grid box. The cell immediately outside each fixed or loaded face stays empty. Other gaps and holes can fill. `outsideMM3` measures volume in newly occupied grid cells and is distinct from the net change in volume. Check clearance against the original CAD model.
+
+The original occupied cell count remains the volume denominator. A fixed percentage keeps its existing target. Otherwise, the solver tests the reference target capped by the allowed volume, then the higher cap when distinct. The cap is the reference volume plus the chosen relative allowance (0–25%), limited to 80% of the starting volume. With a movement limit, up to ten further tests seek a lighter passing version of the stiffest qualifying rib. All trials go through the geometry, load and requested manufacturing checks. A rib must improve the goal score over the selected unbraced reference or rescue a failed study. Auto’s 0.1% band still applies. This finite set of paths and thicknesses can miss a better design.
+
 ## Comparing feasible trials
 
-The comparison runs after the normal selection. It retains the density and contour fraction for at most two additional shapes. Failed trials and violations of required wall, movement or standing constraints cannot qualify. The first is the highest ranked remaining shape. The second is the best scoring remaining shape with less overhang, positive contact and balance margin, and no more movement than the selected design. If none qualifies, Forma looks for a lower surface variation instead. A different volume or surface variation distinguishes trials. An alternative can fall outside the 0.1% band and cannot replace the winner.
+The comparison retains density and contour fraction for at most two additional shapes. Failed trials and violations of required wall, movement or standing constraints cannot qualify. A rib study first looks for the unbraced reference if a rib won, or the best passing rib otherwise. Remaining slots favor the highest ranked other shape, then less overhang with positive contact and balance margin and no extra movement, then lower surface variation. A different volume or surface variation distinguishes trials. An alternative can fall outside the 0.1% band and cannot replace the winner.
 
 Opening a comparison reconstructs the mesh and checks the triangle count and volume. A fresh solve on the design grid must reproduce the trial’s compliance to a relative tolerance of 10⁻⁶ and meet any movement limit. Each side uses its own geometry and solved fields. Both sides share a display limit. The split is a viewing control. The STL contains the complete alternative.
+
+**Material change** shows each side’s positive excess of occupied volume over the other in mm³ per grid cell. The difference between the two values recovers the signed volume change. Both sides use the same maximum. This compares cell averages and cannot resolve differences inside a single cell.
 
 ## Finer grid check
 
@@ -78,6 +94,10 @@ The saved report puts the settings in `config.build`, the selected shape’s six
 The model uses millimeters, newtons, and MPa. It assumes a homogeneous isotropic material, linear elasticity, and small displacements. The material presets are approximate examples.
 
 Blue supports constrain all three translations at the nodes of each selected cell face. Forces add at shared nodes. All numbered forces act simultaneously. Opposing forces at different points can bend or twist the part even when the net force is zero. The solver rejects a case that cancels at every node and rejects loads that share nodes with a support.
+
+### Selected cell faces
+
+The Cells tool works on visible, exposed cell faces. A drag starts on one face and spans a rectangle of the same orientation and plane. The intermediate face centers must be visible in the picking buffer. Starting on a selected face subtracts the rectangle. The solver uses the same masks as paint, with all 64 samples selected. Each complete face receives the same share of that force. In the report `config.loads[].cellFaces` identifies this mode. Changing grids expands each touched destination face to full coverage, so the area can change.
 
 ### Painted forces
 
@@ -153,4 +173,4 @@ The final solve scales each brick's stiffness linearly by the fraction of that b
 - Grid resolution, filtering, and reconstruction can change hole sizes and attachment faces. Recheck mating dimensions. Importing a previously optimized part uses that part as a new design space.
 - STL stores triangles without physical units, material, loads, or exact analytic curves. Interpret the output coordinates in millimeters.
 - A local web worker runs the CPU solver. The grid limit is 160,000 cells. Memory and runtime increase with resolution. The limit does not guarantee that every device can finish every study.
-- The app does not evaluate strength, stress limits, stability, fatigue, contact, dynamic loads, build direction, or printability. The in-app checks do not include a general self-intersection test. The separate Blender test checks the two supplied examples for intersections between nonadjacent triangles.
+- The app does not verify strength, stress limits, buckling, fatigue, contact mechanics or dynamic loads. Balance and print checks are geometric estimates. The in-app checks do not include a general self-intersection test. The separate Blender test checks the supplied examples for intersections between nonadjacent triangles.

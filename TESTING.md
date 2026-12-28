@@ -20,12 +20,31 @@ node tests/check.cjs refine
 node tests/check.cjs presets
 node tests/check.cjs fine
 node tests/check.cjs build walls printing
+node tests/check.cjs reactions ribs
 node tests/inspection.cjs
 ```
 
 The default suite checks a stretched bar against its analytical solution, load scaling, an off-axis compliance derivative, five reconstructed volumes, STL round trips, simultaneous forces, cancellation and a separate side case. It also compares the automatic choice with the recorded scores, exercises a movement limit that can be met and one that cannot, verifies fixed volume, and checks the contact-dependent lower bound, smoothing radius and surface replay. The refinement suite checks the accepted volume and compliance against the original winner, verifies that the signed work of the individual forces sums to the combined compliance, and reproduces the final surface from the saved field. The preset checks also test a deliberately disconnected coarse import. The fine case runs a 64 × 16 × 20 bridge grid.
 
 Run `node tests/check.cjs paint` to check partial-face weights, overlapping strokes, total force and moment, shared nodes, work, the separate side case, invalid contacts and grid changes in all six face directions. Refining and restoring a patch must preserve its area and centroid on a matching grid. A missing recess must block the load.
+
+## Bracket study
+
+Run `node tests/check.cjs reactions ribs`. The reaction tests cover partial stiffness in a stretched bar, touching supports, duplicate faces, a pure couple and a separate lateral load. The rib tests compare against a run with ribs off. They check volume accounting, protected faces, invalid guides, required movement, rejection of a less efficient rib and reconstruction of the alternative.
+
+To reproduce the two-support case, import [Bracket.stl](examples/Bracket.stl). Set 16 cells across the longest side, 15 iterations, 40% fixed volume and 12% point diameter. Use the default aluminum properties, Auto, mounted, and no side load. Coordinates below are millimeters from the grid origin.
+
+1. Select the +X face at (160, 25, 105) in **Cells** mode. Set F1 to (0, 0, −200) N.
+2. Fix (65, 25, 120) on +Z and (15, 35, 0) on −Z. Run with ribs off.
+3. Select **Generate curves** and **Use empty space** under **Curved ribs**. Run again. Compare with **Without ribs**.
+
+| Movement along F1 | Unbraced | Generated rib |
+| --- | ---: | ---: |
+| Design grid, 10 mm | 0.009048 mm | 0.002677 mm |
+| Full check, 5 mm | 0.009904 mm | 0.003056 mm |
+| Adaptive check, 5 and 10 mm | 0.009750 mm | 0.003017 mm |
+
+In this calculation, the second support’s reaction share rose from 27.80% to 42.29%. The rib used 58.77 cm³ of previously empty grid space. Both designs kept about 230.4 cm³ of the original 576 cm³. These are simulations on one bracket. A different mesh, clamp or physical part can give different results.
 
 ## Finer grid and wall checks
 
@@ -107,6 +126,8 @@ python tests/gridcheck.py
 python tests/ui.py
 python tests/placement.py
 python tests/brush.py
+python tests/cells.py
+python tests/bracing.py
 python tests/replay.py
 python tests/manufacture.py
 python tests/filament.py
@@ -116,6 +137,8 @@ python tests/compare.py
 The workspace test checks six viewport sizes, offline fonts, reduced motion, full-width model inspection and restoration of Compare. The UI test opens a temporary profile, checks the example download against the supplied binary, imports it, cancels a run, solves a bridge, and confirms that an edit invalidates export. It checks the chosen row in the report, the narrow layout, the manual volume range, and export behavior when a movement limit succeeds or fails. The placement test drags force handles, adds and removes a second force, changes its X component, solves, and checks both the exported STL and JSON report. It also checks for accidental placements during rotation, tests overlap and undo, solves with two picked supports, then repeats placement on a narrow screen and an imported STL. Screenshots go under FormaTests in the system temporary directory.
 
 The brush test drives mouse and touch events on the example and an imported STL. It checks coverage across cell boundaries, a circle of known area, hidden faces, cancellation, erasing, undo, grid changes and conversion back to a round contact. It solves a two-force study, checks both masks and measured areas in the downloaded JSON, and verifies the triangle count in the STL. It also opens the brush directly at `#paint` and backs out without editing. To check the downloaded shape in Blender, append `-- "%TEMP%/FormaTests/Painted.stl"` to the mesh command below in Command Prompt.
+
+The cells test checks the visible face mask, reversing a drag, removal, touch, cancellation, undo, regridding and two 200 N loads. The bracing test imports the bracket, picks both supports, checks the reaction shares, solves with and without ribs, checks the material change map, and round-trips a CSV guide. It stores the exported STL and report in the temporary FormaTests folder as `Braced.stl` and `Braced.json`. Append `-- "%TEMP%/FormaTests/Braced.stl"` to the Blender command to check that mesh.
 
 The input checks distinguish separate bodies across a sub-cell gap from a hollow part and translate a distant ASCII input back to the origin without changing the grid. They reject open and duplicate triangles, test supports on half-cell boundaries and prevent force patches from crossing slots. They distinguish roundoff from a small real force. The field tests cover tension, shear, uniform expansion, rigid rotation, a separate load case, voids, strain energy and a failed leading curve.
 
