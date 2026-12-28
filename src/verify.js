@@ -59,6 +59,7 @@ function solveMeasured(model,config,m,progress,method) {
 }
 
 function inspectAlternative(model,config,design,score,progress=()=>{}) {
+  if(score.rib?.expand) model=ribDomain(model,design.density)
   const {mesh,fill}=surface(model,design.density,score.curve,design.fraction)
   const {volume,triangles}=validateMesh(mesh)
   if(triangles!==score.triangles || !(Math.abs(volume/score.volume-1)<1e-7))

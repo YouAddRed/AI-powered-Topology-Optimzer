@@ -357,7 +357,7 @@ class Viewer {
     canvas.onpointerdown = (e) => {
       if (!e.isPrimary || e.button !== 0) return
       const brush = this.tool === 'paint' || this.tool === 'erase'
-      const dab = (brush || this.tool === 'add') && !e.shiftKey && this.pick(e)
+      const dab = (brush || this.tool === 'add' || this.tool === 'cells') && !e.shiftKey && this.pick(e)
       held = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, dab }
       canvas.setPointerCapture(e.pointerId)
       if (dab) {
@@ -404,7 +404,7 @@ class Viewer {
         else if (stroke.changed) this.commitStroke(stroke)
         return
       }
-      if (held.moved || this.tool === 'paint' || this.tool === 'erase') return
+      if (held.moved || this.tool === 'paint' || this.tool === 'erase' || this.tool === 'cells') return
       const point = this.pick(e)
       if (point) this.place(point)
     }
@@ -425,14 +425,17 @@ class Viewer {
     canvas.ondblclick = () => { if (!this.tool) this.reset() }
     new ResizeObserver(() => this.draw()).observe(canvas)
   }
-  pick(e) {
-    if (!this.hit) return null
+  faceCode(e) {
+    if (!this.hit) return -1
     const rect = this.canvas.getBoundingClientRect()
     const { width, height } = this.canvas
     const x = Math.round((e.clientX - rect.left) * width / rect.width)
     const y = Math.round((e.clientY - rect.top) * height / rect.height)
-    if (x < 0 || x >= width || y < 0 || y >= height) return null
-    const code = this.hit[x + y * width] - 1
+    if (x < 0 || x >= width || y < 0 || y >= height) return -1
+    return this.hit[x + y * width] - 1
+  }
+  pick(e) {
+    const code = this.faceCode(e)
     if (code < 0) return null
     const cell = faceCell(code, paintDimensions(this.m))
     return { cell, face: (code % 2 ? '+' : '-') + 'XYZ'[Math.floor(code % 6 / 2)] }
@@ -525,7 +528,7 @@ class Viewer {
     this.c = config
     this.mesh = mesh
     this.solid = this.surface(mesh, map?.after, map?.limit, map?.fill)
-    this.original = original && this.surface(original, map?.before, map?.limit, map?.beforeFill ?? m.active)
+    this.original = original && this.surface(original, map?.before, map?.limit, map?.beforeFill === undefined ? m.active : map.beforeFill)
     this.draw(!!mesh.transient)
   }
   draw(fast = false) {
@@ -631,7 +634,7 @@ class Viewer {
       ctx.setLineDash([])
     }
     const stillDomain = mesh.faces && canvas === this.canvas && !fast
-    const camera = [W, H, w, h, this.yaw, this.el, this.zoom]
+    const camera = [W, H, w, h, this.yaw, this.el, this.zoom, this.tool==='cells']
     const reuse = stillDomain && this.lastDomain === mesh && (!this.tool || this.hit) &&
       camera.every((n, i) => n === this.lastCamera[i])
     if (canvas === this.canvas) this.project = at
@@ -643,9 +646,9 @@ class Viewer {
       this.hit = this.tool && mesh.faces
         ? this.hit?.length === w * h ? this.hit.fill(0) : new Uint32Array(w * h)
         : null
-      buffer.getContext('2d').putImageData(
-        renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, this.hit), 0, 0
-      )
+      const image = renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, this.hit)
+      if (this.tool==='cells' && this.hit && !fast) traceCells(image,this.hit)
+      buffer.getContext('2d').putImageData(image,0,0)
     }
     ctx.drawImage(buffer, 0, 0, W, H)
     if (this.overlays && !this.playback && !this.focused) {

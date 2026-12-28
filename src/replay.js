@@ -44,6 +44,7 @@ function surfaceNet(sx,sy,sz,pitch,offset) {
 
 function replayGeometry(m,result) {
   const {nx,ny,nz,pitch,active}=m, frames=result.frames
+  const end=result.rib?.expand ? ribDomain(m,result.density) : m
   const fine=active.length<=20000
   const [sx,sy,sz]=[nx,ny,nz].map(n=>fine?2*n+1:n+2)
   const bounds=fine && contourBounds(m)
@@ -56,10 +57,11 @@ function replayGeometry(m,result) {
     const phase=k/(frames.length-1)
     const level=frame ? .008+(.42-.008)*Math.min(1,phase*1.35) : result.level
     const g=new Float32Array(sx*sy*sz)
-    if(fine) contourLevel(interpolate(m,rho,result.curve),bounds,level,g)
+    if(fine) contourLevel(interpolate(m,rho,result.curve),frame || end===m ? bounds : contourBounds(end),level,g)
     else {
       g.fill(-.5)
-      for(let i=0;i<rho.length;i++) if(active[i]){
+      const occupied=frame ? active : end.active
+      for(let i=0;i<rho.length;i++) if(occupied[i]){
         const j=1+i%nx+sx*(1+Math.floor(i/nx)%ny+sy*(1+Math.floor(i/nx/ny)))
         g[j]=m.keep[i] ? .5 : rho[i]-level
       }

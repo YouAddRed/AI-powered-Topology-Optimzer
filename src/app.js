@@ -115,6 +115,7 @@ function fields(c) {
   $('layerHeight').value = '0.2'
   updateFilament()
   $('wallRule').value = 'prefer'
+  resetRibs()
   const fromSTL = $('preset').value === 'custom'
   dimIds.forEach((id, k) => {
     $(id).value = fromSTL ? +imported.dims[k].toPrecision(5) : c.dimensions[k]
@@ -159,6 +160,7 @@ function readConfig() {
     c.build.filament = filamentSetup()
     c.build.wall = lineThickness(c.build.filament)
   }
+  c.ribs = ribConfig()
   if (searchMaterial(c)) c.fraction = presets[$('preset').value].fraction
   if (c.goal === 'movement') c.limit = Number($('limit').value)
   return c
@@ -248,13 +250,14 @@ view.setVector = vector => {
   refresh()
 }
 function paintSummary(load) {
-  if (!load?.faceCount) return 'Paint a contact'
+  if (!load?.faceCount) return 'No faces selected'
   return pretty(load.areaMM2) + ' mm² · ' + pretty(load.faceCount) + (load.faceCount===1 ? ' face' : ' faces')
 }
 
 function brushLabels() {
   const f = 'F' + (selected+1)
   const painted = !!loads[selected].paint
+  const cells = view.tool === 'cells'
   const canErase = painted && !!model?.loads[selected]?.faceCount
   if (view.tool === 'erase' && !canErase) {
     view.tool = 'paint'
@@ -264,12 +267,22 @@ function brushLabels() {
   $('paintForce').setAttribute('aria-pressed', view.tool === 'paint')
   $('erase').setAttribute('aria-pressed', view.tool === 'erase')
   $('paintLabel').textContent = 'Paint ' + f
-  $('brushAction').textContent = (painted ? 'Edit ' : 'Paint ') + f
-  $('paintInfo').textContent = painted ? paintSummary(model?.loads[selected]) : 'Brush a load area'
+  $('brushAction').textContent = (painted && !loads[selected].cellFaces ? 'Edit ' : 'Paint ') + f
+  $('cellLabel').textContent = cells ? f + ' cells' : 'Cells'
+  $('cellForce').setAttribute('aria-pressed',cells)
+  $('chooseCells').setAttribute('aria-pressed',cells)
+  $('paintInfo').hidden = !painted
+  $('paintInfo').textContent = f + (loads[selected].cellFaces ? ' cells · ' : ' paint · ') + paintSummary(model?.loads[selected])
   $('pointFields').hidden = painted
   $('placeForce').setAttribute('aria-label','Move ' + f + ' in one click')
   $('viewport').style.setProperty('--paint',loadColor(selected))
-  $('brushForce').style.setProperty('--paint',loadColor(selected))
+  $('areaTools').style.setProperty('--paint',loadColor(selected))
+  if (cells) {
+    const current = loads[selected]
+    $('pickHint').textContent = current.cellFaces ? f + ' · ' + paintSummary(model?.loads[selected]) +
+      ' · Tap again to remove' : 'Click a cell or drag a rectangle' + (painted ? ' to replace the paint' : ' for ' + f)
+    return
+  }
   if (!isBrush()) return
   $('pickHint').textContent = painted && model?.loads[selected]?.faceCount
     ? f + ' · ' + pretty(Math.hypot(...loads[selected].vector)) + ' N total · ' + paintSummary(model.loads[selected])
@@ -288,6 +301,10 @@ $('brushSize').oninput()
 view.beginStroke = () => {
   const index = view.tool === 'add' ? loads.length : selected
   const current = config.loads[index]?.paint || []
+  if (view.tool === 'cells') {
+    const faces = config.loads[index].cellFaces ? current : []
+    return {index,initial:new Map(faces.map(row=>[row[0],row]))}
+  }
   return {
     index, erase:view.tool === 'erase', radius:+$('brushSize').value/2,
     masks:new Map(current.map(row=>[row[0],row.slice()])),
@@ -303,6 +320,16 @@ view.brushAt = e => {
   const rect = view.canvas.getBoundingClientRect()
   const x = e.clientX-rect.left, y = e.clientY-rect.top
   const stroke = view.stroke
+  if (view.tool === 'cells') {
+    ring.setAttribute('r',0)
+    if (stroke && selectCellFaces(view,stroke,view.faceCode(e))) {
+      const count = stroke.masks.size
+      $('pickHint').textContent = 'F' + (stroke.index+1) + ' · ' + pretty(count*model.pitch**2) +
+        ' mm² · ' + pretty(count) + (count===1 ? ' face' : ' faces')
+      view.draw()
+    }
+    return
+  }
   ring.setAttribute('cx',x)
   ring.setAttribute('cy',y)
   ring.setAttribute('r',stroke?.radius || +$('brushSize').value/2)
@@ -316,12 +343,13 @@ view.brushAt = e => {
 view.commitStroke = stroke => {
   if (worker || !model) return
   saveEdit()
-  const next = { ...loads[selected], cell:undefined, paintGrid:paintDimensions(grid), paint:Array.from(stroke.masks.values()) }
+  const next = { ...loads[selected], cell:undefined, cellFaces:stroke.initial ? true : undefined,
+    paintGrid:paintDimensions(grid), paint:Array.from(stroke.masks.values()) }
   if (view.tool === 'add') {
     selected = loads.length
     loads = [...loads,next]
   } else updateLoad(next)
-  if (!next.paint.length || view.tool==='add') view.tool = 'paint'
+  if ((!next.paint.length && !next.cellFaces) || view.tool==='add') view.tool = 'paint'
   editLoads()
   refresh()
 }
@@ -331,11 +359,12 @@ function placementControls() {
   const inspecting = !!layers[mode.layer] || mode.compare || mode.layer === 'replay'
   $('focusModel').disabled = !!worker || !!tool || !model
   $('placement').hidden = !!worker || !model || inspecting
-  $('brushForce').disabled = $('moveForce').disabled = $('addForce').disabled = !model
+  $('chooseCells').disabled = $('brushForce').disabled = $('moveForce').disabled = $('addForce').disabled = !model
   const brushing = isBrush()
   $('paintForce').hidden = !!tool && !brushing
+  $('cellForce').hidden = !!tool && tool !== 'cells'
   $('erase').hidden = $('brushControl').hidden = !brushing
-  $('placeForce').hidden = $('addHere').hidden = $('placeSupport').hidden = brushing
+  $('placeForce').hidden = $('addHere').hidden = $('placeSupport').hidden = brushing || tool === 'cells'
   $('brushForce').setAttribute('aria-pressed', brushing)
   brushLabels()
   $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
@@ -385,6 +414,7 @@ function selectTool(tool) {
   else setMode(previousMode.layer, previousMode.compare)
 }
 $('paintForce').onclick = () => selectTool('paint')
+$('chooseCells').onclick = $('cellForce').onclick = () => selectTool('cells')
 $('brushForce').onclick = () => selectTool(isBrush() ? null : 'paint')
 $('erase').onclick = () => selectTool(view.tool === 'erase' ? 'paint' : 'erase')
 $('placeForce').onclick = $('moveForce').onclick = () => selectTool('load')
@@ -393,7 +423,7 @@ $('placeSupport').onclick = () => selectTool('support')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
   if ($('modal').open || $('buildDialog').open) return
-  if (isBrush() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z' &&
+  if ((isBrush() || view.tool==='cells') && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z' &&
       !e.shiftKey && e.target.type!=='number' && !view.stroke && actions.length) {
     e.preventDefault()
     $('undoPoint').click()
@@ -419,16 +449,16 @@ function supportIndex(point, cells) {
 view.showPatch = (point) => {
   if (!point) {
     $('patchOutline').removeAttribute('d')
-    if (isBrush()) return
+    if (isBrush() || view.tool==='cells') return
     $('pickHint').textContent = view.tool === 'load' ? 'Pick a face for F' + (selected+1) + ' · Drag to rotate'
       : view.tool === 'add' ? 'F' + (loads.length+1) + ' · Click a point or drag to paint'
       : points.supports.length ? 'Pick a spot to fix it. Pick it again to undo.'
         : 'Pick the first point to hold in place.'
     return
   }
-  const cells = patchCells(grid, point, config.patch)
+  const cells = view.tool==='cells' ? [{pos:point.cell}] : patchCells(grid, point, config.patch)
   const index = view.tool === 'support' ? supportIndex(point, cells) : -1
-  $('pickHint').textContent = index < 0 ? pointLabel(point) : 'Remove fixed point ' + (index + 1)
+  if (view.tool!=='cells') $('pickHint').textContent = index < 0 ? pointLabel(point) : 'Remove fixed point ' + (index + 1)
   const d = axisOf(point.face), a = (d + 1) % 3, b = (d + 2) % 3
   let path = ''
   const patch = index < 0 ? cells : patchCells(grid, points.supports[index], config.patch)
@@ -453,7 +483,7 @@ view.place = (point) => {
     const dims = [grid.nx, grid.ny, grid.nz]
     const [u, v] = point.cell.map((n, i) => (n + 0.5) / dims[i])
       .filter((_, i) => i !== axisOf(point.face))
-    const load = { ...loads[selected], paint:undefined, paintGrid:undefined, ...point, u, v }
+    const load = { ...loads[selected], paint:undefined, paintGrid:undefined, cellFaces:undefined, ...point, u, v }
     if (view.tool === 'add') {
       selected = loads.length
       loads = [...loads,load]
@@ -704,9 +734,11 @@ function refresh(sample = false) {
     config.radius = smoothingRadius(grid)
     config.loads = loads.map(load=>regridLoad(load,grid))
     model = applyContacts(grid, config)
+    if(config.ribs && !model.issue) model.issue = ribIssue(grid,config.ribs)
     if (model.issue) {
       const lost = loads.findIndex((load,i)=>load.paint?.length && !config.loads[i].paint.length)
-      if (lost>=0) message('This grid could not keep the painted area for F'+(lost+1)+'. Restore the previous grid or paint it again.')
+      if (lost>=0) message('This grid could not keep the ' + (loads[lost].cellFaces ? 'cell selection' : 'painted area') +
+        ' for F'+(lost+1)+'. Restore the previous grid or select the area again.')
       else if (!model.goalIssue) message(model.issue)
       $('state').textContent = 'Check setup'
     } else if (clearedPoints) {
@@ -778,6 +810,7 @@ $('study').oninput = (e) => {
     return
   }
   if (id === 'goal') goalFields()
+  if (['goal','ribMode','ribSpace'].includes(id)) ribControls()
   if (e.target.dataset.axis !== undefined) {
     const vector = loads[selected].vector.slice()
     vector[+e.target.dataset.axis] = Number(e.target.value)
@@ -803,7 +836,7 @@ $('study').oninput = (e) => {
     setPoints({ ...points, supports: [] })
     actions.length = 0
   } else if (id === 'face' || id === 'u' || id === 'v') {
-    updateLoad({cell:undefined,paint:undefined,paintGrid:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
+    updateLoad({cell:undefined,paint:undefined,paintGrid:undefined,cellFaces:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
     actions.length = 0
   }
   if (id === 'material' && materials[e.target.value]) {
@@ -830,6 +863,8 @@ $('force').onblur = () => {
 }
 $('study').onsubmit = (e) => e.preventDefault()
 $('saveSetup').onclick = saveFilament
+$('loadGuide').onclick = () => $('guideFile').click()
+$('guideFile').onchange = readGuide
 $('loadSetup').onclick = loadFilament
 $('restore').onclick = () => loadPreset('beam', true)
 
@@ -883,11 +918,14 @@ $('run').onclick = () => {
       $('state').textContent = 'Checking lighter shapes · ' + pretty(100 * p.fraction) + '% · ' + p.curve
       $('progress').style.width = 84 + p.round + '%'
     }
+    if (p.stage === 'ribLimit') $('state').textContent = 'Testing a lighter rib · ' + pretty(100*p.fraction) + '% kept'
     if (p.stage === 'refine') {
-      $('state').textContent = p.variant === 'wall' ? 'Reinforcing thin wall samples' :
+      $('state').textContent = p.variant === 'rib' ? 'Testing curved ribs · ' + (p.index+1) + ' of ' + p.count :
+        p.variant === 'wall' ? 'Reinforcing thin wall samples' :
         p.variant === 'smooth' ? 'Checking a smoother contour' :
         p.variant === 'support' ? 'Checking layers with ' + p.direction + ' up' : 'Redistributing material'
-      $('progress').style.width = p.variant === 'support' || p.variant === 'wall' ? '98%' : p.variant === 'smooth' ? '97%' : '96%'
+      $('progress').style.width = p.variant === 'rib' ? '99%' :
+        p.variant === 'support' || p.variant === 'wall' ? '98%' : p.variant === 'smooth' ? '97%' : '96%'
     }
     if (p.stage === 'original') {
       $('state').textContent = 'Checking the original under the same loads'
@@ -1314,7 +1352,7 @@ $('report').onclick = () => {
     if (overhang < reference) trade += ' The area flagged for supports fell from ' +
       pretty(reference) + ' to ' + pretty(overhang) + ' mm².'
   }
-  const variant = { energy: 'Adjusted', smooth: 'Smoothed', support: 'Layer check', wall: 'Wall repair' }
+  const variant = { energy: 'Adjusted', smooth: 'Smoothed', support: 'Layer check', wall: 'Wall repair', rib: 'Curved rib' }
   const wallTrials = results.filter(r => r.variant === 'wall').length
   const wallNote = (wallTrials ? '<p>We tried ' + wallTrials + ' ways to thicken the sampled thin spots within the same volume.</p>' : '') +
     (config.build.requireWalls ? '<p>Only shapes that passed every measured wall sample could qualify.</p>' : '')
@@ -1340,7 +1378,8 @@ $('report').onclick = () => {
     smooth: 'softened the density changes between neighboring cells.',
     energy: 'shifted material toward cells storing more strain energy.',
     wall: 'moved material toward the thin walls found by the print check.',
-    support: 'reduced material above poorly supported regions and checked the new shape under load.'
+    support: 'reduced material above poorly supported regions and checked the new shape under load.',
+    rib: 'added a curved rib and checked the new load path.'
   }[chosen.variant] || 'left the original curve fit in place.') + '</p>' : ''
   const forces = result.cases[0].motions.map((v,i) =>
     '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
@@ -1365,7 +1404,7 @@ $('report').onclick = () => {
     '<p class="note">Move is the largest average displacement along a force. Work is compliance. Lower values mean a stiffer part under the same loads. ' +
     (config.goal === 'efficient' ? 'We multiply compliance by volume to rank efficiency. Lower is better. ' : '') +
     'The area under each curve name shows faces past your overhang angle, excluding the bed. Variation measures how much the surface turns across triangle edges per unit area. Lower values suggest smoother contours.</p></details>' +
-    wallNote + printTrials + '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
+    ribReport() + wallNote + printTrials + '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
     ' mm² of possible overhangs. Upright balance with +Z up is measured separately. ' + balanceText(chosen.build.upright) + '</p>' +
     (config.build.filament ? '<p>' + filamentText(config.build,result.volume) + '</p>' : '') +
     search + check + '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
@@ -1381,6 +1420,7 @@ $('report').onclick = () => {
     '<button id="json">Save report (.json)</button>'
   )
   if ($('compareTrials')) $('compareTrials').onclick = openAlternatives
+  ribActions()
   const failures = result.results.filter(r => r.error)
   if (failures.length) {
     const details = document.createElement('details')
@@ -1418,12 +1458,16 @@ $('help').onclick = () =>
     '<h3>Where does the part attach?</h3>' +
     '<p>Blue marks what stays fixed. Choose Fix points to replace the preset supports. Click a patch again to remove it. Adjust its size in Supports &amp; contacts.</p>' +
     '<h3>Where will you push or pull?</h3>' +
-    '<p>Select Paint F1, then drag over the part. The first stroke replaces the point. Additional strokes grow the patch. Erase trims it, and Undo takes back one stroke. Drag outside the part or hold Shift to rotate. Zoom in for small details. If a label says “back”, rotate the part to see the paint.</p>' +
+    '<p>Choose Cells to select whole cell faces. Click one or drag a rectangle across a flat surface. Start on a selected face to remove it or a block of faces. Each face shares the total force equally. Changing the grid snaps the selection to the new faces.</p>' +
+    '<p>Choose Paint F1 to draw a contact. The first stroke replaces a point. Erase trims the patch. Switching to Cells replaces paint on your first pick. Undo reverses one edit. Drag outside the part or hold Shift to rotate. If a label says “back”, rotate the part to see the contact.</p>' +
     '<p>Each force is a total in newtons. Painting a wider area spreads it out. The label shows the force direction in this view. Drag the label to adjust it, or set X, Y and Z in Applied forces. Move F1 switches back to a single contact after you pick a spot.</p>' +
     '<p>Use + Force for loads that act together. Drag to paint a new force or click for a single contact. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
     '<p>Auto tests five curves at each material target. With a movement limit, it also looks for lighter shapes between targets. Only designs that meet your limit and score within 0.1% of the best one tested can win on print quality or smoothness. More trials take longer.</p>' +
+    '<h3>Could another load path help?</h3>' +
+    '<p>Open Curved ribs and choose Generate curves. Forma tries Bézier paths from supports toward loads, starting at the support with the smallest reaction share. The comparison includes the cost of added volume. For imported parts, Use empty space allows ribs to bridge gaps inside the grid box. Check clearance yourself.</p>' +
+    '<p>Use CSV guide sets the two middle control points. Enter one X,Y,Z row in millimeters per point, starting from the grid origin. Forma places the ends at the support and the load. The guide influences the shape. The solver can still prefer the unbraced design.</p>' +
     '<h3>How will you make it?</h3>' +
     '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. Set the overhang angle from vertical. Choose Filament lines to estimate a wall target from your slicer width and wall count. Check the elastic properties under Material. Save setup stores them with your print settings on this device. Choose Require all to pass to rule out shapes with thin or missing samples. After a run, open Print check to compare six sides. Tilt the part around bed X and Y to try another angle. The balance, overhang and island checks follow the preview. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL uses the preview orientation. Export STL keeps your design coordinates. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +
@@ -1437,6 +1481,7 @@ $('help').onclick = () =>
 loadPreset('beam', true)
 if (result) {
   if (location.hash === '#paint') selectTool('paint')
+  if (location.hash === '#cells') selectTool('cells')
   if (location.hash === '#print-check') $('printCheck').click()
   if (location.hash === '#replay' && !matchMedia('(prefers-reduced-motion: reduce)').matches) startReplay()
   for (const layer of Object.keys(layers)) if (location.hash === '#' + layer + '-compare') setMode(layer, true)

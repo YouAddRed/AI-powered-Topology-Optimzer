@@ -348,11 +348,18 @@ input:not([type='range']) {
   background: color-mix(in srgb, var(--paint,#ed5818) 10%, white);
   border-color: color-mix(in srgb, var(--paint,#ed5818) 38%, white);
 }
-#brushForce { gap: 6px; height: 32px; padding: 0 8px; background: white }
-#brushForce:hover { background: var(--field) }
-#brushForce svg { color: var(--paint); width: 16px }
+#areaTools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
+#ribSettings, #guideSettings { display: grid; gap: 10px; overflow-wrap: anywhere }
+#ribSettings .risk { color: #91411c }
+#loadGuide, #setupRibs, #saveGuide { color: var(--accent) }
+#contents .reactions { padding-left: 19px; margin: 6px 0 12px; font-variant-numeric: tabular-nums }
+#contents .reactions li { padding-block: 2px }
+#areaTools button { gap: 6px; height: 32px; padding: 0 6px; background: white }
+#areaTools button:hover { background: var(--field) }
+#areaTools button[aria-pressed=true] { border-color: var(--paint); background: color-mix(in srgb,var(--paint) 7%,white) }
+#areaTools svg { color: var(--paint); width: 16px }
 #brushAction { white-space: nowrap }
-#paintInfo { margin-left: auto; font-size: 11.5px; font-weight: 500; color: #495a71 }
+#paintInfo { margin-top: -3px; font-size: 12px; font-weight: 500; color: #495a71 }
 #pointFields { display: contents }
 .forceRow button:first-child { color: color-mix(in srgb, var(--paint) 75%, #18263d) }
 .adjust { margin-top: 3px }
@@ -694,18 +701,24 @@ i + i {
 }
 #brushControl input { width: 84px; margin: 0; cursor: ew-resize; --accent: var(--paint) }
 #brushControl output { white-space: nowrap; min-width: 44px; color: var(--soft); font-size: 12px; text-align: right }
-#paintForce, #erase, [data-place="paint"], [data-place="erase"] {
+#paintForce, #erase, #cellForce, [data-place="cells"], [data-place="paint"], [data-place="erase"] {
   --tool-color: color-mix(in srgb, var(--paint) 72%, #091933);
   --tint: color-mix(in srgb, var(--paint) 11%, white);
 }
 #paintForce { background: var(--tint); color: var(--tool-color) }
-#paintForce[aria-pressed=true], #erase[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--paint) }
+#paintForce[aria-pressed=true], #erase[aria-pressed=true], #cellForce[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--paint) }
 #paintForce svg, #erase svg { color: var(--paint) }
 #viewport:not([data-place]) #moveLabel { display: none }
 #viewport:not([data-place]) #placeForce { padding-inline: 7px }
 #brushCursor { stroke: white; stroke-width: 1.6; fill: var(--paint); fill-opacity: .22; filter: drop-shadow(0 0 1.5px #14243e) }
 [data-place="erase"] #brushCursor { stroke-dasharray: 4 3; fill: white }
-#viewport:is([data-place="paint"], [data-place="erase"]) #scene { cursor: crosshair }
+#viewport:is([data-place="paint"], [data-place="erase"], [data-place="cells"]) #scene { cursor: crosshair }
+@media (max-width: 490px), (min-width: 861px) and (max-width: 1100px) {
+  #viewport:not([data-place]) .pickbar :is(#cellForce,#paintForce,#placeSupport) svg { display: none }
+}
+@media (max-width: 380px) {
+  #viewport:not([data-place]) #placeForce { display: none }
+}
 #placeForce, #addHere, [data-place="load"], [data-place="add"] {
   --tool-color: #c94a12;
   --tint: #fff0e5;

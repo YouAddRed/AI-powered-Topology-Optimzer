@@ -7,10 +7,11 @@ const trialCache = new WeakMap()
 function openAlternatives() {
   const pick = $('trialPick')
   pick.replaceChildren()
-  const labels = {score:'Next best score', overhang:'Less overhang', smooth:'Smoother surface'}
+  const labels = {score:'Next best score', overhang:'Less overhang', smooth:'Smoother surface',
+    rib:'Curved rib', unbraced:'Without ribs'}
   for (const d of result.alternatives) {
     const row = result.results[d.index]
-    const label = d.index===result.choice.bestIndex ? 'Best score' : labels[d.reason]
+    const label = d.reason==='score' && d.index===result.choice.bestIndex ? 'Best score' : labels[d.reason]
     pick.add(new Option(label + ' · ' + row.curve + ' · ' + pretty(100*row.volumeFraction) + '% kept',d.index))
   }
   $('trialDialog').showModal()
@@ -27,12 +28,22 @@ function drawTrial() {
   const key = $('trialLayer').value
   const {fields,fill,mesh} = shownTrial
   $('trialScale').hidden = key==='solid'
+  $('trialHint').textContent = key==='material'
+    ? 'Each side highlights where it has more material than the other. Warm colors show the largest gains per grid cell.'
+    : 'Drag the slider to compare. Both maps use the same scale. Saving this alternative leaves your selected shape unchanged.'
   let map
-  if (layers[key]) {
+  if (key==='material') {
+    const cell = model.pitch**3
+    const before = result.fill.map((v,i)=>Math.max(0,v-fill[i])*cell)
+    const after = fill.map((v,i)=>Math.max(0,v-result.fill[i])*cell)
+    const limit = before.reduce((max,v,i)=>Math.max(max,v,after[i]),0)
+    map = {before,after,limit:limit || 1,fill,beforeFill:result.fill}
+    $('trialHigh').textContent = precision(limit) + ' mm³/cell'
+  } else if (layers[key]) {
     const before = result.fields[key], after = fields[key]
     const limit = Math.max(fieldLimit(before,result.fill),fieldLimit(after,fill))
     map = {before,after,limit:limit || 1,fill:key==='energy' ? null : fill,
-      beforeFill:key==='energy' ? model.active : result.fill}
+      beforeFill:key==='energy' ? null : result.fill}
     $('trialHigh').textContent = (limit ? '≥ ' + precision(limit) : '0') + ' ' + layers[key].unit
   }
   trialViewer.set(model,config,mesh,map,result.mesh)
@@ -44,8 +55,9 @@ function showTrial(design,trial) {
   const gap = 100*design.penalty
   const rank = gap===0 ? 'This trial had the best score.' :
     'This trial scored ' + precision(gap) + '% behind the best.'
-  $('trialStatus').textContent = rank + (design.withinBand ? ' It was within Auto’s 0.1% range.' :
-    ' It falls outside Auto’s 0.1% range. You can still inspect it.')
+  $('trialStatus').textContent = rank + (!result.choice.allowance ? '' : design.withinBand ?
+    ' It was within Auto’s 0.1% range.' : ' It falls outside Auto’s 0.1% range. You can still inspect it.')
+  if (score.outsideMM3>0 || result.outsideMM3>0) $('trialStatus').textContent += ' A rib uses previously empty space. Check clearance.'
   const rows = [
     ['Kept · %',100*result.volumeFraction,100*score.volumeFraction],
     ['Move · mm',result.movement,b.movement],

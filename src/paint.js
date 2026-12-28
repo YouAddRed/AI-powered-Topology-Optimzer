@@ -8,6 +8,44 @@ function faceCell(code, [nx,ny]) {
   return [i % nx, Math.floor(i / nx) % ny, Math.floor(i / (nx*ny))]
 }
 
+function selectCellFaces(view, stroke, code) {
+  if (code<0 || code===stroke.end) return false
+  const {m,hit,canvas,project}=view, dims=paintDimensions(m)
+  const start=stroke.anchor ??= code, side=start%6, d=side>>1
+  const p=faceCell(start,dims), q=faceCell(code,dims)
+  if (code%6!==side || p[d]!==q[d]) return false
+  stroke.end=code
+  const remove=stroke.initial.has(start)
+  const masks=stroke.masks=new Map(stroke.initial)
+  const a=(d+1)%3,b=(d+2)%3, pos=p.slice()
+  const {width,height,clientWidth,clientHeight}=canvas
+  for (let u=Math.min(p[a],q[a]);u<=Math.max(p[a],q[a]);u++) {
+    for (let v=Math.min(p[b],q[b]);v<=Math.max(p[b],q[b]);v++) {
+      pos[a]=u
+      pos[b]=v
+      const face=6*(pos[0]+m.nx*(pos[1]+m.ny*pos[2]))+side
+      if (face!==start && face!==code) {
+        const [x,y]=project(...pos.map((n,k)=>(n+(k===d ? side%2 : .5))*m.pitch))
+        const i=Math.round(x*width/clientWidth), j=Math.round(y*height/clientHeight)
+        if (i<0 || i>=width || j<0 || j>=height || hit[i+width*j]!==face+1) continue
+      }
+      if (remove) masks.delete(face)
+      else masks.set(face,[face,0xffffffff,0xffffffff])
+    }
+  }
+  stroke.changed=true
+  stroke.samples=64*masks.size
+  return true
+}
+
+function traceCells(image, hit) {
+  const {data,width}=image
+  for(let i=width;i<hit.length;i++) {
+    if(!hit[i] || (hit[i]===hit[i-1] && hit[i]===hit[i-width])) continue
+    for(let k=4*i;k<4*i+3;k++) data[k]*=.62
+  }
+}
+
 function markSample(masks, code, t, erase) {
   const item = masks.get(code) || [code, 0, 0]
   const k = t < 32 ? 1 : 2
@@ -109,7 +147,8 @@ function regridLoad(load, grid) {
       }
     }
   }
-  return { ...load, paintGrid:to, paint:Array.from(masks.values()) }
+  const paint = load.cellFaces ? Array.from(masks.keys(),code=>[code,0xffffffff,0xffffffff]) : Array.from(masks.values())
+  return { ...load, paintGrid:to, paint }
 }
 
 // Accumulate filled runs into one path per force. Shared face edges never get a stroke.

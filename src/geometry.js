@@ -168,7 +168,8 @@ function surface(m,density,curve,fraction) {
     return total
   }
   const bounds=contourBounds(m)
-  const target=fraction*active.reduce((a,b)=>a+b,0)
+  const originalCellCount=m.total ?? active.reduce((a,b)=>a+b,0)
+  const target=fraction*originalCellCount
   // Leave room for Float32 vertex rounding below the material limit.
   const tolerance=target*5e-6, goal=target-2*tolerance
   let low={level:-.05},high={level:1.1}

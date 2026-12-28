@@ -46,6 +46,14 @@
         <symbol id="brushIcon" viewBox="0 0 24 24">
           <path d="M8 13 18.7 2.8a2 2 0 0 1 2.8 2.8L11.4 16M8 13c-5-.7-3.1 5.2-6 7.4 5.9.5 10.2-.3 9.4-4.4Z"/>
         </symbol>
+        <symbol id="cellIcon" viewBox="0 0 24 24">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <path d="M3 12h18M12 3v18"/>
+          <path d="M13 4h7v7h-7z" fill="currentColor" stroke="none"/>
+        </symbol>
+        <symbol id="ribIcon" viewBox="0 0 24 24">
+          <path d="M3 3v18h18M3 7c10 0 14 4 14 14M3 12c6 0 9 3 9 9"/>
+        </symbol>
         <symbol id="rubberIcon" viewBox="0 0 24 24">
           <path d="M4 16a2 2 0 0 1 0-3l9-10 8 7-10 11H9ZM8 9l8 7M10 21h12"/>
         </symbol>
@@ -82,6 +90,7 @@
         <svg><use href="#info" /></svg><span>Guide</span>
       </button>
       <input type="file" id="file" accept=".stl" hidden />
+      <input type="file" id="guideFile" accept=".csv,text/csv" hidden />
       <button id="import" aria-label="Import STL">
         <svg><use href="#upload" /></svg><span>Import<span class="fileKind"> STL</span></span>
       </button>
@@ -142,10 +151,15 @@
                 <input id="force" type="number" min="0" max="100000000" step="any" required />
                 <button id="moveForce" type="button" title="Place a single round contact">Move F1</button>
               </div>
-              <button id="brushForce" type="button" aria-pressed="false">
-                <svg><use href="#brushIcon"/></svg><span id="brushAction">Paint F1</span>
-                <span id="paintInfo"></span>
-              </button>
+              <div id="areaTools">
+                <button id="brushForce" type="button" aria-pressed="false">
+                  <svg><use href="#brushIcon"/></svg><span id="brushAction">Paint F1</span>
+                </button>
+                <button id="chooseCells" type="button" aria-pressed="false">
+                  <svg><use href="#cellIcon"/></svg>Select cells
+                </button>
+              </div>
+              <p id="paintInfo" class="note" hidden></p>
             </section>
             <section class="group" id="objectives">
               <label for="goal">Design goal</label>
@@ -162,6 +176,32 @@
               </label>
               <p id="goalHint" aria-live="polite"></p>
             </section>
+            <details id="bracing">
+              <summary>
+                <svg><use href="#ribIcon"/></svg>Curved ribs<small id="ribLabel">Off</small><svg><use href="#chevron"/></svg>
+              </summary>
+              <div class="more">
+                <label class="row">Rib path<select id="ribMode">
+                  <option value="off">Off</option>
+                  <option value="auto">Generate curves</option>
+                  <option value="guide">Use CSV guide</option>
+                </select></label>
+                <p class="note">Try a brace between the support carrying the smallest share of reaction forces and a load. Forma checks each shape under the same forces.</p>
+                <fieldset id="ribSettings" hidden disabled>
+                  <div id="guideSettings" hidden>
+                    <button id="loadGuide" type="button">Choose guide CSV</button>
+                    <p class="note" id="guideNote" role="status"></p>
+                  </div>
+                  <label class="row" id="extraRow">Extra volume (%)<input id="extraVolume" type="number" min="0" max="25" value="5" step="any" required /></label>
+                  <p class="note" id="ribBudget"></p>
+                  <label class="row" id="ribSpaceRow">Rib space<select id="ribSpace">
+                    <option value="inside">Inside the STL</option>
+                    <option value="expand">Use empty space</option>
+                  </select></label>
+                  <p class="note" id="spaceHint"></p>
+                </fieldset>
+              </div>
+            </details>
             <details id="fabrication">
               <summary>
                 <svg><use href="#printer" /></svg>Print &amp; balance<small id="buildLabel"></small><svg><use href="#chevron" /></svg>
@@ -358,6 +398,9 @@
               <button id="paintForce" title="Brush a load onto the surface" aria-pressed="false">
                 <svg><use href="#brushIcon"/></svg><span id="paintLabel">Paint F1</span>
               </button>
+              <button id="cellForce" title="Select whole cell faces" aria-pressed="false">
+                <svg><use href="#cellIcon"/></svg><span id="cellLabel">Cells</span>
+              </button>
               <button id="erase" title="Erase part of this load" aria-pressed="false" hidden>
                 <svg><use href="#rubberIcon"/></svg>Erase
               </button>
@@ -466,6 +509,7 @@
             <option value="energy">Strain energy</option>
             <option value="stress">Stress</option>
             <option value="strain">Strain</option>
+            <option value="material">Material change</option>
           </select>
           <div id="trialScale" hidden>0 <span></span> <b id="trialHigh"></b></div>
           <label id="trialSwipe">Selected<input id="trialSplit" type="range" min="0" max="100" value="50" aria-label="Percentage of selected design visible" />Alternative</label>
@@ -479,7 +523,7 @@
         </div>
       </div>
       <div class="printFooter">
-        <p class="note">Drag the slider to compare. Both maps use the same scale. Saving this alternative leaves your selected shape unchanged.</p>
+        <p class="note" id="trialHint"></p>
         <button id="saveTrial" disabled>Save alternative STL</button>
       </div>
     </dialog>
