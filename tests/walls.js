@@ -8,6 +8,16 @@
   if(!result.thin || Math.abs(result.minimum-.8)>1e-6 || marks.filter(Boolean).length!==4)
     throw Error('Missed the two thin faces')
   if(wallCheck(sheet(1.5),1.2).thin) throw Error('Reported a thick panel as thin')
+  for(const [x,y] of [[45,0],[35.26439,45],[0,-65]]) {
+    for(const thickness of [.8,1,1.2,1.5]) {
+      const plate=bedMesh(sheet(thickness),'+Z',x,y)
+      const marked=new Uint8Array(12)
+      const scan=wallCheck(plate,1.2,marked)
+      if(!scan.tested || Math.abs(scan.minimum-thickness)>2e-6 ||
+         !!scan.thin!==(thickness<1.2) || marked.includes(3)!==(thickness<1.2))
+        throw Error('Tilt '+x+','+y+' changed '+thickness+' mm to '+scan.minimum+' mm')
+    }
+  }
   for(const direction of ['+X','-Y','+Z']) {
     const sample=wallCheck(bedMesh(thin,direction),1.2)
     if(!sample.thin || Math.abs(sample.minimum-.8)>1e-6) throw Error('Wall check changed after rotation')
