@@ -1,3 +1,11 @@
+# Wall thickness audit at 21c0054
+
+A 10 × 8 × 1 mm plate failed a 1.2 mm wall limit when flat. Rotating the same plate by 45° made the old scan report 1.414 mm and zero thin samples. The check measured the path along a grid ray. This could let a thin diagonal wall pass the required wall check and skip reinforcement.
+
+The scanner now projects each sampled path onto both facing normals and averages their magnitudes. The print preview, candidate selection, reinforcement and alternative comparisons use that same measurement. The saved beam now reports 3.006 mm at its thinnest sample. The previous reading was 3.156 mm.
+
+Run `node tests/check.cjs walls` to verify plate thicknesses of 0.8, 1, 1.2 and 1.5 mm at three oblique orientations. Each case checks thickness, the pass decision and the highlighted faces. Sampling can miss small features or misestimate curved walls. Check the final layers in a slicer.
+
 # Solver audit for the 0.1% selection rule
 
 The comparison starts from [37441dc](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/37441dc). Forma runs a finite search on a grid. The score gap compares valid shapes from that study. Grid resolution, load placement and the material model still affect the result.
