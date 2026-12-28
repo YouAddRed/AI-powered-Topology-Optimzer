@@ -2,7 +2,7 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const assert = require('node:assert/strict')
 
-for(const name of ['solid','geometry','build','optimize'])
+for(const name of ['solid','geometry','build','reactions','ribs','optimize'])
   vm.runInThisContext(fs.readFileSync('src/'+name+'.js','utf8'),{filename:name})
 const sample=JSON.parse(fs.readFileSync('src/sample.json'))
 const score=r=>r.compliance*r.volumeFraction

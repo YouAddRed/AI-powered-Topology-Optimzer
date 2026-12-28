@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const {execFileSync}=require('node:child_process')
 const baseline='f94a435'
 const engines=[true,false].map(old=>{
-  const files=['solid','geometry','build','optimize'].map(name=>{
+  const files=['solid','geometry','build',...(old?[]:['reactions','ribs']),'optimize'].map(name=>{
     const path='src/'+name+'.js'
     return old ? execFileSync('git',['show',baseline+':'+path],{encoding:'utf8'}) : fs.readFileSync(path,'utf8')
   })

@@ -1,6 +1,6 @@
 // Run one case per process so a previous solve doesn't inflate the peak memory.
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm')
-for(const name of ['solid','geometry','build','optimize','refined','adaptive','refinement','verify'])
+for(const name of ['solid','geometry','build','reactions','ribs','optimize','refined','adaptive','refinement','verify'])
   vm.runInThisContext(fs.readFileSync('src/'+name+'.js','utf8'),{filename:name})
 const [shape,method]=process.argv.slice(2)
 assert.ok(['beam','bridge'].includes(shape) && ['uniform','adaptive'].includes(method))

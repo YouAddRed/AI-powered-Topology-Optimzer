@@ -6,7 +6,7 @@ const {execFileSync} = require('node:child_process')
 // Only the elasticity solver changes. Both arms run today's full curve search.
 const old = execFileSync('git',['show','ebde6a3:src/solid.js'],{encoding:'utf8'})
 const source = name => fs.readFileSync('src/'+name+'.js','utf8')
-const shared = source('geometry')+'\n'+source('build')+'\n'+source('optimize')
+const shared = ['geometry','build','reactions','ribs','optimize'].map(source).join('\n')
 const engines = [old,source('solid')].map(solid =>
   vm.compileFunction(solid+'\n'+shared+'\nreturn {defaults,problem,optimize}')())
 const samples = [[],[]]
