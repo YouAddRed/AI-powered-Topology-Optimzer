@@ -27,6 +27,32 @@
   assert(maps.difference.length===model.active.length && maps.difference.every(Number.isFinite) &&
     maps.difference.some(v=>v>0) && maps.strain.length===grid.active.length,'Invalid grid maps')
   assert(Math.max(...maps.stress)===s.maxVonMisesMPa && Math.max(...maps.strain)===s.maxAbsolutePrincipalMicrostrain,'Incorrect peaks')
+  const adaptive=verifyShape(model,{...settings,goal:'movement',limit:1e-10},result.mesh,result.fields.energy,undefined,'adaptive')
+  const {summary:a,maps:{refinement}}=adaptive
+  near(s.volumeMM3,a.volumeMM3)
+  assert(a.residual<=1.05e-6 && a.limitMet===false && a.cases.length===2,'Incorrect adaptive load cases')
+  assert(a.coarseParents>0 && a.refinedParents>0 && a.freeNodes<s.freeNodes && a.elements<s.elements,'No local savings')
+  assert(model.pads.every(p=>refinement[Math.floor(p.code/6)]),'A contact was coarsened')
+  assert(a.compliance<=s.compliance*1.00001 && a.compliance>s.compliance*.98,'Unexpected energy on mixed grid')
+  near(2*a.energyNmm,a.compliance)
+  const matrix=adaptiveMatrix(fine,refinement)
+  for(const force of fine.forces) {
+    const restored=matrix.expand(matrix.reduce(force))
+    // Contact nodes remain independent when a load crosses a parent edge.
+    for(let n=0;n<force.length;n++) if(force[n]) near(restored[n],force[n])
+  }
+  const moment=(m,f)=>{
+    const sy=m.nx+1,sz=sy*(m.ny+1),sum=[0,0,0]
+    for(let n=0;n<f.length/3;n++){
+      const p=[n%sy,Math.floor(n/sy)%(m.ny+1),Math.floor(n/sz)]
+      for(let i=0;i<3;i++) {
+        const j=(i+1)%3,k=(i+2)%3
+        sum[i]+=m.pitch*(p[j]*f[3*n+k]-p[k]*f[3*n+j])
+      }
+    }
+    return sum
+  }
+  model.forces.forEach((f,k)=>moment(model,f).forEach((v,i)=>near(moment(fine,fine.forces[k])[i],v)))
   const lost=grid.active.slice()
   lost[0+grid.nx*(2+grid.ny*4)]=0
   let message=''

@@ -5,11 +5,11 @@ globalThis.exampleSTL=()=>{
   return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength)
 }
 const load = path => vm.runInThisContext(fs.readFileSync(path, 'utf8'), {filename:path})
-for(const name of ['solid','geometry','build','optimize','refined','verify','paint']) {
+for(const name of ['solid','geometry','build','optimize','refined','adaptive','refinement','verify','paint']) {
   const path='src/'+name+'.js'
   if(fs.existsSync(path)) load(path)
 }
 const tests=process.argv.slice(2)
-for(const name of tests.length?tests:['solid','symmetry','geometry','refined','verify','contacts','paint','inputs','fields','optimize','goals','selection','build','walls','printing']) {
+for(const name of tests.length?tests:['solid','symmetry','geometry','refined','adaptive','verify','contacts','paint','inputs','fields','optimize','goals','selection','build','walls','printing']) {
   console.log(name, load('tests/'+name+'.js'))
 }

@@ -55,6 +55,12 @@
   const qualified=optimize(problem(required),required)
   if(!qualified.build.walls.tested || qualified.build.walls.thin || !qualified.results.some(r=>r.build?.walls.thin))
     throw Error('Wall requirement failed to filter thin shapes')
+  for(const d of qualified.alternatives) {
+    const {walls}=qualified.results[d.index].build
+    if(!walls.tested || walls.thin) throw Error('Alternative violates the required wall checks')
+  }
+  if(!beam.alternatives.some(d=>d.index===beam.choice.bestIndex && d.withinBand))
+    throw Error('Lost the strict best score when a more printable trial won')
   const impossible={...required,build:{...required.build,wall:10}}
   let refusal=''
   try { optimize(problem(impossible),impossible) } catch(e) { refusal=e.message }
@@ -62,6 +68,12 @@
   const offset={...defaults,resolution:16,iterations:12,goal:'volume',fraction:.4,build:buildDefaults,
     support:'bridge',u:.35,face:'+Z',direction:'+X'}
   const two=optimize(problem(offset),offset)
+  for(const d of two.alternatives) {
+    const row=two.results[d.index]
+    if(d.reason==='overhang' && (row.movement>two.movement ||
+      row.build.print.overhang>=two.build.print.overhang || !row.build.print.contact || !(row.build.print.margin>0)))
+      throw Error('Print alternative trades away load performance or contact')
+  }
   const attempts=two.results.filter(s=>s.trialDirection)
   const earlier=two.results.slice(0,-1).filter(s=>!s.error)
   const top=Math.min(...earlier.map(s=>s.compliance))

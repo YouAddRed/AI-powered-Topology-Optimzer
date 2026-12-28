@@ -8,5 +8,9 @@
     throw Error('Fine bridge must restore the whole grid for inspection')
   if(!reports || result.residual>1.05e-6 || result.volumeFraction>config.fraction || result.volumeFraction<config.fraction*.9998)
     throw Error('Large study failed')
-  return {cells:m.total,triangles:result.triangles,residual:result.residual,volumeFraction:result.volumeFraction}
+  const {summary:local}=verifyShape(m,config,result.mesh,result.fields.energy,undefined,'adaptive')
+  if(!(local.elements<local.activeCells && local.residual<=1.05e-6 &&
+       Math.abs(local.movement/.0007385621159759116-1)<.005 &&
+       Math.abs(2*local.energyNmm/local.compliance-1)<1e-5)) throw Error('Adaptive bridge disagrees with full reference')
+  return {cells:m.total,adaptive:local.elements,movement:local.movement,triangles:result.triangles,residual:result.residual,volumeFraction:result.volumeFraction}
 })()

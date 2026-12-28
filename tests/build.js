@@ -45,6 +45,24 @@
   }
   if(moved.positions.some((v,i)=>v!==before[i]+shift[i%3])) throw Error('Part moved in place')
 
+  // Tilt a right triangular prism so its sloping side sits flat on the bed.
+  const sloped=prism([[0,0],[4,0],[4,4]],[[0,1,2]])
+  const aligned=bedMesh(sloped,'+Z',0,-135)
+  const check=buildCheck(aligned).upright
+  if(Math.abs(check.contact-8*Math.SQRT2)>1e-5 || !(check.margin>0))
+    throw Error('The sloping face did not land on the bed')
+  if(Math.abs(validateMesh(aligned).volume-16)>1e-5) throw Error('Tilt changed volume')
+  const pivot=bedMesh(bracket,'-Y',27,-13)
+  if(Math.abs(validateMesh(pivot).volume-14)>1e-5) throw Error('Two-axis tilt changed volume')
+  for(const axis of buildBounds(pivot.positions).min) near(axis,0)
+  const xOnly=buildCheck(bedMesh(bracket,'+Z',90,0)).upright
+  const yOnly=buildCheck(bedMesh(bracket,'+Z',0,90)).upright
+  for(const key of ['margin','area','contact','overhang']){
+    near(xOnly[key],options.find(o=>o.direction==='+Y')[key])
+    near(yOnly[key],options.find(o=>o.direction==='-X')[key])
+  }
+  if(bracket.positions.some((v,i)=>v!==before[i])) throw Error('Tilt moved the original')
+
   const bridge=prism([[0,0],[1,0],[1,2],[5,2],[5,0],[6,0],[6,3],[0,3]],
     [[0,1,2],[0,2,7],[7,2,3],[7,3,6],[3,4,5],[3,5,6]],8)
   if(layerStarts(bridge,.2).starts.length || layerStarts(bracket,.2).starts.length)

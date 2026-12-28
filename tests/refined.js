@@ -40,12 +40,16 @@
   const indices=Uint32Array.of(0,2,1, 0,1,3, 0,3,2, 1,2,3)
   const tetra=refinedGrid(grid,{positions,indices})
   if(tetra.total!==1 || Math.abs(tetra.fill[57]-1/48)>1e-12) throw Error('Misplaced tetrahedron')
-  function reject(m,mesh,pattern) {
-    try {refinedGrid(m,mesh)}
+  function reject(m,mesh,pattern,adaptive=false) {
+    try {refinedGrid(m,mesh,adaptive)}
     catch(e){if(pattern.test(e.message)) return;throw e}
     throw Error('Accepted invalid input '+pattern)
   }
   reject({...grid,nx:1000000},null,/160,000/)
+  const boundary={nx:40,ny:40,nz:40,pitch:2}
+  reject(boundary,null,/160,000/)
+  reject({...boundary,nz:41},null,/64,000/,true)
+  if(refinedGrid(boundary,{positions,indices},true).total!==1) throw Error('Lost a tip at the adaptive limit')
   reject({...grid,nx:1.5},null,/Invalid verification grid/)
   reject(grid,{positions,indices:indices.slice(3)},/Open/)
   reject(grid,{positions,indices:indices.slice(1)},/Incomplete/)

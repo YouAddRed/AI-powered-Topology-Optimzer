@@ -1,7 +1,9 @@
 """Check the independent worker, the displayed maps and report invalidation."""
 from browser import ROOT, main
 from pathlib import Path
-import base64, json, tempfile, time
+import base64, json, os, tempfile, time
+
+os.environ.setdefault('TEST_TIMEOUT','300')
 
 def check(cdp, js):
     def wait(condition, timeout=100):
@@ -23,6 +25,8 @@ def check(cdp, js):
     wait("document.getElementById('state')?.textContent==='Solved example'")
     js("const saved=result; $('verify').click()")
     wait("!!checkJob && $('gridDialog').open && !$('gridResults').offsetWidth",5)
+    js("const stopped=checkJob; $('otherCheck').click()")
+    assert js("checkJob && checkJob!==stopped && $('gridTitle').innerText.includes('Adaptive')")
     js("$('gridDone').click()")
     wait("!checkJob && !$('gridDialog').open && result===saved && !result.verification")
     js("$('verify').click()")
@@ -30,6 +34,7 @@ def check(cdp, js):
     assert js("!!result.verification && result.verification.residual<=1.05e-6 && $('gridRows').rows.length===5"),js("$('gridStatus').textContent")
     assert js("Math.abs(result.verification.volumeMM3/result.volume-1)<1e-5 && gridView.mesh===result.mesh && result===saved")
     print(js("$('gridStatus').textContent"),flush=True)
+    assert js("$('gridAgreement').hidden && $('otherCheck').value==='adaptive' && !$('otherCheck').hidden")
     view(1440,900,'finer')
     for key in ['stress','strain','difference']:
         js("$('gridLayer').value='"+key+"'; $('gridLayer').dispatchEvent(new Event('change'))")
@@ -39,8 +44,18 @@ def check(cdp, js):
     wait("!gridView.mesh")
     js("$('verify').click()")
     assert js("!checkJob && $('gridDialog').open && !$('gridResults').hidden")
+    js("$('otherCheck').click()")
+    wait("!checkJob",150)
+    assert js("result.verification.method==='adaptive' && result.checks.uniform && !$('gridAgreement').hidden"),js("$('gridStatus').textContent")
+    assert js("Math.abs(result.checks.adaptive.movement/result.checks.uniform.movement-1)<.002 && $('gridAgreement').innerText.includes('%')")
+    js("$('gridLayer').value='refinement';$('gridLayer').dispatchEvent(new Event('change'))")
+    assert js("gridView.mesh.marks.includes(2) && gridView.mesh.marks.includes(0) && $('gridScale').hidden")
+    view(1440,900,'adaptive')
+    view(320,710,'adaptive-mobile')
+    js("$('otherCheck').click()")
+    assert js("!checkJob && result.verification.method==='uniform' && $('refinementLayer').hidden && !$('gridScale').hidden")
     js("$('closeGrid').click(); $('report').click()")
-    assert js("$('contents').innerText.includes('Finer grid check')")
+    assert js("$('contents').innerText.includes('Finer grid check') && $('contents').innerText.includes('Adaptive grid check')")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=folder)
         js("$('json').click()")
@@ -49,6 +64,7 @@ def check(cdp, js):
             if files: break
             time.sleep(.1)
         report=json.loads(files[0].read_bytes())
+        assert report['checks']==js('result.checks')
         assert report['verification']==js('result.verification') and 'gridMaps' not in report
     js("$('close').click();$('force').value=280;$('force').dispatchEvent(new Event('input',{bubbles:true}))")
     wait("!result && $('verify').hidden")

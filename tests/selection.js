@@ -33,6 +33,20 @@
       throw Error('Wrong physics on the selected surface')
     if(validateMesh(surface(m,result.density,result.curve,result.fraction).mesh).volume!==result.volume)
       throw Error('Selected STL cannot be reproduced')
+    const ids=new Set([choice.selectedIndex])
+    if(!result.alternatives.length || result.alternatives.length>2) throw Error('Unexpected comparison count')
+    for(const design of result.alternatives) {
+      const row=results[design.index]
+      if(ids.has(design.index) || !rows.includes(row) || design.withinBand!==(score(row)<=1.001*best) ||
+        design.penalty!==score(row)/best-1) throw Error('Comparison does not match an eligible trial')
+      ids.add(design.index)
+      const preview=inspectAlternative(m,c,design,row)
+      if(preview.summary.cases.length!==result.cases.length || preview.summary.residual>1.05e-6 ||
+         Math.abs(preview.summary.movement-row.movement)>1e-8 ||
+         Math.abs(2*preview.fields.energy.reduce((s,e)=>s+e,0)/row.compliance-1)>1e-5)
+        throw Error('Alternative does not have its own field solution')
+      if(validateMesh(preview.mesh).volume!==row.volume) throw Error('Comparison geometry differs')
+    }
     return {curve:result.curve,kept:result.volumeFraction,penalty:choice.penalty,eligible:eligible.length}
   }
   const light=study({goal:'movement',limit:.0255,iterations:12})

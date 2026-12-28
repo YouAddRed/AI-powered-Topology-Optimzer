@@ -74,6 +74,42 @@ def inspect(cdp,js):
         (folder/'Oriented.stl').write_bytes(data)
         (folder/'Oriented.json').write_bytes((ROOT/'examples'/'Cantilever.json').read_bytes())
         print('Oriented print bounds',lo,hi,flush=True)
+        js("""function tilt(x,y){
+          $('tiltX').value=x; $('tiltY').value=y
+          $('tiltY').dispatchEvent(new Event('change'))
+        }
+        tilt(181,0)""")
+        assert js("$('savePrint').disabled && $('tiltNote').classList.contains('risk')")
+        js("tilt(23.5,-17)")
+        assert js("!$('savePrint').disabled && result.mesh===beforePrintMesh && !worker && result.printView.direction==='+X'")
+        assert js("result.layerCheck.tiltX===23.5 && result.layerCheck.tiltY===-17 && result.layerCheck.layerHeightMM===.32")
+        assert js("JSON.stringify(result.layerCheck.starts)===JSON.stringify(layerStarts(bedView.mesh,.32).starts)")
+        assert js("result.printView.overhangMM2===buildCheck(bedView.mesh).upright.overhang && $('bedStatus').classList.contains('risk')")
+        assert js("result.printView.contactMM2===0 && !$('bedPlot').querySelector('polygon')")
+        screen('print-tilt',1440,920)
+        screen('print-tilt-mobile',320,760)
+        js("$('savePrint').click()")
+        for _ in range(100):
+            files=list(Path(out).glob('*-print-+X-x23.5-y-17.stl'))
+            if files and files[0].stat().st_size==expected: break
+            time.sleep(.1)
+        data=files[0].read_bytes()
+        assert len(data)==expected
+        preview=js("buildBounds(bedView.mesh.positions)")
+        for k in range(3):
+            axis=[v for face in struct.iter_unpack('<12fH',data[84:]) for v in face[3+k:12:3]]
+            assert min(axis)==preview['min'][k]==0 and max(axis)==preview['max'][k]
+        (folder/'Tilted.stl').write_bytes(data)
+        (folder/'Tilted.json').write_bytes((ROOT/'examples'/'Cantilever.json').read_bytes())
+        js("$('closeBuild').click()")
+        wait("!bedView.mesh")
+        js("$('printCheck').click()")
+        assert js("$('tiltX').valueAsNumber===23.5 && $('tiltY').valueAsNumber===-17")
+        js("orient('+Z')")
+        assert js("!result.printView.tiltX && !result.printView.tiltY && $('standPlot').innerHTML===$('bedPlot').innerHTML")
+        js("tilt(0,90);$('resetTilt').click()")
+        assert js("!result.printView.tiltY && result.printView.contactMM2===result.build.upright.contact")
+        print('Tilt, layer scan, reset and downloaded coordinates passed',flush=True)
     js("$('closeBuild').click()")
     wait("!bedView.mesh")
     js("""function change(id,v){$(id).value=v;$(id).dispatchEvent(new Event('input',{bubbles:true}))}

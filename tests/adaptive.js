@@ -1,0 +1,83 @@
+(() => {
+  const near=(a,b)=>{
+    if(!(Math.abs(a-b)<1e-10*Math.max(1,Math.abs(a),Math.abs(b)))) throw Error(a+' differs from '+b)
+  }
+  const node=(x,y,z)=>x+5*(y+5*z),cell=(x,y,z)=>x+4*(y+4*z)
+  const sample=n=>Float64Array.from({length:n},(_,i)=>Math.sin(i*.73)+.2*Math.cos(i*i*.17))
+  const fill=Float64Array.from({length:64},(_,i)=>.05+.95*((i*73)%101)/100)
+  fill[cell(1,1,1)]=0
+  fill[cell(2,0,0)]=0
+  const split=new Uint8Array(8)
+
+  function check(fractions,fixed,expected) {
+    const grid={nx:4,ny:4,nz:4,pitch:1.7,E:2370,nu:.29,fill:fractions,fixed,
+      active:Uint8Array.from(fractions,v=>v>0)}
+    const matrix=adaptiveMatrix(grid,split),fine=new Elasticity(grid,fixed)
+    fine.assemble(fractions)
+    near(matrix.masterCount,expected)
+    const x=sample(3*expected),u=matrix.expand(x),f=sample(3*125)
+    near(u.length,f.length)
+    for(const n of fixed) for(let d=0;d<3;d++) near(u[3*n+d],0)
+    near(dot(u,f),dot(x,matrix.reduce(f)))
+
+    // Compare every reduced force component with the uniform-grid operator.
+    const y=new Float64Array(x.length),full=new Float64Array(u.length)
+    const solver=new BlockSolver(matrix.masterCount)
+    solver.setMatrix(matrix.layout,matrix.values)
+    solver.multiply(x,y)
+    fine.multiply(u,full)
+    const reference=matrix.reduce(full)
+    for(let i=0;i<y.length;i++) near(y[i],reference[i])
+    near(dot(x,y),dot(fractions,fine.energies(u)))
+    if(!fixed.length) {
+      const translation=x.map((_,i)=>[2,-1,3][i%3])
+      solver.multiply(translation,y)
+      for(const v of y) near(v,0)
+    }
+    return matrix
+  }
+
+  // Exercise edge, face and center interpolation on a coarse parent, including
+  // its shared face with a refined neighbor. The direction order is x, y, z.
+  function interpolate(matrix) {
+    const u=matrix.expand(sample(matrix.masterCount*3))
+    const at=(x,y,z)=>u[3*node(x,y,z)+1]
+    near(at(2,1,0),(at(2,0,0)+at(2,2,0))/2)
+    near(at(2,1,1),(at(2,0,0)+at(2,2,0)+at(2,0,2)+at(2,2,2))/4)
+    near(at(3,1,1),(at(2,0,0)+at(2,2,0)+at(2,0,2)+at(2,2,2)+
+      at(4,0,0)+at(4,2,0)+at(4,0,2)+at(4,2,2))/8)
+  }
+  const coarse=check(fill,[],27)
+  interpolate(coarse)
+  split[0]=split[7]=1
+  const fixed=[0,1,5,6]
+  // Each opposing refined corner adds seven independent fine nodes.
+  const mixed=check(fill,fixed,27+14-fixed.length)
+  interpolate(mixed)
+  split.fill(1)
+  check(fill,fixed,125-fixed.length)
+
+  // One occupied coarse child, a refined child sharing just an edge of
+  // the parent, and a refined child sharing just its far corner.
+  const sparse=new Float64Array(64)
+  sparse[0]=.2
+  sparse[cell(2,2,0)]=.7
+  sparse[cell(2,2,2)]=.4
+  split.fill(0)
+  split[3]=split[7]=1
+  check(sparse,[],8+6+7)
+  const edge=check(sparse,[0],7+6+7)
+  const u=edge.expand(new Float64Array(3*edge.masterCount).fill(1))
+  near(u[3*node(1,0,0)],.5)
+  near(u[3*node(1,1,0)],.75)
+  near(u[3*node(1,1,1)],.875)
+  const f=new Float64Array(u.length)
+  f[3*node(2,2,1)]=1
+  near(dot(edge.reduce(f),edge.reduce(f)),.5)
+  near(u[3*node(4,4,4)],0)
+  // A fixed center removes the only coupling to the opposite coarse corner.
+  sparse.fill(0)
+  sparse[0]=.5
+  check(sparse,[node(1,1,1)],7)
+  return {coarse:coarse.masterCount,mixed:mixed.masterCount,sparse:edge.masterCount}
+})()
