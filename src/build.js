@@ -229,8 +229,9 @@ function wallCheck({positions:p,indices:f},wall,marks) {
         }
         if(product>-.9*Math.sqrt(na*nb)) continue
         tested++
-        minimum=Math.min(minimum,span)
-        if(span>=wall*(1-1e-6)) continue
+        const thickness=span*(normals[b+d]/Math.sqrt(nb)-normals[a+d]/Math.sqrt(na))/2
+        minimum=Math.min(minimum,thickness)
+        if(thickness>=wall*(1-1e-6)) continue
         thin++
         if(marks) marks[a/3]=marks[b/3]=3
       }

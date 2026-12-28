@@ -1273,7 +1273,7 @@ $('printCheck').onclick = () => {
   $('standStatus').classList.toggle('risk', !(upright.margin > 0 && upright.contact))
   $('wallStatus').textContent = walls.tested
     ? (walls.thin ? pretty(walls.thin) + ' samples below ' : 'None sampled below ') +
-      walls.wall + ' mm. Shortest sampled span ' + precision(walls.minimum) + ' mm.'
+      walls.wall + ' mm. Thinnest wall sampled ' + precision(walls.minimum) + ' mm.'
     : 'No opposing faces sampled. Check wall thickness in the slicer.'
   $('filamentStatus').hidden = !config.build.filament
   $('filamentStatus').textContent = filamentText(config.build,result.volume)
