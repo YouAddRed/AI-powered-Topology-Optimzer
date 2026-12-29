@@ -102,6 +102,8 @@ def check(cdp,js):
         click('json')
         click('close')
         click('export')
+        wait("!$('saveDesign').disabled")
+        click('saveDesign')
         for _ in range(100):
             paths={f.suffix:f for f in Path(out).iterdir()}
             if all(ext in paths for ext in ['.csv','.json','.stl']):break
@@ -152,8 +154,9 @@ def check(cdp,js):
     js("change('ribSpace','all')")
     wait("config.ribs.allowHoles && !$('run').disabled")
     start()
-    assert js("result.ribStudy.protectedCells===0 && result.outsideMM3>0")
+    assert js("result.ribStudy.protectedCells===0 && result.results.some(r=>r.rib && !r.error && r.outsideMM3>0)")
     click('report')
     assert js("$('contents').innerText.includes('allowed ribs to fill holes')")
+    assert js("result.results.filter(r=>r.rib && !r.error && r.outsideMM3>0).every(r=>result.compliance<=1.001*r.compliance)")
     print('Bore protected across all trials until explicitly opened',flush=True)
 if __name__=='__main__': main(check)

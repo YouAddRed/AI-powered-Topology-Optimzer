@@ -107,6 +107,8 @@ def placement(cdp, js):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as out:
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=out)
         button('export')
+        wait("!$('saveDesign').disabled")
+        button('saveDesign')
         button('report')
         assert js("$('contents').innerText.includes('F2') && $('contents').innerText.includes('Refinement')")
         js("$('json').click()")
@@ -118,6 +120,7 @@ def placement(cdp, js):
         assert not set(report).intersection({'originalFields','fields','frames','mesh','fill','density'})
         assert report['maps']['selected']['maxVonMisesMPa']>0 and report['maps']['original']['energyNmm']>0
         assert report['config']['loads']==js("config.loads")
+        assert report['config']['loads'][1]['anchorMM']==js("pointCenter(loads[1],grid.pitch)")
         assert report['cases'][0]['motions']==js("result.cases[0].motions")
         stl=files['.stl'].read_bytes()
         assert struct.unpack_from('<I',stl,80)[0]==report['triangles'] and len(stl)==84+50*report['triangles']
@@ -149,23 +152,33 @@ def placement(cdp, js):
     click(646,490)
     assert js("$('pointCount').textContent==='2' && !$('run').disabled && $('support').value==='points'")
     screen('picked')
+    js("""const initialResolution=config.resolution, initialPicks=[loads[0],...points.supports]
+        const inPlace=()=>[config.loads[0],...config.points.supports].every((p,i)=>{
+            const src=initialPicks[i]
+            return src.face===p.face && src.anchorMM.join()===p.anchorMM.join() &&
+                pointCenter(p,grid.pitch).every((v,k)=>Math.abs(v-src.anchorMM[k])<=
+                    (grid.pitch+src.anchorPitchMM)/2+1e-7)
+        })""")
+    assert js("initialPicks.every(p=>p.anchorMM.join()===pointCenter(p,grid.pitch).join())")
     click(646,490)
     assert js("$('pointCount').textContent==='1'")
+    js("change('resolution',24)")
+    wait("!$('run').disabled && config.resolution===24")
     button('undoPoint')
-    assert js("$('pointCount').textContent==='2'")
+    assert js("$('pointCount').textContent==='2' && inPlace()")
+    for res in [16, 24, js("initialResolution")]:
+        js(f"change('resolution',{res})")
+        wait(f"!$('run').disabled && config.resolution==={res}")
+        assert js("inPlace() && config.points.supports.length===2 && config.support==='points'")
+    assert js("[loads[0],...points.supports].every((p,i)=>samePoint(p,initialPicks[i]))")
     cdp('Input.dispatchKeyEvent',type='keyDown',key='Escape',code='Escape')
     assert js("$('done').hidden")
     js("change('force',310)")
     wait("!$('run').disabled && model.forces[0].reduce((a,b)=>a+b,0)<-309.99")
     assert js("$('pointCount').textContent==='2'")
     js("change('resolution',16);change('goal','volume');change('fraction',45);change('iterations',10)")
-    wait("!$('run').disabled && $('pointCount').hidden")
-    button('placeForce')
-    click(1060,412)
-    button('placeSupport')
-    click(655,319)
-    click(655,490)
-    button('done')
+    wait("!$('run').disabled && config.resolution===16")
+    assert js("inPlace() && model.forces[0].reduce((a,b)=>a+b,0)<-309.99")
     assert js("!$('run').disabled && $('pointCount').textContent==='2'")
     button('run')
     wait("$('state').textContent==='Solved' || $('state').textContent==='Solve failed'",40)
@@ -221,6 +234,19 @@ def placement(cdp, js):
     js("change('force',570)")
     wait("!$('run').disabled && model.forces[0].reduce((a,b)=>a+b,0)<-569.99")
     assert js("model.pads.every(p=>p.center.every(Number.isFinite)) && $('pointCount').textContent==='1'")
+    js("""const importedPicks=[loads[0],points.supports[0]]
+        change('resolution',24)""")
+    wait("!$('run').disabled && config.resolution===24")
+    assert js("""[config.loads[0],config.points.supports[0]].every((p,i)=>
+        p.anchorMM.join()===importedPicks[i].anchorMM.join() &&
+        patchCells(grid,p,config.patch).length>0)""")
+    js("""const originalFaces=grid.active.slice()
+        grid.active.fill(0)
+        refresh()""")
+    assert js("""$('run').disabled && $('support').value==='points' &&
+        $('notice').textContent.includes('fixed point 1') && $('notice').textContent.includes('Restore')""")
+    js("grid.active.set(originalFaces);refresh()")
+    assert js("!$('run').disabled && config.points.supports.length===1")
     print('Placement checks passed',flush=True)
 
 if __name__=='__main__': main(placement)

@@ -20,6 +20,8 @@
   const guided=optimize(m,{...c,ribs:{...c.ribs,guide}})
   if(guided.results.some(row=>row.outsideMM3>0)) throw Error('CSV guide bypassed the clearance check')
   const open=optimize(m,{...c,ribs:{...c.ribs,allowHoles:true}})
-  if(!open.outsideMM3 || open.ribStudy.protectedCells!==0) throw Error('Explicit permission to fill holes was ignored')
-  return {protected:result.ribStudy.protectedCells,openMM3:open.outsideMM3,closedMM3:result.outsideMM3||0}
+  const trial=open.results.find(r=>r.rib && !r.error && r.outsideMM3>0)
+  if(!trial || open.ribStudy.protectedCells!==0) throw Error('Explicit permission to fill holes was ignored')
+  if(open.compliance>trial.compliance*1.001) throw Error('Passed over a stiffer rib')
+  return {protected:result.ribStudy.protectedCells,trialMM3:trial.outsideMM3,closedMM3:result.outsideMM3||0}
 })()

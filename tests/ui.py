@@ -85,6 +85,8 @@ def ui(cdp,js):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as out:
         cdp("Browser.setDownloadBehavior",behavior="allow",downloadPath=out)
         js("$('export').click()")
+        wait("!$('saveDesign').disabled")
+        js("$('saveDesign').click()")
         expected=(ROOT/'examples'/'Cantilever.stl').read_bytes()
         for _ in range(180):
             time.sleep(.1)

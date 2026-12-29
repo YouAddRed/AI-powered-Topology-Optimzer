@@ -9,8 +9,8 @@
   fill[cell(2,0,0)]=0
   const split=new Uint8Array(8)
 
-  function check(fractions,fixed,expected) {
-    const grid={nx:4,ny:4,nz:4,pitch:1.7,E:2370,nu:.29,fill:fractions,fixed,
+  function check(fractions,fixed,expected,element) {
+    const grid={nx:4,ny:4,nz:4,pitch:1.7,E:2370,nu:.29,fill:fractions,fixed,element,
       active:Uint8Array.from(fractions,v=>v>0)}
     const matrix=adaptiveMatrix(grid,split),fine=new Elasticity(grid,fixed)
     fine.assemble(fractions)
@@ -53,6 +53,7 @@
   const fixed=[0,1,5,6]
   // Each opposing refined corner adds seven independent fine nodes.
   const mixed=check(fill,fixed,27+14-fixed.length)
+  check(fill,fixed,mixed.masterCount,'incompatible')
   interpolate(mixed)
   split.fill(1)
   check(fill,fixed,125-fixed.length)

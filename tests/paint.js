@@ -7,6 +7,23 @@
   }
   const c={...defaults,dimensions:[16,12,8],resolution:8,patch:.05,secondary:.5,fraction:.6,iterations:5}
   const grid=designGrid(c), {nx,ny,nz}=grid
+  {
+    const picked={face:'+X',cell:[7,4,6],anchorMM:[8,4.5,6.5],anchorPitchMM:1}
+    const ledge={...grid,active:grid.active.slice()}
+    const at=(x,y,z)=>x+nx*(y+ny*z)
+    ledge.active[at(4,2,3)]=0
+    const coarse=regridPoint(picked,ledge,'fixed point 1')
+    check(coarse.cell.join()==='3,2,3','Missed nearby exposed face')
+    const fine=designGrid({...c,resolution:16})
+    fine.active[8+16*(4+12*6)]=0
+    check(regridPoint(coarse,fine,'fixed point 1').cell.join()===picked.cell.join(),'Point anchor drifted')
+    for(const label of ['fixed point 1','F1']) {
+      let blocked=false
+      try { regridPoint(picked,grid,label) }
+      catch(e) { blocked=e.message.includes(label) && e.message.includes('Restore') }
+      check(blocked,'Buried contact moved to another wall')
+    }
+  }
   const cell=(x,y,z)=>x+nx*(y+ny*z)
   const node=(x,y,z)=>x+(nx+1)*(y+(ny+1)*z)
   const hole=cell(6,3,1)

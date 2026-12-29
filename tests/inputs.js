@@ -22,6 +22,10 @@
       indices:Uint32Array.from([...outer.indices,...indices])
     }))
   }
+  let pinched=false
+  try { pair(box,box,[10,10,10]) }
+  catch(error) { pinched=error.message.includes('Non-manifold vertex') }
+  check(pinched,'accepted a corner-only contact')
   const left=cube(7.8,8,8)
   let disconnected=false
   try { designGrid({...defaults,resolution:16},pair(left,left,[8.2,0,0])) }
@@ -54,6 +58,11 @@
     const m=applyContacts(designGrid(c),{...c,loads:z.map(load)})
     check(m.issue && !m.forces[0].some(Boolean),'cancelled force accepted')
   }
+  const issue=extra=>applyContacts(designGrid(c),{...c,...extra}).issue
+  check(issue({support:'points',points:{supports:[]}}),'no fixed faces accepted')
+  check(issue({loads:[{...load(-10),face:'-X',cell:[0,2,3]}]}),'force on a fixed face accepted')
+  check(issue({loads:[load(0)]}),'zero force accepted')
+  for(const fraction of [0,1]) check(issue({goal:'volume',fraction}),'invalid material target accepted')
   const real=applyContacts(designGrid(c),{...c,loads:[1,2,-2.999999].map(load)})
   check(!real.issue && real.forces[0].some(Boolean),'small actual load lost')
   if(failures.length) throw Error(failures.join(', '))

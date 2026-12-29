@@ -110,6 +110,8 @@ def paint(cdp,js):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as out:
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=out)
         click('export')
+        wait("!$('saveDesign').disabled")
+        click('saveDesign')
         for _ in range(100):
             stls=list(Path(out).glob('*.stl'))
             if stls: break
