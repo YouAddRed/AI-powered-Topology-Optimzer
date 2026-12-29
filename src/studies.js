@@ -138,6 +138,7 @@ function loadStudyData(data) {
       invalid('Invalid force or position.')
     if (load.paint!==undefined && (!Array.isArray(load.paint) || !vector(load.paintGrid) ||
       !load.paintGrid.every((n,d)=>n===dims[d]) || load.cell)) invalid('The saved paint does not match this grid.')
+    load.paintPitchMM = load.paint && !load.cellFaces ? grid.pitch : undefined
     delete load.lastVector
   }
   if (c.regions && !Array.isArray(c.regions)) invalid('Check reserved regions.')

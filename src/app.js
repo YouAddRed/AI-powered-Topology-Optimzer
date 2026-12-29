@@ -369,6 +369,7 @@ view.commitStroke = stroke => {
   saveEdit()
   const next = { ...loads[selected], cell:undefined, anchorMM:undefined, anchorPitchMM:undefined, sourceHit:undefined,
     cellFaces:stroke.initial ? true : undefined,
+    paintPitchMM:stroke.initial ? undefined : grid.pitch,
     paintGrid:paintDimensions(grid), paint:Array.from(stroke.masks.values()) }
   if (view.tool === 'add') {
     selected = loads.length
@@ -408,11 +409,13 @@ function placementControls() {
   $('fixtures').disabled = !!tool
   if (tool) $('viewport').dataset.place = view.tool
   else delete $('viewport').dataset.place
-  const placed = loads.filter(f => f.cell || f.paint)
-  $('contactInfo').hidden = !model || (!placed.length && !count)
+  $('contactInfo').hidden = !model
   if (!$('contactInfo').hidden) {
-    const lines = loads.flatMap((f,i) => f.paint ? ['F'+(i+1)+' · '+paintSummary(model?.loads[i])] :
-      f.cell ? ['Force on ' + pointLabel(f) + ' · F' + (i+1)] : [])
+    const lines = loads.map((f,i) => {
+      const load = model.loads[i]
+      const area = f.paint ? paintSummary(load) : pretty(load.count*model.pitch**2)+' mm² on the grid'
+      return 'F'+(i+1)+' · '+area+(f.cell ? ' · '+pointLabel(f) : '')
+    })
     points.supports.forEach((p, i) => lines.push('Fixed ' + (i + 1) + ' on ' + pointLabel(p)))
     $('contactInfo').textContent = lines.join('\n')
   }
@@ -530,7 +533,7 @@ view.place = (point) => {
     const dims = [grid.nx, grid.ny, grid.nz]
     const [u, v] = point.cell.map((n, i) => (n + 0.5) / dims[i])
       .filter((_, i) => i !== axisOf(point.face))
-    const load = { ...loads[selected], paint:undefined, paintGrid:undefined, cellFaces:undefined, ...point, u, v }
+    const load = { ...loads[selected], paint:undefined, paintGrid:undefined, paintPitchMM:undefined, cellFaces:undefined, ...point, u, v }
     if (view.tool === 'add') {
       selected = loads.length
       loads = [...loads,load]
@@ -904,7 +907,7 @@ $('study').oninput = (e) => {
     const valid = dimIds.every(key=>$(key).validity.valid)
     if (valid) {
       if (loads.some(f => f.cell) || points.supports.length) clearedPoints = true
-      loads = loads.map(({cell,anchorMM,anchorPitchMM,sourceHit,...load}) => load)
+      loads = loads.map(({cell,anchorMM,anchorPitchMM,sourceHit,paintPitchMM,...load}) => load)
     }
     clearGrid(!valid)
   } else if (id === 'support') {
@@ -913,7 +916,7 @@ $('study').oninput = (e) => {
     actions.length = 0
   } else if (id === 'face' || id === 'u' || id === 'v') {
     updateLoad({cell:undefined,anchorMM:undefined,anchorPitchMM:undefined,sourceHit:undefined,paint:undefined,paintGrid:undefined,
-      cellFaces:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
+      cellFaces:undefined,paintPitchMM:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
     actions.length = 0
   }
   if (['material','E','nu'].includes(id)) $('yieldStrength').value = ''
@@ -1560,12 +1563,13 @@ $('report').onclick = () => {
     if (metadata.preset==='custom') metadata.sourceSHA256=await sourceHash(stlSource)
     if (solved!==result) return
     const { mesh, fill, fields, originalFields, frames, density, gridMaps, alternatives, ...scores } = result
-    const paintedAreas = model.loads.filter(l=>l.faceCount).map(({index,faceCount,areaMM2,center})=>({
-      force:'F'+(index+1), faceCount, areaMM2, centerMM:center.map(v=>v*model.pitch)
+    const loadAreas = model.loads.map(({index,faceCount,count,center})=>({
+      force:'F'+(index+1), faceCount:faceCount ?? count, areaMM2:count*model.pitch**2, centerMM:center.map(v=>v*model.pitch)
     }))
+    const paintedAreas = loadAreas.filter((_,i)=>config.loads[i].paint)
     download(
       JSON.stringify(
-        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:'Solid, homogeneous material. No infill or layer bond model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
+        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:'Solid, homogeneous material. No infill or layer bond model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, loadAreas, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
         null,
         2
       ),

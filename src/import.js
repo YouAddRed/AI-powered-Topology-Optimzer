@@ -26,7 +26,7 @@ function scaleImport() {
   const scale = v => v.map(x=>x*ratio)
   const anchor = point => point.anchorMM ? {...point,anchorMM:scale(point.anchorMM),
     anchorPitchMM:point.anchorPitchMM*ratio} : point
-  loads = loads.map(anchor)
+  loads = loads.map(load => load.paintPitchMM ? {...load,paintPitchMM:load.paintPitchMM*ratio} : anchor(load))
   points = {...points,supports:points.supports.map(anchor)}
   regions = regions.map(r=>r.kind==='bore' ? {...r,center:scale(r.center),diameter:r.diameter*ratio,rim:r.rim*ratio} :
     {...r,min:scale(r.min),max:scale(r.max)})

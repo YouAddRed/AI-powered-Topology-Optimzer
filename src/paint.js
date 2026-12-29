@@ -154,18 +154,20 @@ function regridLoad(load, grid) {
   const from = load.paintGrid, to = paintDimensions(grid)
   if (from.every((n,k)=>n===to[k])) return load
   const masks = new Map(), stride = [1,to[0],to[0]*to[1]]
-  const scale = to.map((n,k)=>n/from[k])
+  const scale = to.map((n,k)=>load.paintPitchMM ? load.paintPitchMM/grid.pitch : n/from[k])
+  const mapped = {...load, paintGrid:to, paintPitchMM:load.cellFaces ? undefined : grid.pitch, paint:[]}
   for (const [code,lo,hi] of load.paint) {
     const d = Math.floor(code%6/2), high = code%2, sign = high ? 1 : -1
     const a = (d+1)%3, b = (d+2)%3
     const cell = faceCell(code,from)
-    const plane = (cell[d]+high)*scale[d]
+    const plane = cell[d]+high===from[d] ? to[d] : (cell[d]+high)*scale[d]
     const min = Math.max(0,Math.ceil(plane-high-1)), max = Math.min(to[d]-1,Math.floor(plane-high+1))
     for (let t=0; t<64; t++) {
       if (!((t<32?lo:hi) & (1 << (t%32)))) continue
       const u = cell[a]*8+t%8, v = cell[b]*8+Math.floor(t/8)
       const x0 = Math.ceil(u*scale[a]-.5), x1 = Math.ceil((u+1)*scale[a]-.5)
       const y0 = Math.ceil(v*scale[b]-.5), y1 = Math.ceil((v+1)*scale[b]-.5)
+      if (x1>8*to[a] || y1>8*to[b]) return mapped
       for (let y=y0; y<y1; y++) for (let x=x0; x<x1; x++) {
         const start = Math.floor(x/8)*stride[a] + Math.floor(y/8)*stride[b]
         let best = -1, distance = Infinity
@@ -175,13 +177,13 @@ function regridLoad(load, grid) {
           const gap = Math.abs(z+high-plane)
           if (gap<distance) { best=i; distance=gap }
         }
-        if (best<0) return {...load, paintGrid:to, paint:[]}
+        if (best<0) return mapped
         markSample(masks,6*best+code%6,x%8+8*(y%8),false)
       }
     }
   }
-  const paint = load.cellFaces ? Array.from(masks.keys(),code=>[code,0xffffffff,0xffffffff]) : Array.from(masks.values())
-  return { ...load, paintGrid:to, paint }
+  mapped.paint = load.cellFaces ? Array.from(masks.keys(),code=>[code,0xffffffff,0xffffffff]) : Array.from(masks.values())
+  return mapped
 }
 
 // Accumulate filled runs into one path per force. Shared face edges never get a stroke.
