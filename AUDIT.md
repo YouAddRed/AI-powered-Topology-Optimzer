@@ -1,8 +1,35 @@
-# Wall thickness audit at 21c0054
+# Efficiency, rib clearance and curved walls
+
+This audit compares the new solver with [0aa534a](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/0aa534a). The checks target the search, imported geometry, rib paths and manufacturing estimates. They use simulated loads and do not establish safe loads for physical parts.
+
+## Where the extra trials helped
+
+The efficiency search skipped useful volumes between starting targets. Near 80%, several steps could collapse into one trial. Auto now checks neighboring midpoints with all five curves. When an upward step repeats the cap, the efficiency search tries that step below the starting amount. The movement and fixed-volume rules are unchanged.
+
+Lower cost means better stiffness per volume for the same load and starting part. The cost is compliance times the fraction of material kept. Each pair below shows the previous result followed by the current result. Movement and cost come from a fresh solve on a grid with half the design cell width.
+
+| Study | Volume kept | Movement (mm) | Efficiency cost (N·mm) | Cost reduction | Median solve (s) |
+| --- | --- | --- | --- | ---: | --- |
+| Bridge | 28% to 20% | 0.000567 to 0.000759 | 0.03178 to 0.03035 | 4.5% | 1.61 to 1.96 |
+| Freestanding beam | 55% to 67.5% | 0.01812 to 0.00774 | 1.99325 to 1.04551 | 47.5% | 2.03 to 2.84 |
+| Imported bracket without ribs | 40% to 26% | 0.00990 to 0.01450 | 0.79233 to 0.75400 | 4.8% | 3.69 to 4.27 |
+| Beam starting at 80% | 80% to 67% | 0.00495 to 0.00564 | 0.79162 to 0.75526 | 4.6% | 1.24 to 2.56 |
+
+The bracket used 35% less material and moved 46% farther. Choose **Limit movement** when a fit or clearance depends on a deflection limit. The freestanding beam used more material and eliminated five wall warnings at 10 mm. The saved 48-cell cantilever kept the same STL after 41 trials. Extra trials can cost time without changing the design.
+
+[Reproduce the comparison](TESTING.md#efficiency-search-comparison) using Node 24.24.0. Times are medians of three runs per version on this machine. The 16-cell fixtures cover specific tradeoffs. They cannot predict how much another model will improve.
+
+## Three reproducible defects
+
+1. **Clearance.** Opening the grid to ribs could fill mounting holes. On [this block](examples/Bore.stl), the selected rib used 16,535 mm³ inside the through-hole. **Bridge open gaps** kept all 128 sampled cells empty. Checking the final mesh with 5 mm cells found zero material there. Open slots and sub-cell features still need inspection.
+2. **Saved paths.** Two saved control points could reconnect a rib to the wrong fixed point. The transverse bracket trial moved 0.015714 mm before saving and 0.017806 mm after reloading. Four-point guides restored the original path and 0.015714 mm result. Two-row files still let the solver choose contacts.
+3. **Curved walls.** Averaging two projections understated thickness on concentric surfaces. A 512-sided tube with a nominal 1.24 mm wall triggered 136 warnings in 980 samples at a 1.2 mm target. Accounting for the angle between normals gave a minimum near 1.236 mm and no warnings. The 1.16 mm tubes still triggered warnings. A taper can still give a biased estimate.
+
+## Earlier wall thickness audit at 21c0054
 
 A 10 × 8 × 1 mm plate failed a 1.2 mm wall limit when flat. Rotating the same plate by 45° made the old scan report 1.414 mm and zero thin samples. The check measured the path along a grid ray. This could let a thin diagonal wall pass the required wall check and skip reinforcement.
 
-The scanner now projects each sampled path onto both facing normals and averages their magnitudes. The print preview, candidate selection, reinforcement and alternative comparisons use that same measurement. The saved beam now reports 3.006 mm at its thinnest sample. The previous reading was 3.156 mm.
+That release projected each sampled path onto both facing normals and averaged their magnitudes. Its saved beam reported 3.006 mm at the thinnest sample. The current angle correction above retains the parallel-panel fix and gives 3.156 mm on the saved beam.
 
 Run `node tests/check.cjs walls` to verify plate thicknesses of 0.8, 1, 1.2 and 1.5 mm at three oblique orientations. Each case checks thickness, the pass decision and the highlighted faces. Sampling can miss small features or misestimate curved walls. Check the final layers in a slicer.
 

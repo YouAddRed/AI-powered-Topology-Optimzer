@@ -22,9 +22,9 @@ Open **Why this shape?** after a run with several supports. The reaction shares 
 
 Choose **Curved ribs**, then **Generate curves** and run again. Forma tries different paths and thicknesses, starting at the support with the smallest reaction share. A fixed percentage makes the rib use material from elsewhere. With the other goals, **Extra volume** caps the increase over the unbraced design. Start at 0% to redistribute only.
 
-For an imported STL, ribs stay inside the original grid cells by default. Choose **Use empty space** only if the part can grow across gaps inside the grid box. Check holes and clearances in the exported part.
+For an imported STL, ribs stay inside the original grid cells by default. Choose **Bridge open gaps** to let ribs grow around the part while protecting holes detected in grid slices. **Allow filling holes** also opens those cells. Check clearances before printing. Open slots and features smaller than a grid cell can still close.
 
-Try the [bracket STL](examples/Bracket.stl) with the [sample guide](examples/Rib-guide.csv). Choose **Use CSV guide** to set two control points in millimeters. Forma sets the ends at a support and a load. Save the selected curve from **Why this shape?** to edit those points for another run.
+Try the [bracket STL](examples/Bracket.stl) with the [sample guide](examples/Rib-guide.csv). Choose **Use CSV guide** to set two control points in millimeters. Forma sets the ends at a support and a load. Use **Save rib guide** in **Why this shape?** to keep the full path. The first and last rows keep the rib attached to the same cells. Edit the two middle rows to steer it.
 
 In this [two-support example](TESTING.md#bracket-study), a rib brought predicted movement down from 0.00905 to 0.00268 mm at the same 40% volume target. Open **Compare designs in 3D** and choose **Material change** to see where each shape uses more material.
 
@@ -86,7 +86,7 @@ Auto can try reshaping the part for two print directions. Open **Why this shape?
 - **Limit movement** takes a distance in millimeters. The search starts with the lightest tested shape that meets it. Forma checks the average movement of each loaded patch along its force, including the separate side case if enabled. If none passes, the app reports the smallest movement it found and leaves export off.
 - **Keep a set percentage** is useful when you have a volume allowance. Pick a whole percentage up to 80%. The minimum starts at 12% and rises when the contacts take up more space.
 
-**Auto** checks all five curves at each target. Set a movement limit and it will look for lighter shapes between targets, too. It tries two sizes of material and smoothing adjustments, then checks how the part could change for printing. These extra solves can take longer.
+**Auto** checks all five curves at each target. For stiffness per volume, it tests up to two extra amounts near the leading design. Lighter parts can move farther. Set a movement limit to search for the lightest passing shape. It tries two sizes of material and smoothing adjustments, then checks how the part could change for printing. These extra solves can take longer.
 
 Only designs within **0.1% of the best tested score** can win on print quality or smoothness. The movement limit stays strict. The finished mesh can use up to the target amount of material and must come within 0.02% of it. Choose a specific curve in **Solver settings** to skip the extra trials and use the best passing score for that curve.
 
@@ -138,6 +138,7 @@ To deploy a separate copy with [Cloudflare Pages Git integration](https://develo
 ## Files
 
 - [Cantilever STL](examples/Cantilever.stl) and [study report](examples/Cantilever.json)
+- [Block with a through-hole](examples/Bore.stl) for testing rib clearance
 - [Bracket STL](examples/Bracket.stl) and [Bézier control points](examples/Rib-guide.csv)
 - [Optimized bracket STL](examples/Braced.stl), [selected rib guide](examples/Braced.csv) and [two-support report](examples/Braced.json)
 - [Bridge STL](examples/Bridge.stl) and [earlier fixed-volume report](examples/Bridge.json)

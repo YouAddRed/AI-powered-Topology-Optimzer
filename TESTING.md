@@ -20,7 +20,7 @@ node tests/check.cjs refine
 node tests/check.cjs presets
 node tests/check.cjs fine
 node tests/check.cjs build walls printing
-node tests/check.cjs reactions ribs
+node tests/check.cjs reactions ribs voids clearance guides
 node tests/inspection.cjs
 ```
 
@@ -36,7 +36,7 @@ To reproduce the two-support case, import [Bracket.stl](examples/Bracket.stl). S
 
 1. Select the +X face at (160, 25, 105) in **Cells** mode. Set F1 to (0, 0, −200) N.
 2. Fix (65, 25, 120) on +Z and (15, 35, 0) on −Z. Run with ribs off.
-3. Select **Generate curves** and **Use empty space** under **Curved ribs**. Run again. Compare with **Without ribs**.
+3. Select **Generate curves** and **Bridge open gaps** under **Curved ribs**. Run again. Compare with **Without ribs**.
 
 | Movement along F1 | Unbraced | Generated rib |
 | --- | ---: | ---: |
@@ -45,6 +45,12 @@ To reproduce the two-support case, import [Bracket.stl](examples/Bracket.stl). S
 | Adaptive check, 5 and 10 mm | 0.009750 mm | 0.003017 mm |
 
 In this calculation, the second support’s reaction share rose from 27.80% to 42.29%. The rib used 58.77 cm³ of previously empty grid space. Both designs kept about 230.4 cm³ of the original 576 cm³. These are simulations on one bracket. A different mesh, clamp or physical part can give different results.
+
+## Hole clearance and guide checks
+
+Import [Bore.stl](examples/Bore.stl) with a 16 × 8 × 8 grid. The 40 × 40 mm hole runs through 80 mm of material. With 10 mm cells, its 128 cells must stay empty under **Bridge open gaps**. The clearance test runs generated and imported paths. It measures the selected mesh again on the 5 mm grid and rejects any material in the hole. It checks that **Allow filling holes** permits a rib in the same region. The browser test verifies both choices and their reports.
+
+The guide regression uses two supports and a transverse load. The best rib attaches to a different support than the default two-point guide. Reopening the four-point version must reproduce its path and movement. Moved contacts must invalidate the saved path.
 
 ## Finer grid and wall checks
 
@@ -107,6 +113,12 @@ Run `node tests/fine-benchmark.cjs` in a checkout with commit `f94a435`. Five al
 | With symmetry | 3912, 3996, 4176, 3916, 4570 | 3996 ms |
 
 All ten runs passed. The density search used 2,160 of 8,640 cells. Both returned 57,844 triangles and compliance within 0.001% on the first pair. A separate CPU profile put about half the original samples in stiffness multiplication. Final checks still use the full matrix. Asymmetric studies can see no reduction.
+
+## Efficiency search comparison
+
+Run `node tests/search-benchmark.cjs` from a Git checkout with the history of [0aa534a](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/0aa534a). It tests both code versions on a bridge, a freestanding beam, the imported bracket without ribs and a beam starting at 80% volume. All use 16 cells along the longest axis. The bracket uses 15 iterations, the freestanding beam 12 and the other studies 14.
+
+The script checks that the density histories match across versions and each version reproduces its results three times. For each run it checks residuals, measured volume and the Auto band, then solves the same selected shape on a full half-pitch grid. The timer covers optimization only. It excludes import, grid checks, drawing and export. See the [measured results](AUDIT.md).
 
 ## Curve selection and solver benchmark
 

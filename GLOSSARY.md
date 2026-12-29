@@ -30,7 +30,11 @@ The fraction of all fixed-node reaction magnitudes carried by one support group 
 
 **Curved rib**
 
-A proposed strip of material along a path between a support and a force. The solver checks whether it improves the design goal. The path can follow a generated curve or two control points from a CSV file.
+A proposed strip of material along a path between a support and a force. The solver checks whether it improves the design goal. Forma can generate the path, follow two CSV control points or reload a four-point path with both ends attached.
+
+**Protected cells**
+
+Empty cells surrounded by material in at least one grid slice. **Bridge open gaps** keeps them empty. A slot open to the edge may still fill.
 
 **Load case**
 
