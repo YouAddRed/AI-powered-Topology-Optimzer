@@ -69,7 +69,14 @@ let loads = [], selected = 0
 let supportPreset, previousMode, clearedPoints
 const actions = []
 function solveStudy({ data }) {
+  const buffers = solved => [solved.mesh.positions,solved.mesh.indices,solved.fill,solved.density,
+    ...Object.values(solved.fields),...Object.values(solved.originalFields || {}),
+    ...solved.frames.map(frame=>frame.values)].map(a=>a.buffer)
   try {
+    if (data.resolutions) {
+      self.postMessage(repairSetup(data.config, data.stl, data.resolutions, data.preview))
+      return
+    }
     if (data.design) {
       const trial = inspectAlternative(data.model,data.config,data.design,data.score,
         progress => self.postMessage({stage:'checking', ...progress}))
@@ -83,16 +90,14 @@ function solveStudy({ data }) {
       self.postMessage({stage:'checked', summary, maps}, Object.values(maps).map(a=>a.buffer))
       return
     }
-    const solved = optimize(data.model, data.config, (progress) => self.postMessage(progress))
-    const arrays = [solved.mesh.positions,solved.mesh.indices,solved.fill,solved.density,
-      ...Object.values(solved.fields),...Object.values(solved.originalFields || {}),
-      ...solved.frames.map(frame=>frame.values)]
-    self.postMessage({ stage: 'done', solved }, arrays.map(a=>a.buffer))
+    const solved = optimize(data.model, data.config, (progress) => self.postMessage(progress), true)
+    self.postMessage({ stage: 'done', solved }, buffers(solved))
   } catch (error) {
-    self.postMessage({ stage: 'error', message: error.message })
+    const {message, recovery} = error
+    self.postMessage({stage:'error', message, recovery}, recovery?.solved ? buffers(recovery.solved) : [])
   }
 }
-const source = $('engine').textContent + '\nself.onmessage = ' + solveStudy.toString()
+const source = $('engine').textContent + '\n' + $('contacts').textContent + '\nself.onmessage = ' + solveStudy.toString()
 const workerURL = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
 
 function goalFields() {
@@ -102,6 +107,7 @@ function goalFields() {
 }
 
 function fields(c) {
+  previousInputs.clear()
   $('element').value = c.element || 'standard'
   $('settle').value = c.settle ? 'on' : 'off'
   $('yieldStrength').value = c.yieldMPa ?? ''
@@ -150,36 +156,37 @@ function labels() {
   $('title').textContent = $('preset').selectedOptions[0].textContent
 }
 
-function readConfig() {
-  if ($('study').querySelector('input:invalid:not(#fraction), select:invalid'))
+function readConfig(field = $) {
+  if (field === $ && $('study').querySelector('input:invalid:not(#fraction), select:invalid'))
     throw Error('Check the outlined field. Enter a number within its range.')
-  const c = { dimensions: dimIds.map((id) => +$(id).value), points, loads, goal: $('goal').value }
+  const c = { dimensions: dimIds.map((id) => +field(id).value), points, loads, goal: field('goal').value }
   for (const id of fieldIds) {
-    const v = $(id).value
+    const v = field(id).value
     if (id === 'support' || id === 'curve') c[id] = v
     else c[id] = percentFields.includes(id) ? v / 100 : Number(v)
   }
-  c.build = { direction: $('buildAxis').value, angle: +$('angle').value,
-    wall: +$('wall').value, stand: $('standing').value === 'free', requireWalls: $('wallRule').value === 'require' }
-  if ($('wallMode').value === 'lines') {
-    c.build.filament = filamentSetup()
+  c.build = { direction: field('buildAxis').value, angle: +field('angle').value,
+    wall: +field('wall').value, stand: field('standing').value === 'free', requireWalls: field('wallRule').value === 'require' }
+  if (field('wallMode').value === 'lines') {
+    c.build.filament = filamentSetup(field)
     c.build.wall = lineThickness(c.build.filament)
   }
-  if ($('preset').value==='custom') {
-    c.stlUnits = $('stlUnits').value
+  if (field('preset').value==='custom') {
+    c.stlUnits = field('stlUnits').value
     c.dimensions = imported.dims
   }
   c.regions = regions
-  c.element = $('element').value
-  c.settle = $('settle').value === 'on'
-  if ($('yieldStrength').value) c.yieldMPa = $('yieldStrength').valueAsNumber
-  c.ribs = ribConfig()
-  if (searchMaterial(c)) c.fraction = presets[$('preset').value].fraction
-  if (c.goal === 'movement') c.limit = Number($('limit').value)
+  c.element = field('element').value
+  c.settle = field('settle').value === 'on'
+  if (field('yieldStrength').value) c.yieldMPa = field('yieldStrength').valueAsNumber
+  c.ribs = ribConfig(field)
+  if (searchMaterial(c)) c.fraction = presets[field('preset').value].fraction
+  if (c.goal === 'movement') c.limit = Number(field('limit').value)
   return c
 }
 
 function message(text = '') {
+  $('notice').classList.remove('inSetup')
   $('notice').hidden = !text
   $('notice').textContent = text
 }
@@ -250,7 +257,7 @@ function editLoads() {
 function updateLoad(change) {
   const load = loads[selected]
   if (change.vector) {
-    change.lastVector = change.vector.some(Boolean) ? undefined : load.lastVector || load.vector
+    change.lastVector = validForce(change.vector) ? undefined : load.lastVector || load.vector
   }
   loads = loads.map((item, i) => i === selected ? { ...item, ...change } : item)
 }
@@ -749,6 +756,7 @@ function busy(running) {
 }
 function refresh(sample = false) {
   clearTimeout(refreshId)
+  resetFix()
   labels()
   message()
   result = model = config = null
@@ -807,6 +815,7 @@ function refresh(sample = false) {
   }
   $('run').disabled = !model || !!model.issue
   metrics()
+  checkSetup()
 }
 
 function clearGrid(keepPicks = false) {
@@ -836,6 +845,7 @@ function loadPreset(name, sample = false) {
   refresh(sample)
 }
 $('study').oninput = (e) => {
+  resetFix()
   if (player) setMode('solid')
   const id = e.target.id
   if (id === 'preset') {
@@ -865,9 +875,12 @@ $('study').oninput = (e) => {
   } else if (id === 'resolution') {
     clearGrid(true)
   } else if (dimIds.includes(id)) {
-    if (loads.some(f => f.cell) || points.supports.length) clearedPoints = true
-    loads = loads.map(({cell,anchorMM,anchorPitchMM,...load}) => load)
-    clearGrid()
+    const valid = dimIds.every(key=>$(key).validity.valid)
+    if (valid) {
+      if (loads.some(f => f.cell) || points.supports.length) clearedPoints = true
+      loads = loads.map(({cell,anchorMM,anchorPitchMM,...load}) => load)
+    }
+    clearGrid(!valid)
   } else if (id === 'support') {
     supportPreset = $('support').value
     setPoints({ ...points, supports: [] })
@@ -894,15 +907,18 @@ $('study').oninput = (e) => {
   const delay = e.target.type === 'range' ? 65 : e.target.validity.valid ? 0 : 500
   refreshId = setTimeout(() => refresh(), delay)
 }
-$('force').onblur = () => {
-  if (!$('force').validity.valid) {
-    $('force').value = +Math.hypot(...loads[selected].vector).toPrecision(7)
-    refresh()
-  }
-}
 $('study').onsubmit = (e) => e.preventDefault()
 $('addRegion').onclick = () => editRegion(regions.length)
 $('studies').onclick = openStudies
+$('autoFix').onclick = ()=>applyFix(false)
+$('fixRun').onclick = ()=>applyFix(true)
+$('undoFix').onclick = ()=>{
+  if (!fixState?.before) return
+  if (worker) finish(null)
+  installFix(fixState.before)
+  if (!$('run').disabled) $('run').focus({preventScroll:true})
+}
+$('showProblem').onclick = ()=>focusSetting(fixState.field,fixState.index)
 $('saveSetup').onclick = saveFilament
 $('loadGuide').onclick = () => $('guideFile').click()
 $('guideFile').onchange = readGuide
@@ -912,12 +928,13 @@ $('loadSetup').onclick = () => {
 }
 $('restore').onclick = () => loadPreset('beam', true)
 
-function finish(solved, error) {
-  worker.terminate()
+function finish(solved, error, recovery) {
+  worker?.terminate()
   worker = null
   busy(false)
   result = solved
   if (solved) {
+    if (fixState?.kind==='applied') solved.setupChanges = fixState.changes.map(row=>row.text)
     rememberStudy()
     iterationHistory = solved.history
     if (config.build.filament) $('layerHeight').value = config.build.filament.layerHeightMM
@@ -927,6 +944,7 @@ function finish(solved, error) {
   if (solved && !matchMedia('(prefers-reduced-motion: reduce)').matches) startReplay()
   else setMode(solved ? 'solid' : 'domain')
   metrics()
+  if (error) solveFix(error, recovery)
 }
 $('run').onclick = () => {
   if (worker) {
@@ -934,6 +952,7 @@ $('run').onclick = () => {
     return
   }
   if (!model || model.issue) return
+  if (fixState?.kind !== 'applied') resetFix()
   message()
   iterationHistory = []
   result = null
@@ -987,7 +1006,7 @@ $('run').onclick = () => {
       $('progress').style.width = '99%'
     }
     if (p.stage === 'done') finish(p.solved)
-    if (p.stage === 'error') finish(null, p.message)
+    if (p.stage === 'error') finish(null, p.message, p.recovery)
   }
   worker.onerror = (e) => finish(null, e.message || 'The calculation stopped. Try a coarser grid.')
   worker.postMessage({ model, config })
@@ -1487,6 +1506,16 @@ $('report').onclick = () => {
   )
   if ($('compareTrials')) $('compareTrials').onclick = openAlternatives
   ribActions()
+  if (result.setupChanges?.length) {
+    const heading = document.createElement('h3'), list = document.createElement('ul')
+    heading.textContent = 'Changes you accepted'
+    for (const text of result.setupChanges) {
+      const li = document.createElement('li')
+      li.textContent = text
+      list.append(li)
+    }
+    $('json').before(heading,list)
+  }
   const failures = result.results.filter(r => r.error)
   if (failures.length) {
     const details = document.createElement('details')
@@ -1524,6 +1553,9 @@ $('help').onclick = () =>
     'Set up a study',
     '<h3>Try the cantilever first</h3>' +
     '<p>Choose Restore sample study. Open Stress, then Compare. Slide the divider to see where the load concentrates. Return to Solid and move F1 closer to the blue support. Run again and compare movement in millimeters.</p>' +
+    '<h3>When a study gets stuck</h3>' +
+    '<p>Look above Run for suggested changes. Select a row to edit that setting yourself. Auto-fix applies the list. Fix &amp; run also starts the solver. Undo fix brings back the previous setup until you edit it.</p>' +
+    '<p>Check any new contact location, movement limit or wall thickness against your part. If a picked point has nowhere to go, choose a new spot on the model.</p>' +
     '<h3>Start with the space you have.</h3>' +
     '<p>Pick a shape or import one closed STL. Check its dimensions in millimeters. If your CAD file uses inches, change STL units. Reversed triangles can be corrected in a local copy. Repair missing faces in CAD. Your file stays in this browser. Choose Paint F1 to mark a load. If a thin connection disappears, try more cells.</p>' +
     '<h3>Where does the part attach?</h3>' +

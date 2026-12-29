@@ -473,6 +473,65 @@ details[open] summary svg:last-child {
   border-top: 1px solid var(--line);
 }
 #eta { margin:0 0 8px }
+#fixPanel {
+  --fix-color:#924111;
+  display:grid;
+  gap:9px;
+  min-width:0;
+  color:var(--ink);
+  font-size:13px;
+  line-height:1.36;
+}
+#fixSummary {
+  border-left:3px solid var(--orange);
+  padding-left:10px;
+  overflow-wrap:anywhere;
+}
+#fixTitle { color:var(--fix-color); font:650 16px var(--display); letter-spacing:-.025em }
+#fixReason { color:var(--soft); margin:4px 0 0; max-height:10dvh; overflow:auto }
+#fixChanges {
+  max-height:clamp(70px,15dvh,155px);
+  overflow:auto;
+  scrollbar-width:thin;
+}
+#fixChanges button {
+  display:flex;
+  justify-content:space-between;
+  gap:5px;
+  width:100%;
+  height:auto;
+  min-height:32px;
+  padding:6px 3px;
+  text-align:left;
+  line-height:1.33;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  font-weight:500;
+  background:none;
+  border:none;
+  border-radius:0;
+  border-bottom:1px solid var(--line);
+}
+#fixChanges button::after { content:'›'; color:var(--accent); font:600 18px/1 var(--display) }
+#settings .suggested { border-color:#c26a32 }
+#settings details:not([open]):has(.suggested) summary { color:#924111 }
+#fixChanges button:is(:hover,:focus-visible) { color:var(--accent); background:#edf5ff }
+#fixActions { display:flex; gap:8px }
+#fixActions button { flex:1; padding:5px 6px; min-height:40px; height:auto }
+#autoFix { border-color:var(--accent); background:var(--accent); color:white }
+#autoFix:enabled:hover { background:#124690 }
+#fixRun, #undoFix { color:var(--accent); background:#f1f6ff; border-color:#cadbf5 }
+#fixPanel[data-kind=applied] { --fix-color:#166247; grid-template-columns:minmax(0,1fr) auto; align-items:center }
+#fixPanel[data-kind=applied] #fixSummary { border-color:#3c9574 }
+#fixPanel[data-kind=applied] #fixActions { grid-area:1/2; white-space:nowrap }
+#fixPanel:not([hidden]) ~ #run { margin-top:9px }
+#notice.inSetup { display:none }
+@media (max-width:860px) {
+  aside:has(#fixPanel:not([hidden])) { padding-bottom:calc(80px + 30dvh + env(safe-area-inset-bottom)) }
+  #fixPanel { gap:6px }
+  #fixReason { max-height:8dvh }
+  #fixChanges { max-height:15dvh }
+}
 #run {
   background: linear-gradient(#2068d4, #1655b8);
   font-size: 14px;

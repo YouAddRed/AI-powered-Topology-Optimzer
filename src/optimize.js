@@ -97,6 +97,10 @@ function problem(c,stl) {
   return model
 }
 
+function validForce(vector) {
+  const magnitude=Math.hypot(...vector)
+  return magnitude>=.01 && magnitude<=1e8
+}
 function presetForce(c) {
   const vector=[0,0,0]
   vector[axisOf(c.direction)]=(c.direction[0]==='+'?1:-1)*c.force
@@ -266,7 +270,7 @@ function applyContacts(grid,c,sourcePads) {
       for(let d=0;d<3;d++) load.center[d]/=load.count
       distribute(load,load.vector,forces[0],sums)
     }
-    if(!(load.magnitude>=.01 && load.magnitude<=1e8))
+    if(!validForce(load.vector))
       issue='Set F'+(index+1)+' between 0.01 and 100,000,000 N.'
   }
   if(sums) for(let i=0;i<sums.length;i++) {
@@ -515,7 +519,16 @@ function mirrorRegion(m) {
   return {fe,source,fold,forces,copies,u:forces.map(f=>new Float64Array(f.length))}
 }
 
-function optimize(m,c,report=()=>{}) {
+function findPassingWallThickness(mesh,sample) {
+  for(let scan=0;scan<3 && sample.tested && sample.thin;scan++) {
+    const wall=Math.floor(sample.minimum*100)/100
+    if(!(wall>=.01 && wall<sample.wall)) return
+    sample=wallCheck(mesh,wall)
+    if(sample.tested && !sample.thin) return wall
+  }
+}
+
+function optimize(m,c,report=()=>{},offer=false) {
   if(c.ribs) checkRibSettings(m,c.ribs)
   if(c.build) {
     const {angle,wall,direction}=c.build
@@ -595,6 +608,10 @@ function optimize(m,c,report=()=>{}) {
   }
   rho=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
+  function noShape(message) {
+    const reasons=[...new Set(results.map(row=>row.error).filter(Boolean))]
+    return Object.assign(Error(message),{recovery:{kind:'shape',reasons}})
+  }
   const seedEnergy=targets.length>1 ? energy.slice() : null
   function candidate(curve,density,fraction,base,rib) {
     const space=rib?.expand ? ribDomain(m,density) : m
@@ -618,10 +635,11 @@ function optimize(m,c,report=()=>{}) {
     return {...item,work,fill:Float32Array.from(item.fill),solutions:u.map(v=>v.slice())}
   }
   const requireWalls=c.build?.requireWalls
+  let movementLimit=c.limit
   function cost(score) {
     if(requireWalls && wallFraction(score)>0) return Infinity
     if(c.goal==='efficient') return score.compliance*score.volumeFraction
-    if(c.goal==='movement') return score.movement<=c.limit ? score.volumeFraction : Infinity
+    if(c.goal==='movement') return score.movement<=movementLimit ? score.volumeFraction : Infinity
     return score.compliance
   }
   const allowance=c.curve==='Auto' ? .001 : 0
@@ -684,7 +702,7 @@ function optimize(m,c,report=()=>{}) {
       else low=mid
     }
   }
-  if(!best && !c.ribs) throw Error('No connected shape passed the checks. '+results[0].error)
+  if(!best && !c.ribs) throw noShape('No connected shape passed the checks. '+results[0].error)
   const leader=best?.score
   if(leader && c.curve==='Auto') {
     for(const variant of ['energy','smooth']) {
@@ -742,9 +760,9 @@ function optimize(m,c,report=()=>{}) {
       if(neighbor!==undefined) testTarget((pivot+neighbor)/2,{stage:'efficiency'})
     }
   }
-  function preferred(reference) {
-    const ceiling=cost(best.score)*(1+allowance)
-    let selected=best
+  function preferred(reference,strict=best) {
+    const ceiling=cost(strict.score)*(1+allowance)
+    let selected=strict
     for(const design of designs) {
       const rank=cost(design.score)
       if(rank>ceiling) continue
@@ -754,7 +772,7 @@ function optimize(m,c,report=()=>{}) {
       if(order<0) selected=design
     }
     if(selected.score===printable?.score) return printable
-    if(selected===best) return best
+    if(selected.score===best.score) return best
     const {score,density,fraction}=selected
     const item=candidate(score.curve,density,fraction,undefined,score.rib)
     return retain({...item,score})
@@ -799,15 +817,39 @@ function optimize(m,c,report=()=>{}) {
     }
     ribStudy={protectedCells,beforeIndex:results.indexOf(reference),beforeReactions:reference?patches:[],
       cap,attempts:results.length-first,passing:results.slice(first).filter(s=>!s.error && Number.isFinite(cost(s))).length}
-    if(!best) throw Error('No connected shape passed the checks, even with ribs. Try more volume or a finer grid.')
+    if(!best) throw noShape('No connected shape passed the checks, even with ribs. Try more volume or a finer grid.')
   }
-  const strict=best.score
-  if(requireWalls && wallFraction(strict)>0)
-    throw Error('No tested shape passed the '+c.build.wall+' mm wall samples. Try more material, a finer grid or a different print setup.')
-  if(c.goal==='movement' && strict.movement>c.limit)
-    throw Error('No tested shape met '+c.limit+' mm. The smallest movement was '+strict.movement.toPrecision(4)+' mm. Check the supports or try a different shape.')
+  if(requireWalls && wallFraction(best.score)>0) {
+    const {minimum,thin,tested}=best.score.build.walls
+    const error=Error('No tested shape passed the '+c.build.wall+' mm wall samples. Try more material, a finer grid or a different print setup.')
+    error.recovery={kind:'walls',wallMM:c.build.wall,thin,tested}
+    if(tested && Number.isFinite(minimum)) error.recovery.minimumMM=minimum
+    if(offer && !c.build.filament && (c.goal!=='movement' || best.score.movement<=c.limit))
+      error.recovery.nextWallMM=findPassingWallThickness(best.mesh,best.score.build.walls)
+    throw error
+  }
+  let winner=best, missed
+  if(c.goal==='movement' && best.score.movement>c.limit) {
+    const bestMM=best.score.movement
+    const scale=10**(4-Math.floor(Math.log10(bestMM)))
+    const limitMM=Math.max(bestMM,+(Math.ceil(bestMM*scale)/scale).toPrecision(5))
+    missed=Error('No tested shape met '+c.limit+' mm. The smallest movement was '+bestMM.toPrecision(4)+' mm. Check the supports or try a different shape.')
+    missed.recovery={kind:'movement',bestMM,limitMM}
+    if(!offer || !Number.isFinite(limitMM)) throw missed
+    movementLimit=limitMM
+    const eligible=designs.filter(d=>Number.isFinite(cost(d.score)))
+    winner=eligible.reduce((a,b)=>cost(a.score)<=cost(b.score)?a:b)
+    for(const {score,density,fraction} of eligible) {
+      if(!score.build || score.build.walls) continue
+      const space=score.rib?.expand ? ribDomain(m,density) : m
+      const mesh=score===best.score ? best.mesh : surface(space,density,score.curve,fraction).mesh
+      score.build.walls=wallCheck(mesh,c.build.wall)
+    }
+    if(ribStudy) ribStudy.passing=eligible.filter(d=>d.score.rib).length
+  }
+  const strict=winner.score
   const ceiling=cost(strict)*(1+allowance)
-  best=preferred(reference)
+  best=preferred(reference,winner)
   const choice={bestIndex:results.indexOf(strict),selectedIndex:results.indexOf(best.score),
     allowance,penalty:cost(best.score)/cost(strict)-1}
   const refinement=leader && c.curve==='Auto' ? {before:leader.compliance,volumeBefore:leader.volumeFraction,
@@ -857,5 +899,10 @@ function optimize(m,c,report=()=>{}) {
   } catch(error) {
     geometry.originalError=error.message
   }
-  return {...score,...geometry,fields,results,history,refinement,choice,frames,searchCells,alternatives,reactions,ribStudy}
+  const solved={...score,...geometry,fields,results,history,refinement,choice,frames,searchCells,alternatives,reactions,ribStudy}
+  if(missed) {
+    missed.recovery.solved=solved
+    throw missed
+  }
+  return solved
 }

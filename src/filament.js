@@ -18,15 +18,15 @@ function savedSetup() {
   }
 }
 
-function filamentSetup() {
-  const nozzleMM = +$('nozzle').value
+function filamentSetup(field = $) {
+  const nozzleMM = +field('nozzle').value
   return {
     nozzleMM,
-    lineWidthMM: $('lineWidth').valueAsNumber || nozzleMM,
-    estimatedWidth: !$('lineWidth').value,
-    wallLines: +$('wallLines').value,
-    layerHeightMM: +$('printLayer').value,
-    densityGPerCM3: $('filamentDensity').valueAsNumber || null
+    lineWidthMM: field('lineWidth').valueAsNumber || nozzleMM,
+    estimatedWidth: !field('lineWidth').value,
+    wallLines: +field('wallLines').value,
+    layerHeightMM: +field('printLayer').value,
+    densityGPerCM3: field('filamentDensity').valueAsNumber || null
   }
 }
 

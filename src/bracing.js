@@ -31,13 +31,13 @@ function resetRibs() {
   ribControls()
 }
 
-function ribConfig() {
-  const mode = $('ribMode').value
+function ribConfig(field = $) {
+  const mode = field('ribMode').value
   if (mode==='off') return
-  const space = $('preset').value==='custom' ? $('ribSpace').value : 'inside'
+  const space = field('preset').value==='custom' ? field('ribSpace').value : 'inside'
   return {
     guide:mode==='guide' ? guidePoints : undefined,
-    extra:$('goal').value==='volume' ? 0 : +$('extraVolume').value/100,
+    extra:field('goal').value==='volume' ? 0 : +field('extraVolume').value/100,
     expand:space!=='inside',allowHoles:space==='all'
   }
 }

@@ -353,6 +353,19 @@
           </fieldset>
         </form>
         <div class="footer">
+          <section id="fixPanel" aria-labelledby="fixTitle" hidden>
+            <div id="fixSummary" role="status" aria-live="polite" aria-atomic="true">
+              <h3 id="fixTitle"></h3>
+              <p id="fixReason"></p>
+            </div>
+            <div id="fixChanges"></div>
+            <div id="fixActions">
+              <button id="autoFix" aria-describedby="fixTitle fixReason fixChanges" hidden>Auto-fix</button>
+              <button id="fixRun" aria-describedby="fixChanges" hidden>Fix &amp; run</button>
+              <button id="showProblem" hidden>Show setting</button>
+              <button id="undoFix" hidden>Undo fix</button>
+            </div>
+          </section>
           <p id="eta" class="note" hidden></p>
           <button id="run">
             <span class="play"></span><span id="runLabel">Run optimization</span>
@@ -695,6 +708,9 @@
     <script id="clipCode" type="text/plain">/* CLIP */</script>
     <script id="sample" type="application/json">
       /* SAMPLE */
+    </script>
+    <script id="contacts">
+      /* CONTACTS */
     </script>
     <script id="engine">
       /* ENGINE */
