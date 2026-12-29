@@ -1,8 +1,12 @@
 # Forma release checkpoint
 
+## Setup assistant
+
+The next release after [e1e3434](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/e1e3434) adds [one-click fixes](README.md#fix-a-rejected-study). The worker checks proposed settings with the same grid, contact, rib and region rules as a study. A missed movement limit stays rejected until the user accepts the measured alternative. [Recheck the assistant](TESTING.md#one-click-setup-fixes) after changing setup fields, worker messages or ranking. The next modeling work remains item 7 below.
+
 ## Work on the 23-item review
 
-The baseline for this pass is [c353047](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/c353047). See [the audit](AUDIT.md) for tests and limits. Continue from main after a verified release. The working branch is `study-integrity` during integration.
+The baseline for this pass is [c353047](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/c353047). See [the audit](AUDIT.md) for tests and limits. Continue from main after a verified release.
 
 - **2 and 10** · Picked supports and loads retain face direction and an original location in millimeters. The region editor reserves whole cells for pads, gaps and bores. An empty region overrides automatic rib expansion. A conflict with a load or support blocks the change.
 - **11 and 19** · Export now previews STL and 3MF and can intersect with source triangles. Both formats are checked after converting to single precision. Intersection only removes material. It cannot restore rounded edges. Analyze the trimmed file separately.

@@ -137,6 +137,16 @@ See the [23-item review](AUDIT.md) for the beam and slicer results and the [chec
 
 ## Fix a rejected study
 
+When the study is blocked, look above **Run optimization**. Each suggested change shows the old value and the proposed one. Select a row to edit that setting yourself. **Auto-fix** applies the changes together. **Fix & run** also starts the solver. **Undo fix** restores the previous setup until you make a new edit. If the solver is still running, Undo stops it first.
+
+Try the cantilever with **Design goal → Keep a set percentage** and enter 1%. Forma finds the lowest whole percentage that fits the contacts and protected material on this grid. It can also recover a valid earlier force, choose a grid the part fits, adjust a round contact, or replace a missing CSV guide with generated curves.
+
+Check the proposed loading conditions before accepting. A force positioned with the face and percentage controls can move to avoid a support or a cancelling force. Picked points stay anchored. Forma will ask you to place a contact when there's no defensible match. It keeps protected regions and printer line settings intact.
+
+If a solve misses its movement limit, Forma may offer a tested design at a higher limit. Accepting it reuses the solved maps. A lower manual wall target requires another solve, even after the previous mesh passes a fresh sample check. Only accept these changes if the revised requirements suit the real part. **Why this shape?** and the JSON report record the changes on that run.
+
+### When to edit the model yourself
+
 - **Separate solids on import**. Inspect the grid at a finer resolution. A coarse grid can erase thin struts. For example, use 32 or 48 cells for the included cantilever.
 - **Overlapping load and support**. Move the load inward on its face, shrink the patch, or change the support.
 - **Separate shells after reconstruction**. Choose **Auto · five curves**, use a finer grid or increase the percentage you keep.

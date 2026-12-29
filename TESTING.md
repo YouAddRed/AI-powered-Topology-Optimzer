@@ -28,6 +28,12 @@ The default suite checks a stretched bar against its analytical solution, load s
 
 Run `node tests/check.cjs paint` to check partial-face weights, overlapping strokes, total force and moment, shared nodes, work, the separate side case, invalid contacts and grid changes in all six face directions. Refining and restoring a patch must preserve its area and centroid on a matching grid. A missing recess must block the load.
 
+## One-click setup fixes
+
+Run `node tests/check.cjs repair recovery` and `python tests/fix.py` after building. The browser test uses the offline app, including its real workers. It checks a combined correction, a 320 px viewport, a click that starts a solve, Undo across a failed run, stale suggestions, and a fixed point that needs manual placement. A second fixture repairs a grid and percentage on the imported bore.
+
+The movement test first rejects the requested limit. It then checks the offered result against the trial values, energy, residuals, geometry, contact paths and both sets of maps. The wall test keeps the required check enabled and runs a fresh solve at the proposed thickness. A filament profile must never get a smaller manual target.
+
 ## Study integrity checks
 
 ```text
