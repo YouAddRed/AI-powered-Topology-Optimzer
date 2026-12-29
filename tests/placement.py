@@ -74,6 +74,7 @@ def placement(cdp, js):
         label = js("$('vectors').textContent")
         assert ('back' in label) == behind, (yaw, label)
         assert js("model.loads[0].vector.join()==='0,0,-200'")
+    assert js("$('contactInfo').textContent.includes('mm² on the grid')")
     drag_force(0)
     assert js("model.loads[0].vector[0]<0 && model.loads[0].vector[2]<-200 && $('export').disabled")
     button('undoPoint')
@@ -126,6 +127,8 @@ def placement(cdp, js):
         assert not set(report).intersection({'originalFields','fields','frames','mesh','fill','density'})
         assert report['maps']['selected']['maxVonMisesMPa']>0 and report['maps']['original']['energyNmm']>0
         assert report['config']['loads']==js("config.loads")
+        assert [a['areaMM2'] for a in report['loadAreas']]==js("model.loads.map(l=>l.count*grid.pitch**2)")
+        assert report['paintedAreas']==[]
         assert report['config']['loads'][1]['anchorMM']==js("pointCenter(loads[1],grid.pitch)")
         assert report['cases'][0]['motions']==js("result.cases[0].motions")
         stl=files['.stl'].read_bytes()

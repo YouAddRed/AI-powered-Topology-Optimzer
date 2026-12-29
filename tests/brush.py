@@ -60,6 +60,7 @@ def paint(cdp,js):
     assert js("loads[0].paint.every(([code])=>code%6===2) && Math.abs(total()+200)<1e-8"),'Paint crossed through the part'
     shot('brush')
     first=js('model.loads[0].areaMM2')
+    assert js('loads[0].paintPitchMM===grid.pitch')
     js("view.reset(Math.PI,0)")
     frame()
     assert js("$('vectors').textContent.includes('back')")

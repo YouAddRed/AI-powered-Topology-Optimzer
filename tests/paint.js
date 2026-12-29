@@ -105,6 +105,26 @@
     const restored=regridLoad(mapped,grid)
     check(JSON.stringify(restored.paint)===JSON.stringify(initial.paint),'Grid round trip changed the brush')
   }
+  {
+    const beam={...defaults,resolution:16}, coarse=designGrid(beam)
+    const id=6*(10+16*4*4)+2
+    const spot={vector:[0,-200,0],paintGrid:paintDimensions(coarse),paintPitchMM:9,paint:[[id,full,full]]}
+    for(const resolution of [16,32,48]) {
+      const grid=designGrid({...beam,resolution})
+      const mapped=regridLoad(spot,grid)
+      const m=applyContacts(grid,{...beam,loads:[mapped]})
+      check(!m.issue,'Lost a flat painted patch')
+      const load=m.loads[0]
+      close(load.areaMM2,81,'Rounding the beam height stretched the load at '+resolution)
+      close(load.center[0]*m.pitch,94.5,'Paint moved in X')
+      close(load.center[2]*m.pitch,40.5,'Paint moved in Z')
+      close(m.forces[0].reduce((s,v)=>s+v,0),-200,'Grid changed total load')
+    }
+    const fine=designGrid({...beam,resolution:32})
+    const edge={...spot,paintGrid:paintDimensions(fine),paintPitchMM:fine.pitch,
+      paint:[[6*(20+32*8*14)+2,full,full]]}
+    check(!regridLoad(edge,coarse).paint.length,'A trimmed edge wrapped onto a different face')
+  }
   const recessed={...f2,paintGrid:from,paint:[[x,full,full],[y,full,full]]}
   check(!regridLoad(recessed,fine).paint.length,'A missing recess transferred paint to a remote face')
   const solved=optimize(pair,{...c,loads:[f1,f2]})
