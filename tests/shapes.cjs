@@ -3,11 +3,13 @@ const fs=require('node:fs'), vm=require('node:vm'), path=require('node:path')
 for(const name of ['solid','geometry','build','reactions','ribs','regions','optimize','refined'])
   vm.runInThisContext(fs.readFileSync('src/'+name+'.js','utf8'),{filename:name})
 const example=name=>readSTL(Uint8Array.from(fs.readFileSync('examples/'+name+'.stl')).buffer)
-const folder=process.argv[2]
+const sweep=process.argv[2]==='--beam-sweep'
+const folder=process.argv[sweep?3:2]
 if(folder) fs.mkdirSync(folder)
 
 const base={...defaults,resolution:16,iterations:10,goal:'volume',fraction:.4,patch:.12,build:buildDefaults}
-const cases=[
+const cases=sweep?[16,24,32].flatMap(resolution=>
+  [.12,.50,.75].map(patch=>['beam',{resolution,patch}])):[
   ['beam',{}],
   ['two-load',{dimensions:[80,40,40],loads:[
     {face:'+X',u:.5,v:.75,vector:[0,-50,-200]},
@@ -21,15 +23,21 @@ const cases=[
     ribs:{expand:true,extra:0}},example('Bracket')]
 ]
 const totals={tested:0,worstVolumeError:0,worstCellError:0}
-for(const [name,changes,part] of cases) for(const curve of [...curves,'Auto']) {
-  const id=name+'-'+(curve==='Auto'?'auto':curves.indexOf(curve))
-  const check=(ok,reason)=>{if(!ok) throw Error(name+' '+curve+' '+reason)}
+const choices=sweep?['Catmull-Rom','Gaussian']:[...curves,'Auto']
+if(sweep) console.log('cells patch curve loadedFaces result shortfallPct movementMM')
+for(const [name,changes,part] of cases) for(const curve of choices) {
   const c={...base,...changes,curve},m=problem(c,part)
+  const prefix=sweep?[name,c.resolution,c.patch*100].join('-'):name
+  const id=prefix+'-'+(curve==='Auto'?'auto':curves.indexOf(curve))
+  const check=(ok,reason)=>{if(!ok) throw Error(prefix+' '+curve+' '+reason)}
+  const label=sweep?[c.resolution,c.patch,curve,m.loads[0].count].join(' '):id+' '+curve
   let r
   try { r=optimize(m,c) }
   catch(e) {
-    if(e.recovery?.kind!=='shape' || name!=='beam' || !['Catmull-Rom','Gaussian'].includes(curve)) throw e
-    console.log(id,curve,'REJECT',e.recovery.reasons[0])
+    const known=name==='beam' && c.resolution===16 &&
+      (curve==='Gaussian' || (curve==='Catmull-Rom' && c.patch===.12))
+    if(e.recovery?.kind!=='shape' || !known) throw e
+    console.log(label,'REJECT',e.recovery.reasons[0])
     continue
   }
   const stats=validateMesh(r.mesh)
@@ -62,6 +70,7 @@ for(const [name,changes,part] of cases) for(const curve of [...curves,'Auto']) {
   }
   totals.tested++
   totals.worstVolumeError=Math.max(totals.worstVolumeError,error)
-  console.log(id,r.curve,stats.triangles)
+  if(sweep) console.log(label,'PASS',(100*error).toFixed(8),r.movement.toFixed(8))
+  else console.log(id,r.curve,stats.triangles)
 }
 console.log(totals)

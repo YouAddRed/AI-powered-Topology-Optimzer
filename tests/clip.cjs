@@ -5,7 +5,7 @@ const assert=require('node:assert/strict')
 const path=require('node:path')
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name))
 const {readSTL,writeSTL,validateMesh,clipToSource,voxelize,surface}=new Function('loadManifold',
-  read('src/geometry.js')+'\n'+read('src/clip.js')+
+  read('src/geometry.js')+'\n'+read('src/source.js')+'\n'+read('src/clip.js')+
   '\nreturn {readSTL,writeSTL,validateMesh,clipToSource,voxelize,surface}')(loadManifold)
 
 let lib
