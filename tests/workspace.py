@@ -18,7 +18,7 @@ def workspace(cdp, js):
         out=Path(tempfile.gettempdir())/'FormaTests'
         out.mkdir(exist_ok=True)
         (out/(name+'.png')).write_bytes(base64.b64decode(cdp('Page.captureScreenshot',format='png')['data']))
-    for width,height in [(1440,920),(1050,768),(861,744),(768,1024),(390,844),(320,720)]:
+    for width,height in [(1440,920),(1101,768),(1050,768),(861,744),(768,1024),(681,860),(390,844),(320,720)]:
         cdp('Emulation.setDeviceMetricsOverride',width=width,height=height,deviceScaleFactor=1,mobile=False)
         frame()
         shot('work-'+str(width))
@@ -28,6 +28,15 @@ def workspace(cdp, js):
           return r.width && r.left>=0 && r.right<=innerWidth && $(id).scrollWidth<=$(id).clientWidth+1
         })"""),width
         assert js("['import','export'].every(id=>$(id).lastElementChild.offsetHeight<25)"),width
+        assert js("""['paintForce','cellForce','moveLabel','addHere','placeSupport'].every(id=>{
+          const r=$(id).getBoundingClientRect(), v=$('viewport').getBoundingClientRect()
+          return r.width && r.left>=v.left && r.right<=v.right
+        })"""),width
+        assert js("""['.tools','#fixtures','#hint'].every(selector=>{
+          const r=document.querySelector(selector).getBoundingClientRect()
+          const bar=document.querySelector('.pickbar').getBoundingClientRect()
+          return r.right<=bar.left || r.left>=bar.right || r.bottom<=bar.top || r.top>=bar.bottom
+        })"""),width
         if width>860:
             assert js("""document.querySelector('#vectors rect').getBoundingClientRect().right <
                 document.querySelector('.tools').getBoundingClientRect().left"""),width
