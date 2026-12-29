@@ -2,6 +2,10 @@
 
 ## Force placement and the beam audit
 
+Paint now uses the original grid pitch to transfer a stroke in millimeters. The regression in `node tests/check.cjs paint` covers a 9 × 9 mm patch on the 144 × 36 × 66 mm beam. Its area stays at 81 mm² on 16, 32 and 48 cells. At 32 cells the old transfer produced 86.0625 mm². The same test rejects a patch outside the rounded grid boundary.
+
+For each force, check the grid area in **Supports & contacts** or the JSON report’s `loadAreas`. Curved walls, noninteger pitch ratios and coarsening can still change sampled coverage. Round contacts and Cells still use whole faces. The report keeps `paintedAreas` for existing readers.
+
 **Item 7** · On an imported part, Move F1 and Fix points pick a triangle on the original surface. Each pick keeps its position in millimeters, its triangle and the outward normal. The solver still works on exposed grid faces. Check the mapped patch before running, especially on a small hole. Cells, Paint and the combined + Force tool use the grid.
 
 The force ring shows the center of the applied load. The arrow follows the view while the signed axes and force stay tied to the part. The viewer tests face direction and samples the rendered depth at each contact face center. It can miss partial occlusion near an edge. Run `python tests/arrows.py` and `python tests/placement.py` after a build.
@@ -36,7 +40,7 @@ The live site is [Forma 3D](https://forma-topology.pages.dev/). Preserve the [de
 
 ## Next work in priority order
 
-1. **7 and 11** · Keep the contact area in mm² consistent across grids, including partial faces. Re-solve a trimmed output and compare its contact paths, mass and movement with the design before cutting. Test the 44 mm bore in [the export check](AUDIT.md#export-check).
+1. **7 and 11** · Test partial face weights for round contacts and measure paint loss on coarser grids. Re-solve a trimmed output and compare its contact paths, mass and movement with the design before cutting. Test the 44 mm bore in [the export check](AUDIT.md#export-check).
 2. **1, 20 and 21** · Benchmark the current solver on a cube, a bar and a perforated part. Record memory, residuals, movement, iterations and total time. Compare a multigrid preconditioner and a coarse-to-fine design separately before raising the 160,000-cell cap. Recheck the winning volume, contacts and smallest wall.
 3. **13 and 14** · Test eroded, nominal and dilated shapes. Verify gradients of a layer-wise overhang filter at multiple angles and directions. Compare the wall and bridge estimates with slicer toolpaths. No physical part has been printed or loaded.
 4. **15, 17 and 18** · Use measured directional data for an opt-in layer check. Verify rotated bars, shear and the isotropic limit. Keep simultaneous forces distinct from independent cases. Add pressure, torque and weight with force and moment balance tests.
