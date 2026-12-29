@@ -26,9 +26,10 @@ function rememberStudy() {
   if (recentRuns.length>4) recentRuns.pop()
 }
 
-function studyFile() {
+async function studyFile() {
   const {raw,...study} = currentStudy()
   if (raw) {
+    study.sourceSHA256 = await sourceHash(raw)
     const bytes = new Uint8Array(Float64Array.from(raw.p).buffer)
     const blocks = []
     for (let i=0;i<bytes.length;i+=24576)
@@ -111,6 +112,11 @@ function loadStudyData(data) {
       (c.support==='points')!==!!supports.length) invalid('Check loads and supports.')
   const contact = point => {
     if (!['+X','-X','+Y','-Y','+Z','-Z'].includes(point.face)) invalid('Unknown face.')
+    if (point.sourceHit!==undefined) {
+      if (!part || !point.cell || !vector(point.anchorMM) || !vector(point.sourceHit?.normal) ||
+          !matchesSourceHit(part,point)) invalid('A picked point does not match its STL triangle.')
+      if (!data.coordinates64 && !data.sourceSHA256) invalid('The report is missing its original STL fingerprint.')
+    }
     if (point.cell) {
       if (!vector(point.cell) || !point.cell.every((n,d)=>Number.isInteger(n) && n>=0 && n<dims[d]) ||
           !patchCells(grid,point,c.patch).length) invalid('A picked point is no longer on an exposed face.')
@@ -229,7 +235,7 @@ function openStudies() {
     }
     return row
   }))
-  $('saveStudy').onclick=()=>download(studyFile(),'json','application/json','','study')
+  $('saveStudy').onclick=async()=>download(await studyFile(),'json','application/json','','study')
   $('openStudy').onclick=()=>$('studyFile').click()
   $('studyFile').onchange=async()=>{
     const file=$('studyFile').files[0]
@@ -244,7 +250,7 @@ function openStudies() {
         const hash=await sourceHash(study.raw)
         if (!hash) throw Error('Open Forma offline or over HTTPS to verify the original STL.')
         if (hash!==data.sourceSHA256) throw Error('This STL has different geometry. Open the exact file used for the report.')
-        if (!dialog.open || worker || study.raw!==stlSource) return
+        if (!dialog.open || worker || (!data.coordinates64 && study.raw!==stlSource)) return
       }
       restoreStudy(study)
       dialog.close()

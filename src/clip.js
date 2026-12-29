@@ -1,29 +1,8 @@
 'use strict'
 
-async function clipToSource(mesh,{p,min,shells}){
+async function clipToSource(mesh,stl){
   const {Mesh,Mesh64,Manifold}=await loadManifold()
-  const xyz=Float64Array.from(p,(v,i)=>v-min[i%3])
-  const indices=Uint32Array.from({length:p.length/3},(_,i)=>i)
-  // voxelize accepts either winding. In a single solid the largest shell
-  // encloses the cavities, whose faces must point into the void.
-  const volumes=new Float64Array(shells?.count || 1)
-  for(let i=0;i<xyz.length;i+=9){
-    const [a,b,c,d,e,f,g,h,j]=xyz.subarray(i,i+9)
-    volumes[shells?.shell[i/9] ?? 0]+=a*(e*j-f*h)+b*(f*g-d*j)+c*(d*h-e*g)
-  }
-  let outer=0
-  for(let i=0;i<volumes.length;i++){
-    if(!volumes[i]) throw Error('Source STL has a shell with no volume.')
-    if(Math.abs(volumes[i])>Math.abs(volumes[outer])) outer=i
-  }
-  for(let i=0;i<indices.length;i+=3){
-    const id=shells?.shell[i/3] ?? 0
-    if((id===outer)!==(volumes[id]>0)){
-      indices[i]=i+1
-      indices[i+1]=i
-    }
-  }
-
+  const {positions:xyz,indices}=sourceSTL(stl)
   const source=new Mesh64({numProp:3,vertProperties:xyz,triVerts:indices}).merge()
   const design=new Mesh({numProp:3,vertProperties:mesh.positions,triVerts:mesh.indices})
   let body,part,cut,rounded,clean

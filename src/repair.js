@@ -44,7 +44,7 @@ function repairSetup(c,stl,resolutions,preview=false) {
       const {nx,ny,nz,active,pitch}=grid
       const {side,pads,loads}=trial.model
       const markers=loads.map(({vector,count,magnitude,center,faceCount})=>({vector,count,magnitude,center,faceCount}))
-      return {config:next,preview:{nx,ny,nz,active,pitch,side,pads,loads:markers}}
+      return {config:{...next,points},preview:{nx,ny,nz,active,pitch,side,pads,loads:markers}}
     } catch(error) {
       if(!blocked || (field!=='resolution' && blocked.field==='resolution')) blocked={field,error:error.message}
     }

@@ -5,11 +5,19 @@ function paintDimensions({nx,ny,nz}) { return [nx,ny,nz] }
 
 function regridPoint(point, grid, label) {
   if (!point.anchorMM) return point
+  const cell = nearestPointCell(point, grid)
+  if (!cell) throw Error('This grid has no nearby ' + point.face + ' face for ' + label +
+    '. Restore the previous grid or try a finer resolution.')
+  return {...point, cell}
+}
+
+function nearestPointCell(point, grid) {
   const dims = paintDimensions(grid), d = axisOf(point.face)
   const high = Number(point.face[0] === '+'), sign = high ? 1 : -1
   const step = [1,grid.nx,grid.nx*grid.ny][d]
   const target = point.anchorMM.map((mm,k) => mm/grid.pitch - (k===d ? high : .5))
-  const reach = (point.anchorPitchMM/grid.pitch + 1)/2 + 1e-9
+  const normal = point.sourceHit?.normal
+  const reach = (normal ? 1 : (point.anchorPitchMM/grid.pitch + 1)/2) + 1e-9
   const min = target.map(v => Math.max(0,Math.ceil(v-reach)))
   const max = target.map((v,k) => Math.min(dims[k]-1,Math.floor(v+reach)))
   let cell, best = Infinity
@@ -18,12 +26,14 @@ function regridPoint(point, grid, label) {
     if (!grid.active[i]) continue
     const pos = [x,y,z], next = pos[d]+sign
     if (next>=0 && next<dims[d] && grid.active[i+sign*step]) continue
+    if (normal) {
+      const distanceToWall = normal.reduce((sum,n,k)=>sum+n*(pos[k]-target[k]),0)
+      if (Math.abs(distanceToWall) > Math.abs(normal[d])/2 + 1e-9) continue
+    }
     const distance = (x-target[0])**2 + (y-target[1])**2 + (z-target[2])**2
     if (distance < best) { best = distance; cell = pos }
   }
-  if (!cell) throw Error('This grid has no nearby ' + point.face + ' face for ' + label +
-    '. Restore the previous grid or try a finer resolution.')
-  return {...point, cell}
+  return cell
 }
 
 function faceCell(code, [nx,ny]) {
@@ -178,7 +188,7 @@ function regridLoad(load, grid) {
 function paintContacts(ctx, view, project, basis, scale, field) {
   const {m, stroke} = view, dims = paintDimensions(m)
   const paths = m.loads.map(()=>new Path2D())
-  const tops = m.loads.map(load=>load.faceCount ? Infinity : undefined)
+  const tops = m.loads.map(load=>load.count ? Infinity : undefined)
   const supports = new Path2D()
   const points = m.loads.map(()=>new Set())
   for (const pad of m.pads) {
@@ -186,12 +196,24 @@ function paintContacts(ctx, view, project, basis, scale, field) {
   }
   const stride = [6,6*m.nx,6*m.nx*m.ny]
   const axes = sampleAxes(basis, scale*m.pitch)
+  const {image,depth} = view.scratch
+  const ratio = ctx.getTransform().a
+  const halfDiagonal = Math.sqrt(3)*scale*m.pitch*ratio/2
   function patch(path, p, d, lo, hi, code, index) {
-    if (lo!==undefined && basis[5+d]*(code%2 ? 1 : -1)<=0) return
-    const [x,y] = project(...p.map(n=>n*m.pitch))
+    const [x,y,z] = project(...p.map(n=>n*m.pitch))
     const a = (d+1)%3, b = (d+2)%3
     const [ax,ay] = axes[a], [bx,by] = axes[b]
-    if (lo!==undefined) tops[index] = Math.min(tops[index] ?? Infinity,y+8*(Math.min(0,ay)+Math.min(0,by)))
+    if (index!==undefined) {
+      const facing = basis[5+d]*(code%2 ? 1 : -1)
+      if (facing<=0) return
+      const u = Math.round((x+4*(ax+bx))*ratio), v = Math.round((y+4*(ay+by))*ratio)
+      if (u>=0 && u<image.width && v>=0 && v<image.height) {
+        const centerZ = z + .5*scale*m.pitch*(basis[5+a]+basis[5+b])
+        const gap = depth[u+v*image.width] - centerZ*ratio
+        if (gap*facing > halfDiagonal+1) return
+      }
+      tops[index] = Math.min(tops[index] ?? Infinity,y+8*(Math.min(0,ay)+Math.min(0,by)))
+    }
     function rect(u,v,w,h) {
       const left = x + u*ax + v*bx, top = y + u*ay + v*by
       path.moveTo(left,top)

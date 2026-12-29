@@ -192,6 +192,10 @@ function message(text = '') {
 }
 function pointLabel(point) {
   const mm = point.anchorMM || pointCenter(point, grid.pitch)
+  if (point.sourceHit) {
+    const xyz = p => p.map(pretty).join(', ')
+    return 'STL (' + xyz(mm) + ') → ' + point.face + ' cell (' + xyz(pointCenter(point, grid.pitch)) + ') mm'
+  }
   return point.face + '  ·  ' + mm.map((v, i) => 'XYZ'[i] + ' ' + pretty(v)).join('   ') + ' mm'
 }
 function saveEdit() {
@@ -363,7 +367,7 @@ view.brushAt = e => {
 view.commitStroke = stroke => {
   if (worker || !model) return
   saveEdit()
-  const next = { ...loads[selected], cell:undefined, anchorMM:undefined, anchorPitchMM:undefined,
+  const next = { ...loads[selected], cell:undefined, anchorMM:undefined, anchorPitchMM:undefined, sourceHit:undefined,
     cellFaces:stroke.initial ? true : undefined,
     paintGrid:paintDimensions(grid), paint:Array.from(stroke.masks.values()) }
   if (view.tool === 'add') {
@@ -405,7 +409,7 @@ function placementControls() {
   if (tool) $('viewport').dataset.place = view.tool
   else delete $('viewport').dataset.place
   const placed = loads.filter(f => f.cell || f.paint)
-  $('contactInfo').hidden = !grid || (!placed.length && !count)
+  $('contactInfo').hidden = !model || (!placed.length && !count)
   if (!$('contactInfo').hidden) {
     const lines = loads.flatMap((f,i) => f.paint ? ['F'+(i+1)+' · '+paintSummary(model?.loads[i])] :
       f.cell ? ['Force on ' + pointLabel(f) + ' · F' + (i+1)] : [])
@@ -468,14 +472,32 @@ function supportIndex(point, cells) {
     cells.some(({pos}) => pos.every((v, i) => v === p.cell[i])))
 }
 view.showPatch = (point) => {
+  if (!isBrush()) $('brushCursor').setAttribute('r',0)
   if (!point) {
     $('patchOutline').removeAttribute('d')
     if (isBrush() || view.tool==='cells') return
-    $('pickHint').textContent = view.tool === 'load' ? 'Pick a face for F' + (selected+1) + ' · Drag to rotate'
+    const stl = $('preset').value === 'custom'
+    const last = view.tool === 'load' ? loads[selected] : points.supports.at(-1)
+    if (last?.sourceHit && (view.tool === 'load' || view.tool === 'support') && model) {
+      $('pickHint').textContent = pointLabel(last)
+      return
+    }
+    $('pickHint').textContent = view.tool === 'load' ? 'Pick ' + (stl ? 'an STL surface' : 'a face') + ' for F' + (selected+1) + ' · Drag to rotate'
       : view.tool === 'add' ? 'F' + (loads.length+1) + ' · Click a point or drag to paint'
       : points.supports.length ? 'Pick a spot to fix it. Pick it again to undo.'
-        : 'Pick the first point to hold in place.'
+        : stl ? 'Pick an STL surface to hold in place.' : 'Pick the first point to hold in place.'
     return
+  }
+  if (point.sourceHit) {
+    const [x,y] = view.project(...point.anchorMM), ring = $('brushCursor')
+    ring.setAttribute('cx',x)
+    ring.setAttribute('cy',y)
+    ring.setAttribute('r',4)
+    if (!point.cell) {
+      $('patchOutline').removeAttribute('d')
+      $('pickHint').textContent = 'This grid misses the STL wall. Try more cells.'
+      return
+    }
   }
   const cells = view.tool==='cells' ? [{pos:point.cell}] : patchCells(grid, point, config.patch)
   const index = view.tool === 'support' ? supportIndex(point, cells) : -1
@@ -498,9 +520,12 @@ view.showPatch = (point) => {
 }
 view.place = (point) => {
   if (worker || !grid) return
-  if (view.tool === 'load' && samePoint(point, loads[selected])) return
+  if (!point.cell) return view.showPatch(point)
+  const current = loads[selected]
+  if (view.tool === 'load' && samePoint(point, current) && point.sourceHit?.triangle===current.sourceHit?.triangle &&
+      (!point.sourceHit || point.anchorMM.every((v,i)=>v===current.anchorMM[i]))) return
   saveEdit()
-  point = {...point, anchorMM:pointCenter(point, grid.pitch), anchorPitchMM:grid.pitch}
+  if (!point.sourceHit) point = {...point, anchorMM:pointCenter(point, grid.pitch), anchorPitchMM:grid.pitch, sourceHit:undefined}
   if (view.tool !== 'support') {
     const dims = [grid.nx, grid.ny, grid.nz]
     const [u, v] = point.cell.map((n, i) => (n + 0.5) / dims[i])
@@ -527,8 +552,9 @@ $('undoPoint').onclick = () => {
   refresh()
 }
 
-function originalMesh(picking = false) {
-  if (!picking && $('preset').value === 'custom') return imported.mesh ??= sourceSTL(imported)
+function originalMesh(tool) {
+  if ($('preset').value === 'custom' && (!tool || tool === 'load' || tool === 'support'))
+    return imported.mesh ??= sourceSTL(imported)
   return domainMesh ??= voxelMesh(grid)
 }
 
@@ -561,7 +587,7 @@ function setMode(id, compare = false) {
   placementControls()
   if (!model) return
   if (id === 'domain' || !result || replaying) {
-    view.set(model, config, originalMesh(!!view.tool))
+    view.set(model, config, originalMesh(view.tool))
     return
   }
   let map
@@ -878,7 +904,7 @@ $('study').oninput = (e) => {
     const valid = dimIds.every(key=>$(key).validity.valid)
     if (valid) {
       if (loads.some(f => f.cell) || points.supports.length) clearedPoints = true
-      loads = loads.map(({cell,anchorMM,anchorPitchMM,...load}) => load)
+      loads = loads.map(({cell,anchorMM,anchorPitchMM,sourceHit,...load}) => load)
     }
     clearGrid(!valid)
   } else if (id === 'support') {
@@ -886,7 +912,7 @@ $('study').oninput = (e) => {
     setPoints({ ...points, supports: [] })
     actions.length = 0
   } else if (id === 'face' || id === 'u' || id === 'v') {
-    updateLoad({cell:undefined,anchorMM:undefined,anchorPitchMM:undefined,paint:undefined,paintGrid:undefined,
+    updateLoad({cell:undefined,anchorMM:undefined,anchorPitchMM:undefined,sourceHit:undefined,paint:undefined,paintGrid:undefined,
       cellFaces:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
     actions.length = 0
   }
@@ -1563,7 +1589,8 @@ $('help').onclick = () =>
     '<h3>Where will you push or pull?</h3>' +
     '<p>Choose Cells to select whole cell faces. Click one or drag a rectangle across a flat surface. Start on a selected face to remove it or a block of faces. Each face shares the total force equally. Changing the grid snaps the selection to the new faces.</p>' +
     '<p>Choose Paint F1 to draw a contact. The first stroke replaces a point. Erase trims the patch. Switching to Cells replaces paint on your first pick. Undo reverses one edit. Drag outside the part or hold Shift to rotate. If a label says “back”, rotate the part to see the contact.</p>' +
-    '<p>Each force is a total in newtons. Painting a wider area spreads it out. The label shows the force direction in this view. Drag the label to adjust it, or set X, Y and Z in Applied forces. Move F1 switches back to a single contact after you pick a spot.</p>' +
+    '<p>The ring marks the center of the load. Follow the arrow from the ring to see which way the force acts. Looking along the arrow, a dot means toward you and a cross means away. The label gives the total in newtons and the direction along the part’s axes. Rotating or zooming leaves the force unchanged.</p>' +
+    '<p>Drag the label to adjust the force, or set X, Y and Z in Applied forces. Painting a wider area spreads the same force over more of the part. Move F1 replaces the patch with a single contact. On an imported STL, use Move F1 or Fix points to pick a spot on the original surface. Check the highlighted faces that will carry the load.</p>' +
     '<p>Use + Force for loads that act together. Drag to paint a new force or click for a single contact. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +

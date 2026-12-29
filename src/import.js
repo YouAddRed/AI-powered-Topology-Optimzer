@@ -43,10 +43,9 @@ function reviewSTL(error,name) {
   $('repairPlot').hidden = part.p.length/9>200000
   dialog.showModal()
   if (!$('repairPlot').hidden) {
-    const mesh = sourceSTL(part)
-    const n = mesh.positions.length
+    const n = part.p.length
     const positions = new Float32Array(n+bad.length*9)
-    positions.set(mesh.positions)
+    positions.set(localPositions(part))
     const marks = new Uint8Array(positions.length/9)
     for (const [i,face] of bad.entries()) {
       const j = face*9

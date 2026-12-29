@@ -10,11 +10,6 @@ function pointCenter({ cell, face }, pitch) {
   return cell.map((v, k) => (v + (k === axis ? Number(face[0] === '+') : 0.5)) * pitch)
 }
 
-function sourceSTL({p,min}) {
-  const positions=Float32Array.from(p,(v,i)=>v-min[i%3])
-  return {positions,indices:Uint32Array.from({length:p.length/3},(_,i)=>i),flat:true}
-}
-
 // Long STL triangles need interior samples for the color map. Splits stay on the original face.
 function mapSurface(mesh, pitch) {
   const p=mesh.positions, size=1.5*pitch
@@ -37,7 +32,8 @@ function mapSurface(mesh, pitch) {
     triangle(a,mid,c)
     triangle(mid,b,c)
   }
-  for(let i=0;i<p.length;i+=9) triangle(p.subarray(i,i+3),p.subarray(i+3,i+6),p.subarray(i+6,i+9))
+  const vertex=i=>p.subarray(3*mesh.indices[i],3*mesh.indices[i]+3)
+  for(let i=0;i<mesh.indices.length;i+=3) triangle(vertex(i),vertex(i+1),vertex(i+2))
   if(extra.length===p.length) return mesh
   return {positions:Float32Array.from(extra),indices:Uint32Array.from({length:extra.length/3},(_,i)=>i),flat:true}
 }
@@ -259,6 +255,7 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
     const det = bx * cy - by * cx
     if (det >= -1e-8) continue
     const inv = 1 / det
+    const code = mesh.faces ? mesh.faces[Math.floor(i / 6)] : i / 3
     const tint = mesh.marks && printTints[mesh.marks[i / 3]]
     const x0 = Math.max(0, Math.ceil(Math.min(x, x + bx, x + cx))),
       x1 = Math.min(w - 1, Math.floor(Math.max(x, x + bx, x + cx)))
@@ -274,7 +271,7 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
           z = l * verts[a + 2] + j * verts[b + 2] + k * verts[c + 2]
         if (z < depth[index]) continue
         depth[index] = z
-        if (hit) hit[index] = mesh.faces[Math.floor(i / 6)] + 1
+        if (hit) hit[index] = code + 1
         if (tint) {
           const light = 0.68 + (lit[a + 1] * l + lit[b + 1] * j + lit[c + 1] * k) / 430
           for (let d = 0; d < 3; d++) rgba[4 * index + d] = tint[d] * light
@@ -304,6 +301,71 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
       }
   }
   return image
+}
+
+function positionLoadLabels(items,w,h) {
+  const right = w - (innerWidth>860 ? 74 : 6)
+  const top = innerWidth<=680 ? 128 : 106
+  const bottom = Math.max(top,h-(innerWidth>860 ? 86 : 118))
+  const obstacles = items.map(({x,y,length,angle}) => {
+    const u = x+length*Math.cos(angle), v = y+length*Math.sin(angle)
+    return { left:Math.min(x,u)-14, right:Math.max(x,u)+14, top:Math.min(y,v)-14, bottom:Math.max(y,v)+14 }
+  })
+  const labels = []
+  for (const a of items) {
+    const half = a.width/2
+    const low = half+6, high = right-half
+    const targetX = clamp(a.x+(a.x<w/2 ? -52 : 52),low,high)
+    const above = Math.min(a.y-58,(a.top ?? Infinity)-25)
+    const targetY = clamp(above,top,bottom)
+    let best = Infinity
+    const rows = [targetY,a.y+54,a.y,top,bottom,...labels.flatMap(b => [b.ty-35,b.ty+35])]
+    const columns = [targetX,a.x-half-28,a.x+half+28,low,high]
+    for (const y of rows) {
+      if (y<top || y>bottom) continue
+      for (const x of columns) {
+        if (x<low || x>high) continue
+        let score = Math.hypot(x-targetX,y-targetY)
+        for (const b of labels)
+          if (Math.abs(x-b.tx)<half+b.width/2+4 && Math.abs(y-b.ty)<34) score += 1e6
+        for (const b of obstacles)
+          if (x+half>b.left && x-half<b.right && y+15>b.top && y-15<b.bottom) score += 1e4
+        for (const b of items)
+          if (Math.abs(x-b.x)<half+11 && Math.abs(y-b.y)<26) score += 1e5
+        if (score>=best) continue
+        best = score
+        a.tx = x
+        a.ty = y
+      }
+    }
+    labels.push(a)
+  }
+}
+
+function loadArrow({x,y,angle,length,depth,color,top,side}) {
+  const shaft = length-16
+  const arrow = `<polygon class="shaft" transform="rotate(${angle*180/Math.PI})"
+    points="7,-3 ${shaft},-3 ${shaft},-9 ${length},0 ${shaft},9 ${shaft},3 7,3"/>`
+  const radius = length ? 7 : 10
+  const ring = `<circle class="halo" r="${radius}"/>
+    <circle class="contact" r="${radius}" ${top===Infinity ? 'stroke-dasharray="6 3"' : ''}/>`
+  const cue = depth>0 ? '<circle class="toward" r="4"/>' : '<path class="away" d="M-4 -4L4 4M4 -4L-4 4"/>'
+  return `<g class="loadArrow" transform="translate(${x} ${y})" color="${color}">
+    ${length ? arrow : ''}
+    ${side && length ? '' : ring}
+    ${length ? '' : cue}
+  </g>`
+}
+
+function loadLabel({index,side,color,label,components,width,tx,ty,scale}) {
+  const edit = side ? '' : `data-force="${index}" data-scale="${scale}"`
+  return `<g class="loadLabel" transform="translate(${tx-width/2} ${ty})" ${edit}
+      role="img" aria-label="${label}, ${components}">
+    <title>${components}</title>
+    <rect y="-15" width="${width}" height="30" rx="7"/>
+    <circle cx="12" r="5.5" fill="${color}"/>
+    <text x="24" y="4">${label}</text>
+  </g>`
 }
 
 class Viewer {
@@ -425,23 +487,39 @@ class Viewer {
     canvas.ondblclick = () => { if (!this.tool) this.reset() }
     new ResizeObserver(() => this.draw()).observe(canvas)
   }
-  faceCode(e) {
-    if (!this.hit) return -1
+  hitAt(e) {
+    if (!this.hit) return
     const rect = this.canvas.getBoundingClientRect()
     const { width, height } = this.canvas
-    const x = Math.round((e.clientX - rect.left) * width / rect.width)
-    const y = Math.round((e.clientY - rect.top) * height / rect.height)
-    if (x < 0 || x >= width || y < 0 || y >= height) return -1
-    return this.hit[x + y * width] - 1
+    const x = (e.clientX - rect.left) * width / rect.width
+    const y = (e.clientY - rect.top) * height / rect.height
+    const i = Math.round(x), j = Math.round(y)
+    if (i < 0 || i >= width || j < 0 || j >= height) return
+    const code = this.hit[i + j * width] - 1
+    if (code >= 0) return {code,x,y,i,j}
+  }
+  faceCode(e) {
+    return this.hitAt(e)?.code ?? -1
   }
   pick(e) {
-    const code = this.faceCode(e)
-    if (code < 0) return null
+    const hit = this.hitAt(e)
+    if (!hit) return null
+    const {code,x,y,i,j} = hit
+    if (this.mesh.source) {
+      const {a,b,c,offsets,normal,face} = sourceTriangle(this.mesh,code)
+      const screen = offsets.map(i=>this.scratch.verts.subarray(i,i+2))
+      let weights = triangleWeights(...screen,x,y)
+      if (Math.min(...weights)<0) weights = triangleWeights(...screen,i,j)
+      const [u,v,w] = weights.map(n=>Math.max(0,n))
+      const anchorMM = [0,1,2].map(k=>(u*a[k]+v*b[k]+w*c[k])/(u+v+w))
+      const point = {face,anchorMM,anchorPitchMM:this.m.pitch,sourceHit:{triangle:code,normal}}
+      return {...point,cell:nearestPointCell(point,this.m)}
+    }
     const cell = faceCell(code, paintDimensions(this.m))
     return { cell, face: (code % 2 ? '+' : '-') + 'XYZ'[Math.floor(code % 6 / 2)] }
   }
   hover(point) {
-    if (samePoint(point, this.hovered)) return
+    if (!point?.sourceHit && samePoint(point, this.hovered)) return
     this.hovered = point
     this.showPatch(point)
   }
@@ -453,48 +531,50 @@ class Viewer {
     }
     const { m, basis, canvas, drag } = this
     const w = canvas.clientWidth, h = canvas.clientHeight
-    const labels = []
-    const arrow = (center, vector, index) => {
-      const [x,y] = this.project(...center.map(v => v*m.pitch))
+    const ctx = canvas.getContext('2d')
+    ctx.save()
+    ctx.font = getComputedStyle(this.vectors).font
+    const annotations = []
+    const projectLoad = (index, vector, side = false) => {
       const force = Math.hypot(...vector)
-      if (!force || !Number.isFinite(force)) return ''
-      const scale = drag?.index === index ? drag.scale : Math.min(80,h*.135)*clamp(Math.sqrt(force/200),.55,1.6)/force
-      const dx = scale*(vector[0]*basis[0] + vector[1]*basis[1])
-      const dy = scale*(vector[0]*basis[2] + vector[1]*basis[3] + vector[2]*basis[4])
-      const length = Math.hypot(dx,dy)
+      if (!force || !Number.isFinite(force)) return
+      const [x,y] = this.project(...m.loads[index].center.map(v => v*m.pitch))
+      const [vx,vy,vz] = vector
+      const dx = vx*basis[0] + vy*basis[1]
+      const dy = vx*basis[2] + vy*basis[3] + vz*basis[4]
+      const depth = vx*basis[5] + vy*basis[6] + vz*basis[7]
+      const projected = Math.hypot(dx,dy)
+      const endOn = projected < force*.12
+      const scale = !side && drag?.index === index ? drag.scale :
+        clamp(h*.135,52,84)*clamp(Math.sqrt(force/200),.55,1.6)/force
+      const length = endOn ? 0 : clamp(force*scale,40,135)
+      const angle = Math.atan2(dy,dx)
       const top = this.paintTops?.[index]
-      const text = (index === -1 ? 'Side' : 'F'+(index+1)) + '  ' + (+force.toPrecision(4)) + ' N' +
-        (top===Infinity ? ' · back' : '')
-      const width = text.length*6.7 + 38
-      const rightInset = innerWidth>860 ? 74 : 5
-      const tx = clamp(x+(x<w/2?-24:24),width/2+5,w-width/2-rightInset)
-      const above = Math.min(y-44,(top ?? Infinity)-25)
-      let ty = clamp(above<60 ? y+44 : above,18,h-18)
-      for (const label of labels) if (Math.abs(label.x-tx)<width && Math.abs(label.y-ty)<30)
-        ty = clamp(label.y+(ty>h/2?-32:32),18,h-18)
-      labels.push({x:tx,y:ty})
-      const color = index === -1 ? '#815226' : loadColor(index)
-      const left = tx-width/2, iconX = left+14
-      const direction = length < 3
-        ? vector[0]*basis[5]+vector[1]*basis[6]+vector[2]*basis[7] > 0 ? 'M0 -1V1' : 'M-3 -3L3 3M3 -3L-3 3'
-        : 'M-5 0H5M1 -4L5 0 1 4'
-      return '<g '+(index===-1?'':'data-force="'+index+'" data-scale="'+scale+'"')+'>' +
-        '<path d="M'+x+' '+y+'L'+tx+' '+ty+'" stroke="#334862" stroke-width="1.4" pointer-events="none"/>'+
-        '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+color+'" stroke="white" stroke-width="2"/>'+
-        '<rect x="'+left+'" y="'+(ty-13)+'" width="'+width+'" height="26" rx="7" fill="#16253c" stroke="white"/>'+
-        '<circle cx="'+iconX+'" cy="'+ty+'" r="9" fill="'+color+'"/>'+
-        '<path transform="translate('+iconX+' '+ty+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')" d="'+direction+
-          '" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" pointer-events="none"/>'+
-        '<text x="'+(left+28)+'" y="'+(ty+4)+'" fill="white">'+text+'</text></g>'
+      const name = side ? 'Side' : 'F'+(index+1)
+      const axes = vector.map((v,i) => v ? (v>0 ? '+' : '−')+'XYZ'[i] : '').filter(Boolean).join(' ')
+      const cue = endOn ? (depth > 0 ? ' · toward you' : ' · away') : ''
+      const label = name+'  '+(+force.toPrecision(4))+' N  '+axes+cue+(top===Infinity ? ' · back' : '')
+      const components = vector.map((v,i) => 'XYZ'[i]+' '+(v>0 ? '+' : '')+v+' N').join(', ')
+      annotations.push({
+        index, side, x, y, top, angle, length, depth, scale,
+        color: side ? '#815226' : loadColor(index),
+        label, components, width: Math.ceil(ctx.measureText(label).width)+34,
+      })
     }
-    const items = m.loads.map((load,i) => load.count && !(this.stroke?.changed && this.stroke.index===i) ?
-      arrow(load.center, drag?.index === i ? drag.vector : load.vector, i) : '')
-    if (this.c.secondary && m.loads[0].count) {
-      const side = [0,0,0]
-      side[m.side] = this.c.secondary*m.loads[0].magnitude
-      items.push(arrow(m.loads[0].center,side,-1))
+    m.loads.forEach((load,i) => {
+      if (!load.count || this.stroke?.changed && this.stroke.index === i) return
+      projectLoad(i,drag?.index === i ? drag.vector : load.vector)
+    })
+    if (this.c.secondary && annotations[0]?.index===0) {
+      const lateral = [0,0,0]
+      lateral[m.side] = this.c.secondary*m.loads[0].magnitude
+      projectLoad(0,lateral,true)
     }
-    this.vectors.innerHTML = items.join('')
+    ctx.restore()
+    positionLoadLabels(annotations,w,h)
+    this.vectors.innerHTML =
+      annotations.map(a => `<path class="leader" d="M${a.x} ${a.y}L${a.tx} ${a.ty}"/>`).join('') +
+      annotations.map(loadArrow).join('') + annotations.map(loadLabel).join('')
   }
   reset(yaw = 0.53, el = 0.32) {
     this.yaw = yaw
@@ -633,8 +713,9 @@ class Viewer {
           }
       ctx.setLineDash([])
     }
-    const stillDomain = mesh.faces && canvas === this.canvas && !fast
-    const camera = [W, H, w, h, this.yaw, this.el, this.zoom, this.tool==='cells']
+    const pickable = mesh.faces || (mesh.source && !colors)
+    const stillDomain = pickable && canvas === this.canvas && !fast
+    const camera = [W, H, w, h, ...dims, this.yaw, this.el, this.zoom, this.tool==='cells']
     const reuse = stillDomain && this.lastDomain === mesh && (!this.tool || this.hit) &&
       camera.every((n, i) => n === this.lastCamera[i])
     if (canvas === this.canvas) this.project = at
@@ -643,7 +724,7 @@ class Viewer {
       if (buffer.height !== h) buffer.height = h
       this.lastDomain = stillDomain ? mesh : null
       this.lastCamera = camera
-      this.hit = this.tool && mesh.faces
+      this.hit = this.tool && pickable
         ? this.hit?.length === w * h ? this.hit.fill(0) : new Uint32Array(w * h)
         : null
       const image = renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, this.hit)
@@ -667,6 +748,20 @@ class Viewer {
         ctx.textAlign = 'center'
         ctx.font = '600 11px "IBM Plex Sans", sans-serif'
         ctx.fillText(index + 1, x, y + 4)
+      }
+      if (mesh.source && this.tool) {
+        for (const point of [...c.points.supports,...c.loads]) {
+          if (!point.sourceHit) continue
+          const hit = at(...point.anchorMM), mapped = at(...pointCenter(point,m.pitch))
+          line(hit,mapped,'#17243a',1.5)
+          ctx.beginPath()
+          ctx.arc(hit[0],hit[1],4,0,2*Math.PI)
+          ctx.fillStyle = '#17243a'
+          ctx.fill()
+          ctx.strokeStyle = 'white'
+          ctx.lineWidth = 1.5
+          ctx.stroke()
+        }
       }
     }
     if (canvas === this.canvas) {

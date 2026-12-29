@@ -856,8 +856,36 @@ i + i {
   pointer-events: none;
   user-select: none;
   touch-action: none;
-  font-size: 11px;
-  font-weight: 650;
+  font: 650 12px var(--display);
+}
+#vectors .leader {
+  stroke: #455d77;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+#vectors .shaft {
+  fill: currentColor;
+  stroke: white;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+#vectors .halo { fill: none; stroke: white; stroke-width: 7 }
+#vectors .contact { fill: white; stroke: currentColor; stroke-width: 3.5 }
+#vectors .toward { fill: currentColor }
+#vectors .away {
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+#vectors .loadLabel rect { fill: var(--ink); stroke: white }
+#vectors .loadLabel text {
+  fill: white;
+  white-space: pre;
+}
+#vectors .loadLabel circle { stroke: white; stroke-width: 1 }
+@media (max-width: 390px) {
+  #vectors { font-size: 11px }
 }
 #vectors [data-force] {
   pointer-events: visiblePainted;
@@ -865,14 +893,8 @@ i + i {
   touch-action: none;
 }
 #vectors:active [data-force] { cursor: grabbing }
-#vectors [data-force] :is(rect,text) { cursor: grab }
-[data-place="load"] #vectors [data-force] :is(rect,text),
-[data-place="add"] #vectors [data-force] :is(rect,text) { pointer-events: visiblePainted }
 #vectors [data-force]:hover rect { stroke-width: 2 }
-#vectors [data-force] text { font-size: 11px; letter-spacing: .1px }
-[data-place] #vectors [data-force] { pointer-events: none }
-[data-place="load"] #vectors [data-force] circle,
-[data-place="add"] #vectors [data-force] circle { pointer-events: visiblePainted }
+[data-place]:not([data-place="load"],[data-place="add"]) #vectors [data-force],
 #vectors[inert] [data-force] { pointer-events: none }
 #vectorHint {
   opacity: 0;
@@ -1364,12 +1386,11 @@ th {
   font-size: 12px;
 }
 button:enabled:active { transform: translateY(1px) }
-#report span, #divider span, #vectors circle:first-of-type {
+#report span, #divider span {
   transition: transform .18s ease, stroke-width .18s, box-shadow .18s;
 }
 #report:enabled:hover span { transform: translate(2px,-2px) }
 #divider:is(:hover,:active) span { transform: scale(1.1) }
-#vectors [data-force]:hover circle:first-of-type { stroke-width: 4px }
 #objectives .row:not([hidden]), details[open] > .more, dialog[open] {
   animation: reveal .16s ease-out;
 }
