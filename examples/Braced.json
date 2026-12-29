@@ -69,7 +69,8 @@
     },
     "ribs": {
       "extra": 0,
-      "expand": true
+      "expand": true,
+      "allowHoles": false
     },
     "radius": 1.55
   },
@@ -193,7 +194,7 @@
     "walls": {
       "wall": 1.2,
       "spacing": 0.8327083460559758,
-      "minimum": 6.534711193842168,
+      "minimum": 6.650355051593542,
       "tested": 7891,
       "thin": 0
     }
@@ -320,7 +321,7 @@
         "walls": {
           "wall": 1.2,
           "spacing": 0.8327083460559758,
-          "minimum": 12.406732856600996,
+          "minimum": 12.8692794807383,
           "tested": 7874,
           "thin": 0
         }
@@ -767,7 +768,7 @@
         "walls": {
           "wall": 1.2,
           "spacing": 0.8327083460559758,
-          "minimum": 12.316534463678508,
+          "minimum": 12.719659113051662,
           "tested": 7483,
           "thin": 0
         }
@@ -1134,7 +1135,7 @@
         "walls": {
           "wall": 1.2,
           "spacing": 0.8327083460559758,
-          "minimum": 12.326946908657934,
+          "minimum": 12.730402784064012,
           "tested": 7478,
           "thin": 0
         }
@@ -1231,7 +1232,7 @@
         "walls": {
           "wall": 1.2,
           "spacing": 0.8327083460559758,
-          "minimum": 12.333877258035221,
+          "minimum": 12.73756306793426,
           "tested": 7299,
           "thin": 0
         }
@@ -1328,7 +1329,7 @@
         "walls": {
           "wall": 1.2,
           "spacing": 0.8327083460559758,
-          "minimum": 8.45928809181061,
+          "minimum": 8.823253344092562,
           "tested": 6890,
           "thin": 0
         }
@@ -1453,7 +1454,7 @@
         "walls": {
           "wall": 1.2,
           "spacing": 0.8327083460559758,
-          "minimum": 8.085086339215735,
+          "minimum": 8.328955122520604,
           "tested": 6120,
           "thin": 0
         }
@@ -1696,7 +1697,7 @@
         "walls": {
           "wall": 1.2,
           "spacing": 0.8327083460559758,
-          "minimum": 6.534711193842168,
+          "minimum": 6.650355051593542,
           "tested": 7891,
           "thin": 0
         }
@@ -2305,6 +2306,7 @@
     }
   ],
   "ribStudy": {
+    "protectedCells": 0,
     "beforeIndex": 9,
     "beforeReactions": [
       {
