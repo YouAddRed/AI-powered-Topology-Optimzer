@@ -10,7 +10,7 @@ Use a current Node.js runtime. No npm packages are required.
 node build.cjs
 ```
 
-The build embeds all source files and the saved example in Forma3D.html and public/index.html. The supplied cantilever uses the stiffness-per-volume goal. To regenerate the saved example, its STL and the JSON report, run `node tests/sample.cjs` before rebuilding. Run `node tests/inspection.cjs` to compare the new STL bytes to the reconstructed result and check the ranking, volume and residuals.
+The build embeds the solver, [Manifold](src/MANIFOLD.md), its license and the saved example in Forma3D.html and public/index.html. It also copies src/robots.txt to public/robots.txt. The supplied cantilever uses the stiffness-per-volume goal. To regenerate the saved example, its STL and the JSON report, run `node tests/sample.cjs` before rebuilding. Run `node tests/inspection.cjs` to compare the new STL bytes to the reconstructed result and check the ranking, volume and residuals.
 
 ## Run numerical checks
 
@@ -27,6 +27,15 @@ node tests/inspection.cjs
 The default suite checks a stretched bar against its analytical solution, load scaling, an off-axis compliance derivative, five reconstructed volumes, STL round trips, simultaneous forces, cancellation and a separate side case. It also compares the automatic choice with the recorded scores, exercises a movement limit that can be met and one that cannot, verifies fixed volume, and checks the contact-dependent lower bound, smoothing radius and surface replay. The refinement suite checks the accepted volume and compliance against the original winner, verifies that the signed work of the individual forces sums to the combined compliance, and reproduces the final surface from the saved field. The preset checks also test a deliberately disconnected coarse import. The fine case runs a 64 × 16 × 20 bridge grid.
 
 Run `node tests/check.cjs paint` to check partial-face weights, overlapping strokes, total force and moment, shared nodes, work, the separate side case, invalid contacts and grid changes in all six face directions. Refining and restoring a patch must preserve its area and centroid on a matching grid. A missing recess must block the load.
+
+## Study integrity checks
+
+```text
+node tests/check.cjs bending paths regions inputs clearance settle
+node tests/clip.cjs
+```
+
+Compare the full-stock bar, loose island, narrow bore and early-stop results with the [audit](AUDIT.md). The beam bypasses the optimization budget. The clearance test needs a feasible rib inside the hole when permission is explicit. A better unbraced result may still win.
 
 ## Bracket study
 
@@ -88,6 +97,17 @@ With the 16-cell cantilever, 12 iterations and a 0.0255 mm movement limit, the m
 
 `tests/inspection.cjs` reconstructs the saved surface, checks all print metrics against the study and times seven runs after two warmups. On the earlier 116,500-triangle example at `37441dc` with Node 24.22.3 on Windows, median times were 26.02 ms for the six directions (22.05 to 41.15), 38.55 ms for the wall scan (33.50 to 66.27) and 12.04 ms for one rotation and face classification (9.55 to 13.87). These timings exclude reconstruction, solving, canvas rendering and download.
 
+## Cross-check a trimmed part
+
+Run `python tests/export.py` on Windows with Chrome. The check moves each side of the 40 mm square opening out by 2 mm, disables network access and compares both downloaded meshes. It saves Trimmed.stl, Trimmed.json and Trimmed.3mf in the temporary FormaTests directory. Then run the following in PowerShell with Bambu Studio and Blender installed. Set BAMBU_STUDIO if needed. The test uses the installed A1 profile data and never submits a print job.
+
+```powershell
+python tests/slicer.py
+blender.exe -b --factory-startup --python-exit-code 1 --python tests/mesh.py -- "$env:TEMP/FormaTests/Trimmed.stl"
+```
+
+Blender checks edges, vertex fans, areas, signed volume and nonadjacent triangle intersections independently. The slicer check reads both exports and slices the part with two walls and 15% infill. See the [recorded dimensions](AUDIT.md#export-check).
+
 ## Slicing the cantilever
 
 These are historical measurements from the example at [37441dc](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/37441dc/examples). The updated example has different geometry. This comparison used the original-coordinate STL and the browser’s **Save print STL** download in Bambu Studio 02.07.01.62 through its [command-line interface](https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage). Both files contained 116,500 triangles. To repeat, open the HTML from that revision and export both files. Use **+X up** for the print copy. Place each file on its own plate without automatic orientation.
@@ -133,6 +153,10 @@ The earlier 27-trial benchmark ran on a Core i7-1165G7 using Node 24.22.3 on Win
 On Windows with Python 3.10 or later and Chrome installed, run the browser test. Set the CHROME environment variable if Chrome is outside its default installation folder.
 
 ```text
+python tests/imports.py
+python tests/studies.py
+python tests/regions.py
+python tests/export.py
 python tests/workspace.py
 python tests/gridcheck.py
 python tests/ui.py

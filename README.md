@@ -4,6 +4,18 @@
 
 Where can you take material out of a part, and how much more will it move? Place forces and supports on a solid, then compare several lighter versions under the same loads. The 3D finite element solver runs in your browser. Your model stays there too.
 
+## Keep a copy of your work
+
+**Studies** keeps the last four solved runs in the current tab. Click one to bring back the geometry, settings and maps. Before you close or reload the tab, choose **Save study**. That JSON includes the setup and any imported STL coordinates. Use **Open JSON** to restore it, then run the solver again.
+
+A report from **Why this shape?** has measurements and settings. To reopen an imported part from a report, load the original STL first. New reports saved offline or on the live site check its triangle coordinates. Older reports may lack enough information to identify the part, so check your dimensions and contacts before running.
+
+## Protect a hole, pad or gap
+
+Open **Keep solid or empty → Add region**. Draw a rectangle on a slice or type the limits in millimeters. For a through hole, choose an axis, click its center and set the diameter. Add a wall around it if needed. Check the highlighted cells and counts before applying.
+
+A solid region protects existing material. A clearance also blocks new ribs. A cell that intersects the bore is left empty, so a coarse grid can enlarge a hole. These are whole-cell constraints. Inspect the exported part for rounded corners and measure critical dimensions separately.
+
 ## Choose where a force acts
 
 [Open the beam in Cells mode](https://forma-topology.pages.dev/#cells). Click one exposed face or drag from corner to corner across a flat surface. Start on a selected face to remove a rectangle. Repeat to add separate patches. Each selected face carries an equal share of the force.
@@ -64,7 +76,7 @@ In a [Bambu Studio comparison](TESTING.md#slicing-the-cantilever), an earlier ve
 - Set an angle from vertical and a wall target for your printer. The starting values are 45° and 1.2 mm. Open **Print check** after the run and drag the part to look underneath. Blue shows bed contact, orange shows steep undersides and pink marks faces with thin samples.
 - Compare the two dots. One shows the projected center of mass in the print position. The other shows it upright. The check assumes a rigid, uniformly dense solid on a level surface under its own weight. A push, a payload or uneven infill can change the result.
 - Try an angle in **Print check**. Tilt around the bed’s X axis first, then Y. Contact, balance, overhang and possible islands follow the preview. Changing sides clears both angles. This does not change the load study.
-- **Save print STL** places the selected orientation on the bed at Z = 0. **Export STL** keeps the study coordinates. Neither adds supports. Inspect the toolpaths for missing walls, bridges, adhesion and clearance before printing.
+- **Save print STL** places the selected orientation on the bed at Z = 0. **Export** saves STL or 3MF in study coordinates. The 3MF includes millimeter units. Neither adds supports. Inspect the toolpaths for missing walls, bridges, adhesion and clearance before printing.
 
 ![Print preview with the projected center of mass on the print bed and in the upright position](Print-check.png)
 
@@ -72,7 +84,7 @@ In a [Bambu Studio comparison](TESTING.md#slicing-the-cantilever), an earlier ve
 
 The original part stays in view during a run. Once the solver selects a design, a short replay shows how material moved through the search. Pause it, drag the timeline, or rotate the part. Choose **Skip** or press Escape to see the finished design. Use **Replay** to watch it again. With reduced motion enabled, playback waits for you to start it.
 
-The intermediate shapes are visual approximations. **Export STL** always saves the selected design. Choose **Compare** with **Energy**, **Stress**, or **Strain** to inspect the two solved shapes on a shared scale.
+The intermediate shapes are visual approximations. **Export** uses the selected final design even when you pause on an earlier frame. Choose **Compare** with **Energy**, **Stress**, or **Strain** to inspect the two solved shapes on a shared scale.
 
 ## Fine grids and print direction
 
@@ -94,7 +106,7 @@ Only designs within **0.1% of the best tested score** can win on print quality o
 
 Open **Forma3D.html** in a current desktop browser. The app runs locally. The HTML file includes the solver, viewer, and a completed example.
 
-1. Choose a design space or click **Import STL**. Use one closed solid in millimeters. Use **Original** to inspect the input. The diagonal arrows beside the zoom controls expand the model. Press Escape to bring the panels back.
+1. Choose a design space or click **Import STL**. Choose **mm** or **inches** and check the dimensions. Forma needs one closed solid. You can correct reversed triangles locally. Fix missing faces or separate bodies in your modeler. Use **Original** to inspect the input. The diagonal arrows beside the zoom controls expand the model. Press Escape to bring the panels back.
 2. Set forces and supports on the model. Drag the part to orbit and scroll to zoom.
    - Choose **Cells** to pick whole faces. Switching from paint to cells replaces the painted area on the first pick. Use **Undo** to get it back.
    - Choose **Paint F1** and drag with a mouse or finger. The brush size is in screen pixels. Zoom in for finer work. Drag on the background or hold Shift and drag to rotate while painting.
@@ -103,15 +115,25 @@ Open **Forma3D.html** in a current desktop browser. The app runs locally. The HT
    - Drag a force label to adjust its vector in the current view. The icon shows direction. The dot marks the center of the loaded area. Rotate the part if a label says **back**. For exact values, enter signed X, Y and Z components in newtons under **Applied forces**. Select a row to edit that force or use **×** to remove it.
    - Select **Fix points**. The first click replaces the preset support. Click again elsewhere to add another numbered blue support. Click a blue patch to remove it. Removing the last point restores the preset.
    - Use **Undo** to reverse a stroke, placement, removal or drag. **Point diameter** under **Supports & contacts** sizes round contacts and picked supports. Keep forces away from fixed points.
-   - Changing dimensions or resolution resamples paint, snaps cell selections to whole faces, moves round contacts to the nearest exposed surface on the chosen side and resets picked supports. Check the areas and positions before running. If a contact disappears, restore the previous grid or select the area again.
+   - Changing resolution keeps the original position in millimeters for each point you picked. A load or support needs a nearby exposed face facing the same way on the new grid. Check the preview before running, especially for painted and whole-cell patches. A different part or new dimensions can reset picks.
 3. Open **Material** to choose approximate elastic properties or enter your own values in MPa.
 4. Pick a **Design goal**. For a first run, try a 24 or 32 cell grid. **Solver settings** shows the smoothing radius in millimeters. It follows the part size and grid spacing. Measure thin walls on the finished shape separately.
 5. Choose **Mounted** or **Freestanding** in **Print & balance**, then click **Run optimization**. Track the iteration count and compliance while the solver works. You can stop a run at any time.
 6. Select **Compare** and drag the divider to reveal the original grid on the left and the optimized shape on the right. Both views rotate and zoom together. Use the arrow keys to move the divider and double-click it to recenter.
 7. Choose **Energy** for strain energy per cell, **Stress** for von Mises stress, or **Strain** for the largest absolute principal strain. Red marks the top of the display scale. Open **Why this shape?** for the values before and after optimization.
-8. Open **Print check**. Compare orientations and check any highlighted faces. Repeat at a higher resolution to check that important members stay connected. Save the STL before changing settings. Edits clear the result.
+8. Open **Print check**. Compare orientations and check any highlighted faces. Repeat at a higher resolution to check that important members stay connected. If you edit a setting, choose **Studies** to recover a recent solve. Save the study to keep it after closing the tab.
 
 Use the circular arrow next to **Set up your part** to restore the example. While you rotate or zoom a dense result, the viewer displays a lighter preview. At rest, the viewer and STL export use the full mesh.
+
+## Check the part before printing
+
+The analysis assumes solid, uniform material. A slicer with 15% infill puts a shell around a different internal structure. The predicted movement, stress and mass can change. The optional **Yield strength** field estimates a factor against first yield for a ductile, isotropic solid. It does not cover layer separation, buckling or fatigue. Forma does not certify parts for safety-critical use.
+
+For a slender beam, try **Solver settings → Element → Bending enhanced**. Compare movement on two grids. **Stop when stable** can shorten the density search. The time estimate covers that phase only. Forma still checks the final shapes and solves them under load.
+
+For an imported part, **Export → Boundary → Intersect with STL** cuts away material outside the source, including material in holes and any external ribs. Review the preview and removed volume. It cannot add missing stock back to a flat face. The solved maps describe the untrimmed design. Recheck the cut file under load before relying on it.
+
+See the [23-item review](AUDIT.md) for the beam and slicer results and the [checkpoint](CHECKPOINT.md) for remaining work.
 
 ## Fix a rejected study
 

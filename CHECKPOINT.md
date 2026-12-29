@@ -1,6 +1,17 @@
 # Forma release checkpoint
 
-Resume from GitHub main. The [audit](AUDIT.md) compares the new search against 0aa534a. The live site is [Forma 3D](https://forma-topology.pages.dev/). Preserve the [design rules](DESIGN.md), the 0.1% Auto score band, fixed volume tolerance, movement limits and required wall rules.
+## Work on the 23-item review
+
+The baseline for this pass is [c353047](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/c353047). See [the audit](AUDIT.md) for tests and limits. Continue from main after a verified release. The working branch is `study-integrity` during integration.
+
+- **2 and 10** · Picked supports and loads retain face direction and an original location in millimeters. The region editor reserves whole cells for pads, gaps and bores. An empty region overrides automatic rib expansion. A conflict with a load or support blocks the change.
+- **11 and 19** · Export now previews STL and 3MF and can intersect with source triangles. Both formats are checked after converting to single precision. Intersection only removes material. It cannot restore rounded edges. Analyze the trimmed file separately.
+- **12** · Bending enhanced uses nine additional local modes on regular cubes. Standard stays the default. Run `node tests/check.cjs bending`.
+- **4 and 5** · Studies holds the last four solved runs in the current tab. Save study includes original coordinates for a new solve. Reports have no input geometry. Import that STL first to restore its settings.
+- **3, 17 and 22** · The solver removes floating material, checks load paths and reports movement. The yield calculation needs a user-supplied strength. Early stop is optional. The benchmark settled after 36 of 140 iterations.
+- **6, 9, 16 and 23** · Units, mesh diagnostics, orientation correction, a text robots file, solid-material warnings and a first walkthrough are included. Open boundaries require repair outside Forma.
+
+The live site is [Forma 3D](https://forma-topology.pages.dev/). Preserve the [design rules](DESIGN.md), the 0.1% Auto score band, fixed volume tolerance, movement limits and required wall rules.
 
 ## What works
 
@@ -13,10 +24,10 @@ Resume from GitHub main. The [audit](AUDIT.md) compares the new search against 0
 
 ## Next work in priority order
 
-1. Extend automatic hole protection with user-defined clearance regions for open slots and mating surfaces. Measure runtime and memory on fine grids before adding more automatic trials. Verify that any speedup preserves the selected shape, geometry and load checks.
-2. The current material model is isotropic. Start with an opt-in check of a selected print orientation using measured directional elastic data. Verify rotated test bars, shear, energy and the isotropic limit before using directional behavior in ranking. Keep the existing model when measurements are missing.
-3. Compare the current example and its alternatives with slicer toolpaths and estimates. Check that wall gaps and support needs agree with the preview across axial and tilted exports. There has been no physical print or load test.
-4. Extend grid comparisons to thin connections, imported parts and the largest studies. Investigate residual-based refinement for the optimization loop only after measuring movement, stress sensitivity, time and memory against full solves.
-5. Continue surface refinement and workspace improvements. Prioritize reopening a study with its geometry, loads, supports and print settings intact.
+1. **7 and 11** · Pick a real STL triangle or a bore wall. Store the hit point, normal and source identity. Map its contact area onto cells on two grids. Reject a vanished wall. Re-solve a trimmed output and compare its contact paths, mass and movement with the design before cutting. Test the 44 mm bore in [the export check](AUDIT.md#export-check).
+2. **1, 20 and 21** · Benchmark the current solver on a cube, a bar and a perforated part. Record memory, residuals, movement, iterations and total time. Compare a multigrid preconditioner and a coarse-to-fine design separately before raising the 160,000-cell cap. Recheck the winning volume, contacts and smallest wall.
+3. **13 and 14** · Test eroded, nominal and dilated shapes. Verify gradients of a layer-wise overhang filter at multiple angles and directions. Compare the wall and bridge estimates with slicer toolpaths. No physical part has been printed or loaded.
+4. **15, 17 and 18** · Use measured directional data for an opt-in layer check. Verify rotated bars, shear and the isotropic limit. Keep simultaneous forces distinct from independent cases. Add pressure, torque and weight with force and moment balance tests.
+5. **6 and 8** · Consider bounded hole repair with a before-and-after preview. Keep the public name and URLs stable until a new name is chosen.
 
 Run the [numerical and browser checks](TESTING.md) before publishing. The app builds with `node build.cjs`. The public and offline copies should match byte for byte.

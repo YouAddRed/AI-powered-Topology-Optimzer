@@ -1,4 +1,60 @@
-# Efficiency, rib clearance and curved walls
+# Forma 3D review of 23 issues
+
+This pass starts at [c353047](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/c353047). The user priorities were 2, 10, 11, 12 and 16. [Reproduce the checks](TESTING.md) or [pick up the next work](CHECKPOINT.md). Results below are numerical or software checks. There has been no physical print or load test.
+
+## Solid beam check
+
+A 96 × 12 × 12 mm solid bar is fixed on one end face. The other end carries a distributed 10 N transverse force. The elastic modulus is 3,500 MPa and Poisson’s ratio is 0.30. The [test](tests/bending.js) evaluates the solid directly, bypassing the material slider. Tip movement is the load-weighted displacement, computed as compliance divided by the applied force. Using I = 1,728 mm⁴, the Euler–Bernoulli reference FL³/(3EI) is **0.487619 mm**.
+
+| Cells through thickness | Standard, mm | Bending enhanced, mm |
+| ---: | ---: | ---: |
+| 1 | 0.316393 | 0.484139 |
+| 2 | 0.427349 | 0.485085 |
+| 4 | 0.471284 | 0.487574 |
+| 8 | 0.484402 | 0.488697 |
+
+The one-cell estimate rises from 64.9% to 99.3% of the beam reference. The test checks residuals, energy, reaction force and moment. The reference neglects shear deformation and local end effects, so the two models need not converge to the exact same value. Standard remains the default. See [the formulation](MODEL.md#bending-and-load-paths) before interpreting thin parts or peak stresses.
+
+## Export check
+
+The [offline browser test](tests/export.py) widens the square opening in [Bore.stl](examples/Bore.stl) from 40 to 44 mm in 160 × 80 × 80 mm stock. A 16 × 8 × 8 design grid would miss the 2 mm change to each wall. The test intersects the smoothed result with the original triangles using [Manifold](https://manifoldcad.org/docs/jsapi/documents/Using_Manifold.html) locally. See [the packaged version and license](src/MANIFOLD.md).
+
+- The intersection removed 6,765.87 mm³. Both downloads contained the same 14,334 triangles. The test found no vertex inside the opening and checked the [3MF unit declaration](https://github.com/3MFConsortium/spec_core/blob/master/3MF%20Core%20Specification.md). The final wall scan found zero of 20,151 samples below 1.2 mm. A sample scan can miss a local thin spot.
+- The [Bambu Studio CLI](https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage) imported both files at **159.88 × 79.88 × 79.88 mm** with zero reported repairs. One object sliced on the A1 profile with a 0.4 mm nozzle, two walls and 15% infill, without slicing warnings. The infill setting belongs to this slicing check. The mechanical solver assumes solid material.
+- Blender 5.2 checked 11 STL files including this export. It found manifold edges and vertices, positive triangle areas and no nonadjacent intersections. The trimmed volume was 351,621.88 mm³.
+- **Limit for item 11**. Intersection can cut away material occupying a source hole or protruding past a mating plane. It cannot rebuild a missing 0.12 mm of span or restore rounded corners. It can remove added ribs. Export is opt-in and does not re-solve the trimmed shape. Measure the output and recheck it before use.
+
+## Coverage and remaining limits
+
+| Item | State | Behavior and evidence |
+| --- | --- | --- |
+| 1. Resolution | Open | 160,000 cells still cap the regular grid. For a 100 mm cube, the largest fitting menu choice is 48 per side, about 2.08 mm per cell. A grid check refines analysis only. |
+| 2. Physical picks | Implemented | [Placement](tests/placement.py) checks round loads and supports across grids. Anchors stay in millimeters and must find a nearby face with the same normal. Recheck painted areas and cell selections after resampling. |
+| 3. Connectivity | Implemented at grid scale | The [island fixture](tests/paths.js) refits to 332.796 of 332.8 mm³ after cleanup. The flood reaches 512 occupied cells, 160 fixed faces and 4 loaded faces. Edge and corner contacts have separate errors. A trace is no strength guarantee. |
+| 4. Run history | Implemented in memory | **Studies** recalls four solved runs with maps and geometry. Save a file before reloading or closing the tab. |
+| 5. Reopen | Implemented | [Saved studies](tests/studies.py) include imported coordinates and restore settings for a new solve. New reports on HTTPS or offline include a geometry fingerprint. Tests reject a changed bore with the same dimensions, name and triangle count and a corrupted point. Older reports can lack identifying data. |
+| 6. Import | Partial | [Import tests](tests/imports.py) cover inch scaling, a missing face, flipped winding, a through hole, two bodies and oversize input. The import limit is 40 MiB. Affected faces can be previewed on smaller meshes. Repair corrects orientation locally. Missing faces and split solids require outside repair. |
+| 7. Picking CAD features | Open | Loads and supports still target exposed grid faces. A manually defined clearance bore is independent of load placement. |
+| 8. Naming | Deferred | The existing GitHub slug and public identity are unchanged. Choose a replacement name and plan redirects before a rename. |
+| 9. Crawl file | Implemented | The live root and robots path both returned app HTML before this pass. The build now writes [robots.txt](src/robots.txt) alongside index.html. Check both after deployment. |
+| 10. Preserve or exclude | Implemented at cell scale | [Boxes, bores and rims](tests/regions.js) persist in millimeters and constrain ribs. The fixture reserved 128 solid and 64 empty cells at a 50% budget. Conflicting contacts block Apply. |
+| 11. Source intersection | Partial | See the export check above. Exact restoration of planes and corners and automatic reanalysis are open. |
+| 12. Thin bars | Implemented as an option | Nine local incompatible modes improve the beam comparison. Compare both element choices on the actual part. |
+| 13. Thickness | Partial | Existing line-width and millimeter targets and a required wall sample check remain. A robust eroded, nominal and dilated formulation is open. |
+| 14. Overhangs | Partial | Direction, angle and print checks exist. The optimizer does not apply a differentiable layer-by-layer Langelaar filter. |
+| 15. Layer bonds | Open | Orientation changes print estimates. Directional elastic data, orientation-specific strength and structural reanalysis are still needed. |
+| 16. Infill | Warning implemented | Print settings and reports explain the solid assumption. There is no shell or infill model. |
+| 17. Strength | Partial | Movement, peak von Mises stress and optional factor against first yield use the solved field. Supply measured yield strength for a ductile isotropic material. No default strength is assumed. |
+| 18. Other loads | Open | Multiple forces act together with an optional separate side case. Arbitrary independent cases, torque, pressure and gravity are open. |
+| 19. Mesh and 3MF | Implemented with sampled walls | Export checks the rounded mesh for closure, edge orientation, one shell and a connected fan at each vertex. Required thickness is sampled. The independent Blender intersection check is a test, outside the app. |
+| 20. Multigrid | Open | Keep the current solver as a reference for convergence, memory and runtime comparisons. |
+| 21. Coarse first | Open | Adaptive verification follows a solve. Coarse-to-fine optimization needs separate design comparisons. |
+| 22. Feedback and stopping | Implemented | Grams saved require density. The ETA covers density iterations only. [Stop when stable](tests/settle.js) stopped after 36 of 140 steps and matched a fixed 36-step run in volume and compliance. It remains opt-in. |
+| 23. Guidance | Implemented | The guide walks through the first study, explains compliance and surface curves, and states the limits of a simulation. |
+
+[Input checks](tests/inputs.js) reject no supports, a force on a fixed face, zero force and invalid 0% or 100% optimization budgets. The [browser test](tests/replay.py) stops a solve mid-run. The [clearance fixture](tests/clearance.js) now requires actual rib candidates when a hole is explicitly open. A legal rib added 17,937 mm³ outside the stock. The unbraced shape performed better and could still win within the 0.1% rule.
+
+## Earlier audit of efficiency, rib clearance and curved walls
 
 This audit compares the new solver with [0aa534a](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/0aa534a). The checks target the search, imported geometry, rib paths and manufacturing estimates. They use simulated loads and do not establish safe loads for physical parts.
 
