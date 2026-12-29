@@ -233,11 +233,11 @@ function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch,
     if (colors) {
       for (let d = 0; d < 3; d++) lit[i + d] = colors[i + d] * (0.54 + tone / 450)
     } else {
-      const light = 0.58 * key + 0.27 * rim + 0.13 * z + 0.22 * gleam
+      const light = 0.73 * key + 0.4 * rim + 0.1 * z + 0.27 * gleam
       const bounce = Math.max(0, x * 0.75 + y * 0.55 - z * 0.25)
-      lit[i] = 25 + 202 * light + 55 * bounce
-      lit[i + 1] = 44 + 202 * light + 33 * bounce
-      lit[i + 2] = 65 + 198 * light + 20 * bounce
+      lit[i] = 12 + 211 * light + 88 * bounce
+      lit[i + 1] = 35 + 205 * light + 56 * bounce
+      lit[i + 2] = 56 + 191 * light + 29 * bounce
     }
   }
   if (scratch.image?.width !== w || scratch.image.height !== h) {
@@ -602,7 +602,7 @@ class Viewer {
     const step = grid * scale < 15 ? grid * 5 : grid
     const radius = Math.min(90, Math.ceil((W + H) / (scale * step)))
     const gradient = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.59)
-    gradient.addColorStop(0, '#557ba540')
+    gradient.addColorStop(0, '#567d9f29')
     gradient.addColorStop(1, '#627fa800')
     for (let i = -radius; i <= radius; i++) {
       const k = i * step,
@@ -616,7 +616,7 @@ class Viewer {
     ctx.transform(co, si * s, si, -co * s, 0, 0)
     ctx.scale(sx * scale * 0.8, sy * scale * 1.15)
     const shadow = ctx.createRadialGradient(0, 0, 0.12, 0, 0, 1)
-    shadow.addColorStop(0, '#263a5c69')
+    shadow.addColorStop(0, '#162e4954')
     shadow.addColorStop(1, '#263a5c00')
     ctx.fillStyle = shadow
     ctx.fillRect(-1, -1, 2, 2)
@@ -677,13 +677,16 @@ class Viewer {
     ctx.font = '700 10px "IBM Plex Sans", sans-serif'
     ctx.textAlign = 'center'
     if (this.playback && W < 630) return
+    const compact = W < 540
+    const axisX = compact ? 39 : 53, axisY = H - (compact ? 78 : 54)
+    const arm = compact ? 18 : 26, label = arm + 9
     for (const d of [0, 1, 2]) {
       const x = d === 2 ? 0 : basis[d],
         y = basis[d + 2],
         color = ['#ce4447', '#218450', '#2767d0'][d]
-      line([53, H - 54], [53 + x * 26, H - 54 + y * 26], color, 1.8)
+      line([axisX, axisY], [axisX + x * arm, axisY + y * arm], color, 1.8)
       ctx.fillStyle = color
-      ctx.fillText('XYZ'[d], 53 + x * 35, H - 50 + y * 35)
+      ctx.fillText('XYZ'[d], axisX + x * label, axisY + 4 + y * label)
     }
   }
 }

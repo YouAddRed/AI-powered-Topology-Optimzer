@@ -15,14 +15,14 @@
   --bg: #edf2f6;
   --card: #fff;
   --line: #dce3ea;
-  --field: #f7f9fb;
+  --field: #f9fbfc;
   --soft: #52667b;
-  --ink: #14263c;
-  --accent: #195abd;
+  --ink: #12283e;
+  --accent: #155bc5;
   --orange: #ff864c;
   --display: 'Space Grotesk', 'Trebuchet MS', sans-serif;
   --shadow: 0 2px 4px #102b4810, 0 8px 24px #102b480a;
-  --sky: radial-gradient(ellipse at 36% 34%, #fdfefe, #eff4f7 60%, #dee7ef);
+  --sky: radial-gradient(ellipse at 42% 36%, #fffefa 6%, #edf3f6 57%, #d4e0ea);
   font: 14px 'IBM Plex Sans', 'Trebuchet MS', sans-serif;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -115,7 +115,7 @@ summary svg,
 }
 header {
   color: white;
-  background: linear-gradient(109deg, #112136 4%, #1f374f 62%, #13263b);
+  background: linear-gradient(107deg, #0e2338 7%, #163951 62%, #0f263e);
   padding: 0 26px;
   border-bottom: 1px solid #0c1626;
 }
@@ -271,7 +271,7 @@ input:not([type='range']) {
 #objectives {
   gap: 9px;
   padding-block: 18px 20px;
-  background: linear-gradient(110deg, #f4f8ff, #f9fbfd);
+  background: #f3f7fb;
 }
 #objectives > label[for=goal], #forceEditor h3 {
   font: 650 16px var(--display);
@@ -468,13 +468,13 @@ details[open] summary svg:last-child {
   border-top: 1px solid var(--line);
 }
 #run {
-  background: var(--accent);
+  background: linear-gradient(#2068d4, #1655b8);
   font-size: 14px;
   color: white;
   height: 44px;
   border: none;
   width: 100%;
-  box-shadow: inset 0 1px #ffffff18;
+  box-shadow: 0 2px 5px #133f732b, inset 0 1px #ffffff38;
 }
 #run:enabled:hover {
   background: #194ab1;
@@ -549,8 +549,8 @@ i {
   background: currentColor;
 }
 #title {
-  font: 620 clamp(22px, 1.85vw, 29px)/1.16 var(--display);
-  letter-spacing: -.046em;
+  font: 670 clamp(22px, 1.85vw, 29px)/1.16 var(--display);
+  letter-spacing: -.035em;
   margin: 0 0 8px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -564,8 +564,7 @@ i {
 .tabs {
   top: 20px;
   gap: 2px;
-  border-bottom: 1px solid #b8c7d780;
-  background: linear-gradient(0deg, #f3f7fac9, #f3f7fa00);
+  border-bottom: 1px solid #a4b9ce8a;
 }
 .tabs button,
 .tools button {
@@ -587,7 +586,7 @@ i {
   transform: scaleX(0);
   transition: transform .18s ease-out;
 }
-.tabs .active { color: var(--ink); font-weight: 700 }
+.tabs .active { color: var(--accent); font-weight: 700 }
 .tabs .active:after { transform: scaleX(1) }
 #compare {
   position: relative;
@@ -609,6 +608,7 @@ i {
   background: #ffffffed;
   border: 1px solid #cfdae5;
   border-radius: 7px;
+  box-shadow: var(--shadow);
   top: 50%;
   transform: translateY(-50%);
 }
@@ -669,10 +669,11 @@ i + i {
   display: flex;
   gap: 4px;
   padding: 4px;
-  background: #fff;
-  border: 1px solid #ccd7e7;
-  border-radius: 7px;
-  box-shadow: var(--shadow);
+  background: linear-gradient(#203b53, #152c42);
+  border: 1px solid #172d44;
+  border-radius: 10px;
+  color: #f4f9ff;
+  box-shadow: 0 3px 5px #14263c24, 0 7px 18px #14263c23;
 }
 .pickbar button {
   gap: 7px;
@@ -681,11 +682,17 @@ i + i {
   border-color: transparent;
   background: transparent;
   white-space: nowrap;
+  color: inherit;
 }
+#placement button:enabled:hover {
+  border-color: #91b9db;
+  background: #35536d;
+}
+#placement :focus-visible { outline-color: #a8d7ff }
 .pickbar svg {
   width: 18px;
   height: 18px;
-  color: var(--tool-color, #51667d);
+  color: currentColor;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -699,25 +706,29 @@ i + i {
   margin: 0 8px;
   height: 34px;
 }
-#brushControl input { width: 84px; margin: 0; cursor: ew-resize; --accent: var(--paint) }
-#brushControl output { white-space: nowrap; min-width: 44px; color: var(--soft); font-size: 12px; text-align: right }
+#brushControl input { width: 84px; margin: 0; cursor: ew-resize; --accent: color-mix(in srgb, var(--paint) 65%, white) }
+#brushControl output { white-space: nowrap; min-width: 44px; font-size: 12px; text-align: right }
 #paintForce, #erase, #cellForce, [data-place="cells"], [data-place="paint"], [data-place="erase"] {
   --tool-color: color-mix(in srgb, var(--paint) 72%, #091933);
   --tint: color-mix(in srgb, var(--paint) 11%, white);
 }
-#paintForce { background: var(--tint); color: var(--tool-color) }
 #paintForce[aria-pressed=true], #erase[aria-pressed=true], #cellForce[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--paint) }
-#paintForce svg, #erase svg { color: var(--paint) }
-#viewport:not([data-place]) #moveLabel { display: none }
-#viewport:not([data-place]) #placeForce { padding-inline: 7px }
+.pickbar button[aria-pressed=false] svg { color: #ffa978 }
+#placeSupport[aria-pressed=false] svg { color: #80beff }
+#placeSupport { position: relative }
+#viewport:not([data-place]) #placeSupport::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  width: 1px;
+  height: 17px;
+  background: #49667d;
+}
 #brushCursor { stroke: white; stroke-width: 1.6; fill: var(--paint); fill-opacity: .22; filter: drop-shadow(0 0 1.5px #14243e) }
 [data-place="erase"] #brushCursor { stroke-dasharray: 4 3; fill: white }
 #viewport:is([data-place="paint"], [data-place="erase"], [data-place="cells"]) #scene { cursor: crosshair }
-@media (max-width: 490px), (min-width: 861px) and (max-width: 1100px) {
-  #viewport:not([data-place]) .pickbar :is(#cellForce,#paintForce,#placeSupport) svg { display: none }
-}
-@media (max-width: 380px) {
-  #viewport:not([data-place]) #placeForce { display: none }
+@media (max-width: 490px), (min-width: 681px) and (max-width: 1160px) {
+  #viewport:not([data-place]) .pickbar :is(#cellForce,#paintForce,#placeForce,#placeSupport) svg { display: none }
 }
 #placeForce, #addHere, [data-place="load"], [data-place="add"] {
   --tool-color: #c94a12;
@@ -727,7 +738,8 @@ i + i {
   --tool-color: #175ddd;
   --tint: #e9f2ff;
 }
-.pickbar button[aria-pressed=true] {
+.pickbar button[aria-pressed=true],
+#placement button[aria-pressed=true]:enabled:hover {
   background: var(--tint);
   color: var(--tool-color);
 }
@@ -739,9 +751,10 @@ i + i {
   font-size: 11px;
 }
 #done {
-  background: var(--ink);
-  color: white;
+  background: #eef6ff;
+  color: var(--ink);
 }
+#placement #done:enabled:hover { background: #cbe2ff }
 #undoPoint {
   padding: 0 7px;
 }
@@ -864,7 +877,7 @@ i + i {
 }
 #results {
   padding: 15px 26px 19px;
-  background: var(--card);
+  background: linear-gradient(169deg, #f8fbfc, #fff 55%);
   border-top: 1px solid var(--line);
 }
 .resultHead { min-height: 28px }
@@ -1147,7 +1160,7 @@ strong small {
 #results:has(#printCheck:not([hidden])) h2 {
   color: #086c58;
 }
-#metrics > div + div { border-left: 1px solid var(--line) }
+#metrics > div + div { border-left: 1px solid #d9e3e9 }
 #metrics .volumeValue { display: flex; align-items: center; gap: 9px }
 #volumeRing {
   width: 1em;
@@ -1383,7 +1396,7 @@ button:enabled:active { transform: translateY(1px) }
   }
   .tools {
     top: auto;
-    bottom: 50px;
+    bottom: 60px;
     display: flex;
     transform: none;
   }
@@ -1544,7 +1557,7 @@ button:enabled:active { transform: translateY(1px) }
     padding: 0;
   }
 }
-@media (min-width: 861px) and (max-width: 1050px) {
+@media (min-width: 681px) and (max-width: 1050px) {
   #viewport[data-place] #fixtures { display: none }
   #viewport:not([data-place]) #fixtures { right: 5px; padding: 0 4px }
   #viewport:not([data-place]) .pickbar button { padding: 0 6px; gap: 4px; font-size: 12px }
@@ -1553,7 +1566,7 @@ button:enabled:active { transform: translateY(1px) }
   #brushControl { gap: 5px; margin: 0 4px }
   #brushControl input { width: clamp(42px, 14vw, 86px) }
   #brushControl output { font-size: 11px; min-width: 36px }
-  #viewport:not([data-place]) #placeForce { padding-inline: 4px }
+  #viewport:not([data-place]) .pickbar { min-width: min(89vw, 400px); justify-content: space-around }
   #viewport:not([data-place]) .pickbar button { padding: 0 5px }
   #pickHint { max-width: calc(100vw - 24px); white-space: normal; text-align: center; width: max-content }
   #gain, #replay svg, .timeline span { display: none }
@@ -1582,7 +1595,7 @@ button:enabled:active { transform: translateY(1px) }
   #heading #title { max-width: calc(100% - 118px) }
   .focused #heading #title { max-width: 100% }
   body:has(#run.running) #cells { display: none }
-  #viewport .tools { bottom: 51px; right: 10px }
+  #viewport .tools { bottom: 58px; right: 10px }
   [data-place] #pickHint { bottom: calc(100% + 43px) }
   [data-place] #notice { bottom: 132px }
   #heading { max-width: none }
@@ -1632,7 +1645,7 @@ button:enabled:active { transform: translateY(1px) }
   }
 }
 @media (max-width: 380px) {
-  #brushControl output, #erase svg, #viewport:not([data-place]) #placeSupport svg { display: none }
+  #paintForce svg, #erase svg { display: none }
   #viewport:not([data-place]) .pickbar button { padding: 0 3px }
   #viewport .pickbar { gap: 0 }
   #paintInfo { font-size: 10.5px }
