@@ -34,10 +34,10 @@ function fixedPatches(m,caseCount) {
 }
 
 function supportReactions(m,fill,solutions) {
-  const {nx,ny,nz,pitch,E,nu,active}=m
+  const {nx,ny,nz,pitch,E,nu,active,element}=m
   const {patches,owner}=fixedPatches(m,solutions.length)
   const sy=nx+1,sz=sy*(ny+1)
-  const {K}=brickMatrix(pitch,E,nu)
+  const {K}=brickMatrix(pitch,E,nu,element)
   const shift=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
   const dof=Int32Array.from({length:24},(_,i)=>3*shift[Math.floor(i/3)]+i%3)
   let total=0

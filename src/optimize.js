@@ -12,10 +12,11 @@ function rectangular(dimensions,resolution){
   return {nx,ny,nz,pitch,active:new Uint8Array(nx*ny*nz).fill(1)}
 }
 
-function checkConnected({nx,ny,nz,active}) {
+function checkConnected({nx,ny,nz,active},start=active.indexOf(1)) {
   const seen=new Uint8Array(active.length), q=new Int32Array(active.length)
+  if(!active[start]) throw Error('No material at the starting cell.')
   let count=1
-  q[0]=active.indexOf(1)
+  q[0]=start
   seen[q[0]]=1
   function visit(i){
     if(active[i] && !seen[i]) {q[count++]=i;seen[i]=1}
@@ -29,8 +30,32 @@ function checkConnected({nx,ny,nz,active}) {
     if(z>0) visit(i-nx*ny)
     if(z<nz-1) visit(i+nx*ny)
   }
-  if(count!==active.reduce((a,b)=>a+b)) throw Error('The grid shows separate solids. Try a finer grid to capture thin connections, or import a single part.')
+  if(count!==active.reduce((a,b)=>a+b)) {
+    let touch=4
+    for(let i=0;i<active.length;i++) if(active[i] && !seen[i]) {
+      const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
+      for(let k=-1;k<=1;k++) for(let j=-1;j<=1;j++) for(let h=-1;h<=1;h++) {
+        if(x+h<0 || x+h>=nx || y+j<0 || y+j>=ny || z+k<0 || z+k>=nz) continue
+        if(seen[i+h+nx*(j+ny*k)]) touch=Math.min(touch,h*h+j*j+k*k)
+      }
+    }
+    const why=touch===2 ? ' They touch only along an edge.' : touch===3 ? ' They touch only at a corner.' : ''
+    throw Error('The grid shows separate solids.'+why+' Try a finer grid or join the parts across a face.')
+  }
   return count
+}
+
+function traceContacts(m,fill) {
+  const active=Uint8Array.from(fill,v=>Number(v>0))
+  let fixed=0, loaded=0, start
+  for(const pad of m.pads) {
+    const cell=Math.floor(pad.code/6)
+    if(!active[cell]) throw Error('The finished shape lost a load or support contact.')
+    if(pad.clamped) { fixed++; start ??= cell }
+    else loaded++
+  }
+  if(!fixed || !loaded) throw Error('Check the loads and fixed contacts.')
+  return {fixed,loaded,cells:checkConnected({...m,active},start)}
 }
 
 function designGrid(c,stl) {
@@ -251,18 +276,24 @@ function applyContacts(grid,c,sourcePads) {
     const start=Math.floor(active.indexOf(1)/(nx*ny))*nx*ny
     for(let i=start;i<start+nx*ny;i++) if(active[i]) keep[i]=1
   }
+  let space
+  if(!sourcePads && c.regions?.length) {
+    try {space=reserveRegions(grid,keep,c.regions)}
+    catch(error) {issue=error.message}
+  }
+  const maxPercent=space?.maxPercent ?? 80
   const pinned=keep.reduce((a,b)=>a+b)
   if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
   if(!issue && !forces[0].some(Boolean)) issue='These forces cancel at every contact. Move one or change its direction.'
   const minPercent=Math.max(12,Math.floor(100*(pinned/total+.012))+1)
-  if(!sourcePads && !issue && minPercent>80)
-    issue='Too much material is reserved. Try smaller contacts or a finer grid.'
+  if(!sourcePads && !issue && minPercent>maxPercent)
+    issue='Too much material is reserved. Try smaller contacts or regions, or a finer grid.'
   let goalIssue
   if(!issue && c.goal==='movement' && !(Number.isFinite(c.limit) && c.limit>0))
     goalIssue='Enter how far each loaded contact can move. Use a distance greater than zero.'
-  if(!sourcePads && !issue && !searchMaterial(c) && (c.fraction*100<minPercent-1e-8 || c.fraction>.8 ||
+  if(!sourcePads && !issue && !searchMaterial(c) && (c.fraction*100<minPercent-1e-8 || c.fraction>maxPercent/100 ||
      !Number.isFinite(c.fraction) || Math.abs(c.fraction*100-Math.round(c.fraction*100))>1e-8))
-    goalIssue='Enter a whole percentage from '+minPercent+' to 80. Reserved cells need enough material to stay solid.'
+    goalIssue='Enter a whole percentage from '+minPercent+' to '+maxPercent+'. Reserved cells need enough material to stay solid.'
   if(c.secondary>0 && loads.length) {
     const [x,y,z]=loads[0].vector.map(Math.abs)
     side=y>Math.max(x,z)?0:1
@@ -271,7 +302,7 @@ function applyContacts(grid,c,sourcePads) {
     forces.push(new Float64Array(3*nodes))
     distribute(loads[0],lateral,forces[1])
   }
-  return {...grid,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,E:c.E,nu:c.nu}
+  return {...grid,...space,element:c.element,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,E:c.E,nu:c.nu}
 }
 
 function searchMaterial(c) {
@@ -284,14 +315,14 @@ function smoothingRadius({nx,ny,nz}) {
 
 function materialTargets(m,c) {
   if(!searchMaterial(c)) return [c.fraction]
-  const min=Math.min(m.minPercent,80)
-  const start=clamp(Math.round(c.fraction*100),min,80)
+  const cap=m.maxPercent ?? 80, min=Math.min(m.minPercent,cap)
+  const start=clamp(Math.round(c.fraction*100),min,cap)
   const levels=new Set([start,min])
   for(const step of [7,19,32]) {
-    const up=Math.min(start+step,80)
+    const up=Math.min(start+step,cap)
     levels.add(c.goal==='efficient' && levels.has(up) ? Math.max(min,start-step) : up)
   }
-  if(c.goal==='movement') levels.add(Math.min(start+50,80))
+  if(c.goal==='movement') levels.add(Math.min(start+50,cap))
   return Array.from(levels,v=>v/100)
 }
 
@@ -498,9 +529,9 @@ function optimize(m,c,report=()=>{}) {
   const filter=filterTable(m,c.radius)
   const u=m.forces.map(f=>new Float64Array(f.length))
   const stiffness=new Float64Array(n),energy=new Float64Array(n)
-  let rho=Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*(target-m.pinned)/(m.total-m.pinned))
+  let rho=Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*(target-m.pinned)/((m.available ?? m.total)-m.pinned))
   const region=c.resolution>=48 ? mirrorRegion(m) : null
-  const searchCells=m.total/(region?.copies ?? 1)
+  const searchCells=(m.available ?? m.total)/(region?.copies ?? 1)
   const capacity=Math.max(1,c.resolution/48)
   function evaluate(frac,final,phase){
     // A small stiffness floor keeps the search connected. Remove it for the reconstructed solids.
@@ -541,6 +572,7 @@ function optimize(m,c,report=()=>{}) {
     return next
   }
   const history=[],frames=[]
+  let stable=0
   const checkpoints=new Set([2])
   for(let i=0;i<=12;i++) checkpoints.add(1+Math.round((c.iterations-1)*(i/12)**2))
   for(let iter=1;iter<=c.iterations;iter++){
@@ -548,22 +580,35 @@ function optimize(m,c,report=()=>{}) {
     history.push(compliance)
     if(checkpoints.has(iter)) frames.push({iter,values:Uint8Array.from(rho,d=>Math.round(d*255))})
     report({stage:'density',iter,compliance,residual,searchCells,volume:rho.reduce((a,b)=>a+b)/m.total})
-    if(iter<c.iterations) rho=redistribute(rho,energy,target)
+    if(iter===c.iterations) break
+    const next=redistribute(rho,energy,target)
+    if(c.settle && iter>1) {
+      let change=0
+      for(let i=0;i<rho.length;i++) change=Math.max(change,Math.abs(next[i]-rho[i]))
+      stable=change<.005 && Math.abs(compliance-history[iter-2])<.001*compliance ? stable+1 : 0
+      if(stable>=6) {
+        if(!checkpoints.has(iter)) frames.push({iter,values:Uint8Array.from(rho,d=>Math.round(d*255))})
+        break
+      }
+    }
+    rho=next
   }
   rho=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
   const seedEnergy=targets.length>1 ? energy.slice() : null
   function candidate(curve,density,fraction,base,rib) {
     const space=rib?.expand ? ribDomain(m,density) : m
-    const {mesh,fill,level}=surface(space,density,curve,fraction)
+    const {mesh,fill,level,trimmed}=surface(space,density,curve,fraction)
     const stats=validateMesh(mesh)
+    const paths=traceContacts(space,fill)
+    if(trimmed) paths.trimmed=true
     const volumeFraction=stats.volume/(m.total*m.pitch**3)
     if(!fitsVolume(volumeFraction,fraction) || (base && !fitsVolume(volumeFraction,base.target)))
       throw Error('The finished mesh missed the requested volume.')
     const build=c.build && buildCheck(mesh,c.build)
     if(c.build?.stand && !(build.upright.margin>0 && build.upright.contact>0))
       throw Error('The upright part has no balanced flat base. Try a finer grid or a wider footprint.')
-    const score={curve,target:fraction,...stats,volumeFraction,build,...evaluate(fill,true,curve)}
+    const score={curve,target:fraction,...stats,volumeFraction,build,paths,...evaluate(fill,true,curve)}
     if(rib) score.outsideMM3=fill.reduce((v,w,i)=>m.active[i]?v:v+w,0)*m.pitch**3
     score.movement=Math.max(...score.cases.map(item=>item.deflection))
     return {score,mesh,density,fraction,level,fill}
@@ -685,13 +730,13 @@ function optimize(m,c,report=()=>{}) {
     const weight=wallReinforcement(m,mesh,c.build.wall,filter)
     for(const scale of [.02,.08,.18]) {
       report({stage:'refine',variant:'wall'})
-      const adjusted=Float32Array.from(density,(v,i)=>Math.min(1,v+scale*weight[i]))
+      const adjusted=Float32Array.from(density,(v,i)=>m.active[i]?Math.min(1,v+scale*weight[i]):0)
       testShape(score.curve,adjusted,score.volumeFraction,score,{variant:'wall',scale})
     }
   }
   if(best && c.curve==='Auto' && c.goal==='efficient') {
     const pivot=best.score.target
-    const levels=[...new Set([...targets,.8])].sort((a,b)=>a-b)
+    const levels=[...new Set([...targets,(m.maxPercent ?? 80)/100])].sort((a,b)=>a-b)
     const i=levels.indexOf(pivot)
     for(const neighbor of [levels[i-1],levels[i+1]]) {
       if(neighbor!==undefined) testTarget((pivot+neighbor)/2,{stage:'efficiency'})
@@ -728,7 +773,7 @@ function optimize(m,c,report=()=>{}) {
       if(active.some((v,i)=>v!==m.active[i])) fe=new Elasticity({...m,active},m.fixed)
     }
     const volume=reference?.volumeFraction ?? seed
-    const cap=searchMaterial(c) ? Math.min(.8,volume*(1+(c.ribs.extra || 0))) : c.fraction
+    const cap=searchMaterial(c) ? Math.min((m.maxPercent ?? 80)/100,volume*(1+(c.ribs.extra || 0))) : c.fraction
     const curve=reference?.curve || choices[0]
     const first=results.length
     for(const [i,{density,rib,fraction}] of trials.entries()) {
@@ -805,8 +850,10 @@ function optimize(m,c,report=()=>{}) {
   const reactions=supportReactions(domain,best.fill,solutions)
   report({stage:'original'})
   try {
-    evaluate(m.active,true,'Original')
-    geometry.originalFields=fe.fields(u,m.active,energy)
+    const stock=m.stock || m.active
+    if(m.reserved?.cut) fe=new Elasticity({...m,active:stock},m.fixed)
+    evaluate(stock,true,'Original')
+    geometry.originalFields=fe.fields(u,stock,energy)
   } catch(error) {
     geometry.originalError=error.message
   }

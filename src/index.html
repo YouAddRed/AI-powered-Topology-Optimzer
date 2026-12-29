@@ -94,14 +94,16 @@
       <button id="import" aria-label="Import STL">
         <svg><use href="#upload" /></svg><span>Import<span class="fileKind"> STL</span></span>
       </button>
-      <button id="export" aria-label="Export STL" disabled>
-        <svg><use href="#save" /></svg><span>Export<span class="fileKind"> STL</span></span>
+      <button id="export" aria-label="Export STL or 3MF" aria-haspopup="dialog" disabled>
+        <svg><use href="#save" /></svg><span>Export</span>
       </button>
     </header>
     <main>
       <aside>
         <div class="panel-title">
-          <svg><use href="#sliders" /></svg>Study setup<button
+          <svg><use href="#sliders" /></svg>Study setup
+          <button id="studies" aria-haspopup="dialog">Studies</button>
+          <button
             class="icon"
             id="restore"
             title="Restore sample study"
@@ -123,6 +125,10 @@
                   <option value="custom" hidden>Imported solid</option>
                 </select>
               </label>
+              <label class="row" id="stlScale" hidden>STL units<select id="stlUnits">
+                <option value="mm">Millimeters</option>
+                <option value="in">Inches</option>
+              </select></label>
               <div class="row"><span>Dimensions</span><span class="unit">mm</span></div>
               <div class="triple" id="dimensions">
                 <label>X<input id="x" type="number" min="1" max="5000" step="any" required /></label>
@@ -176,6 +182,15 @@
               </label>
               <p id="goalHint" aria-live="polite"></p>
             </section>
+            <details id="reserved">
+              <summary><svg><use href="#box"/></svg>Keep solid or empty<small id="regionCount">Off</small><svg><use href="#chevron"/></svg></summary>
+              <div class="more">
+                <p class="note">Protect a mounting pad, leave a gap or cut a through hole. Distances start at the grid’s lower corner.</p>
+                <div id="regionList"></div>
+                <button id="addRegion" type="button">Add region</button>
+                <p id="regionTotals" class="note" hidden></p>
+              </div>
+            </details>
             <details id="bracing">
               <summary>
                 <svg><use href="#ribIcon"/></svg>Curved ribs<small id="ribLabel">Off</small><svg><use href="#chevron"/></svg>
@@ -241,6 +256,7 @@
                     <option value="prefer">Prefer passing</option>
                     <option value="require">Require all to pass</option>
                   </select></label>
+                <p class="note">The solver assumes solid material. Sparse infill and weak layer bonds can change how far your print bends and where it breaks.</p>
                 <p class="note" id="wallHint">Auto can move material toward thin spots. The scan can miss small features. Check the layers in your slicer.</p>
               </div>
             </details>
@@ -307,6 +323,8 @@
                 <label class="row"
                   >Poisson’s ratio<input type="number" min="0" max=".48" step="any" id="nu" required
                 /></label>
+                <label class="row">Yield strength (MPa)<input id="yieldStrength" type="number" min="0.001" step="any" placeholder="Optional" /></label>
+                <p class="note">For a ductile, isotropic solid, enter the yield strength of your grade to estimate a factor against first yield. Leave blank for layered prints.</p>
               </div>
             </details>
             <details id="solverSettings">
@@ -314,10 +332,20 @@
                 <svg><use href="#sliders" /></svg>Solver settings<svg><use href="#chevron" /></svg>
               </summary>
               <div class="more">
+                <label class="row">Element<select id="element">
+                  <option value="standard">Standard brick</option>
+                  <option value="incompatible">Bending enhanced</option>
+                </select></label>
+                <p class="note">Try Bending enhanced for thin beams. It lets each cell flex internally. Check the result on a finer grid.</p>
                 <label class="row">Surface<select id="curve">
                   <option value="Auto">Auto · five curves</option>
                 </select></label>
                 <label class="row">Iterations<input type="number" min="5" max="300" step="1" id="iterations" required /></label>
+                <label class="row">Stop when stable<select id="settle">
+                  <option value="off">Run every step</option>
+                  <option value="on">Stop early</option>
+                </select></label>
+                <p class="note">Early stopping needs six steps with under 0.1% change in compliance and under 0.005 change in every cell density. Surface and load checks still run.</p>
                 <div class="row">Smoothing radius<output id="smoothing"></output></div>
                 <p class="note">Within 0.1% of the best score tested, Auto favors easier prints and smoother surfaces.</p>
               </div>
@@ -325,6 +353,7 @@
           </fieldset>
         </form>
         <div class="footer">
+          <p id="eta" class="note" hidden></p>
           <button id="run">
             <span class="play"></span><span id="runLabel">Run optimization</span>
           </button>
@@ -487,6 +516,68 @@
         </section>
       </section>
     </main>
+    <dialog id="regionDialog" aria-labelledby="regionTitle">
+      <form id="regionForm">
+        <div class="resultHead"><h2 id="regionTitle">Protect a region</h2>
+          <button type="button" id="closeRegion" aria-label="Cancel region edit">×</button>
+        </div>
+        <div class="regionInputs">
+          <label>Region<select id="kind">
+            <option value="solid">Keep solid</option>
+            <option value="empty">Keep empty</option>
+            <option value="bore">Through hole</option>
+          </select></label>
+          <label>View along<select id="sectionAxis"><option>X</option><option>Y</option><option selected>Z</option></select></label>
+        </div>
+        <div class="sectionPlot"><canvas id="section" aria-label="Grid cross section. You can also enter coordinates below."></canvas></div>
+        <div id="sectionKey"><span>Stock</span><span>Keep solid</span><span>Keep empty</span></div>
+        <label class="row"><span id="sliceLabel"></span><input type="range" id="slice" min="0" step="1" /></label>
+        <p class="note" id="drawHint"></p>
+        <div id="coordinates" class="regionInputs"></div>
+        <p class="note" id="regionStatus" role="status"></p>
+        <div class="row"><button id="removeRegion" type="button">Remove</button><button id="applyRegion" type="submit">Apply region</button></div>
+      </form>
+    </dialog>
+    <dialog id="studyDialog" aria-labelledby="studyTitle">
+      <div class="resultHead"><h2 id="studyTitle">Studies</h2><button id="closeStudies" aria-label="Close studies">×</button></div>
+      <p>Save the setup and original part to run again later. Your files stay on this device.</p>
+      <div class="row">
+        <input id="studyFile" type="file" accept=".json,application/json" hidden />
+        <button id="openStudy">Open JSON</button>
+        <button id="saveStudy">Save study</button>
+      </div>
+      <p id="studyNote" class="note" role="status"></p>
+      <h3>Recent runs</h3>
+      <p class="note">The last four results stay in this tab until you reload. Choose a run to restore its controls, shape and maps.</p>
+      <div id="recentRuns"></div>
+    </dialog>
+    <dialog id="repairDialog" aria-labelledby="repairTitle">
+      <h2 id="repairTitle">Check the STL</h2>
+      <p id="repairNote" role="status"></p>
+      <div id="repairPlot"><div class="sectionPlot"><canvas id="repairPreview" aria-label="Rotate the mesh to see affected triangles in red"></canvas></div>
+        <p class="note">Red marks the affected triangles. Drag to rotate.</p>
+      </div>
+      <div class="row"><button id="cancelRepair">Cancel</button><button id="orientFaces">Correct winding &amp; import</button></div>
+    </dialog>
+    <dialog id="exportDialog" aria-labelledby="exportTitle">
+      <div class="resultHead">
+        <h2 id="exportTitle">Export design</h2>
+        <button id="closeExport" aria-label="Close export">×</button>
+      </div>
+      <div class="sectionPlot"><canvas id="exportPreview" aria-label="Export preview. Drag to rotate."></canvas></div>
+      <label class="row">File format<select id="exportFormat">
+        <option value="stl">STL · read as mm</option>
+        <option value="3mf">3MF · mm included</option>
+      </select></label>
+      <label class="row" id="exportSource">Boundary<select id="boundary">
+        <option value="solved">As solved</option>
+        <option value="source">Intersect with STL</option>
+      </select></label>
+      <p id="clipNotice" class="note" hidden></p>
+      <p id="exportStatus" role="status"></p>
+      <p class="note">Check dimensions and layer paths in your slicer. Sparse infill changes the stiffness of a print.</p>
+      <button id="saveDesign" disabled>Save STL</button>
+    </dialog>
     <dialog id="modal" aria-labelledby="dialogTitle">
       <div class="resultHead">
         <h2 id="dialogTitle"></h2>
@@ -592,7 +683,7 @@
           </div>
           <div><h3>Wall samples</h3><p id="wallStatus"></p><p id="filamentStatus" hidden></p></div>
           <div><svg id="standPlot" class="footprint" viewBox="0 0 80 60" aria-hidden="true"></svg><h3>Standing upright · +Z</h3><p id="standStatus"></p></div>
-          <p class="plotNote">The dot shows where the center of mass falls on the footprint. Assumes a uniform solid under its own weight.</p>
+          <p class="plotNote">The dot marks the center of mass of a solid part. Infill changes weight, balance and stiffness. Check the sliced part before printing.</p>
         </div>
       </div>
       <div class="printFooter">
@@ -600,6 +691,8 @@
         <button id="savePrint"><svg><use href="#save" /></svg>Save print STL</button>
       </div>
     </dialog>
+    <script id="packageCode" type="text/plain">/* PACKAGE */</script>
+    <script id="clipCode" type="text/plain">/* CLIP */</script>
     <script id="sample" type="application/json">
       /* SAMPLE */
     </script>

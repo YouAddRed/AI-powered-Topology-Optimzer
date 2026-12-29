@@ -2,7 +2,7 @@
 
 // Every occupied half-pitch brick contributes its measured stiffness. A coarse
 // parent ties its midpoints to its eight corners, even on a refined neighbor.
-function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed},split) {
+function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element},split) {
   const sy=nx+1,sz=sy*(ny+1),count=sz*(nz+1)
   if(nx%2 || ny%2 || nz%2 || fill.length!==nx*ny*nz || split.length*8!==fill.length)
     throw Error('Invalid adaptive grid. Choose a coarser design grid.')
@@ -55,7 +55,7 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed},split) {
   }
 
   // Project the local brick once per distinct arrangement of hanging nodes.
-  const {K}=brickMatrix(pitch,E,nu),cache=new Map()
+  const {K}=brickMatrix(pitch,E,nu,element),cache=new Map()
   function project(n) {
     let key=0
     for(const d of corners) key=(key<<4)|type[n+d]

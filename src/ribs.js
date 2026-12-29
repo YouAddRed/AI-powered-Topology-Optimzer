@@ -128,6 +128,7 @@ function ribSpace(m,{expand,allowHoles}) {
   const allowed=allowHoles ? new Uint8Array(active.length) : enclosedVoids(m)
   let protectedCells=0
   for(let i=0;i<allowed.length;i++) {
+    if(m.empty?.[i]) allowed[i]=1
     protectedCells+=allowed[i]
     allowed[i]=1-allowed[i]
   }

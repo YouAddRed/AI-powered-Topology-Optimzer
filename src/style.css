@@ -191,7 +191,12 @@ aside {
 .resultHead > svg {
   color: var(--accent);
 }
-#restore {
+#studies {
+  color:var(--accent);
+  background:none;
+  border:0;
+  padding:0 6px;
+  font:600 13px 'IBM Plex Sans',sans-serif;
   margin-left: auto;
 }
 #study {
@@ -467,6 +472,7 @@ details[open] summary svg:last-child {
   padding: 14px 21px;
   border-top: 1px solid var(--line);
 }
+#eta { margin:0 0 8px }
 #run {
   background: linear-gradient(#2068d4, #1655b8);
   font-size: 14px;
@@ -1196,6 +1202,57 @@ dialog {
   max-height: 86dvh;
   font-size: 14px;
   line-height: 1.5;
+}
+#regionList:not(:empty), #regionForm { display:grid; gap:12px }
+#regionList:empty { display:none }
+#regionList button { height:auto; min-height:34px; text-align:left; justify-content:start; padding:8px }
+#regionDialog { padding:clamp(14px,4vw,24px); width:min(520px,96vw) }
+#regionDialog h2 { font:650 21px var(--display) }
+.regionInputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.regionInputs.boxFields { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.regionInputs label { display:grid; gap:4px; font-size:12px }
+.regionInputs :is(input,select) { width:100%; min-width:0; padding-left:6px; height:35px }
+.sectionPlot { position:relative; height:clamp(145px,27dvh,255px); background:var(--sky) }
+#section { cursor:crosshair }
+#sectionKey { display:flex; justify-content:center; gap:12px; font-size:12px }
+#sectionKey span:before { content:''; display:inline-block; width:10px; height:10px; background:#b3c3d1; margin-right:5px }
+#sectionKey span:nth-child(2):before { background:#087565 }
+#sectionKey span:last-child:before { background:#bf4530 }
+#slice { width:62%; margin:0 }
+#applyRegion { margin-left:auto; background:var(--accent); color:white }
+#applyRegion:enabled:hover { background:#164795 }
+#removeRegion, #regionForm:has(#applyRegion:disabled) #regionStatus { color:#aa3522 }
+#studyDialog h2 { font:650 21px var(--display) }
+#studyDialog h3 { margin:22px 0 4px }
+#studyDialog .row { justify-content:flex-start; flex-wrap:wrap; gap:8px }
+#studyNote { margin:10px 0 }
+#saveStudy { background:var(--accent); color:white }
+#saveStudy:enabled:hover { background:#164795 }
+#recentRuns button {
+  display:grid; gap:3px; width:100%; height:auto; text-align:left; justify-content:stretch;
+  font-weight:400; padding:12px 5px; border:0; border-radius:0; border-bottom:1px solid var(--line);
+  background:transparent; color:var(--soft)
+}
+#recentRuns strong { color:var(--ink); overflow-wrap:anywhere }
+#recentRuns span:last-child { color:#086c58; font-weight:600 }
+#repairNote { overflow-wrap:anywhere }
+#repairDialog .row { flex-wrap:wrap; gap:8px; margin-top:16px }
+#orientFaces { background:var(--accent); color:white }
+#orientFaces:enabled:hover { background:#164795 }
+#exportDialog { width:min(480px,96vw); padding:clamp(14px,4vw,24px) }
+#exportDialog h2 { font:650 21px var(--display) }
+#exportDialog .row, #exportDialog .sectionPlot, #exportDialog p { margin:14px 0 }
+#exportDialog select { width:62%; max-width:230px }
+#clipNotice { color:#90401f }
+#saveDesign { background:var(--accent); color:white; width:100%; height:40px }
+#saveDesign:enabled:hover { background:#164795 }
+@media(max-width:390px) {
+  #coordinates label { font-size:11px }
+  #regionForm > .regionInputs:not(#coordinates) { grid-template-columns:3fr 2fr }
+  #regionForm select { font-size:12px; padding-right:23px }
+  #exportDialog .sectionPlot { height:140px }
+  #exportDialog .row, #exportDialog .sectionPlot, #exportDialog p { margin:10px 0 }
+  #exportDialog select { font-size:12px; padding-inline:6px 20px }
 }
 dialog::backdrop {
   background: #14243f7a;

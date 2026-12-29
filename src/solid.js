@@ -1,9 +1,10 @@
 'use strict'
 
 // Corner bits select x, y and z. Coordinates are mm, forces N and E in N/mm².
-function brickMatrix(h, E, nu) {
+function brickMatrix(h, E, nu, element) {
   const mu=E/(2*(1+nu)), lambda=2*mu*nu/(1-2*nu)
-  const K=new Float64Array(24*24)
+  const size=element==='incompatible'?33:24
+  const stiffness=new Float64Array(size*size)
   const sign=(i,d)=>((i>>d)&1)*2-1
   const gradients=[]
   for(let q=0;q<8;q++) {
@@ -12,14 +13,31 @@ function brickMatrix(h, E, nu) {
       for(let k=0;k<3;k++) if(k!==d) x*=1+sign(i,k)*sign(q,k)/Math.sqrt(3)
       return x
     }))
+    if(size>24) for(let d=0;d<3;d++) {
+      const mode=[0,0,0]
+      mode[d]=-4*sign(q,d)/(h*Math.sqrt(3))
+      grad.push(mode)
+    }
     gradients.push(grad)
-    for(let a=0;a<24;a++) for(let b=0;b<24;b++){
+    for(let a=0;a<size;a++) for(let b=0;b<size;b++){
       const u=grad[(a/3)|0], v=grad[(b/3)|0], i=a%3, j=b%3
       const dot=u[0]*v[0]+u[1]*v[1]+u[2]*v[2]
-      K[a*24+b]+=h**3/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot:0)))
+      stiffness[a*size+b]+=h**3/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot:0)))
     }
   }
-  return {K,gradients,mu}
+  if(size===24) return {K:stiffness,gradients,mu}
+  const modes=[]
+  for(let i=24;i<size;i++) {
+    const row=stiffness.subarray(i*size,i*size+24)
+    modes.push(row.map(value=>-value/stiffness[i*size+i]))
+  }
+  const K=new Float64Array(24*24)
+  for(let a=0;a<24;a++) for(let b=a;b<24;b++){
+    let value=stiffness[a*size+b]
+    for(let i=0;i<modes.length;i++) value+=stiffness[a*size+24+i]*modes[i][b]
+    K[a*24+b]=K[b*24+a]=value
+  }
+  return {K,gradients,mu,modes}
 }
 
 function dot(a,b) {
@@ -114,9 +132,10 @@ class BlockSolver {
 
 // Recover energy and peak fields on the measurement grid from expanded displacements.
 class GridFields {
-  constructor({nx,ny,nz,pitch,E,nu,active},fixed) {
+  constructor({nx,ny,nz,pitch,E,nu,active,element},fixed) {
     const sy=nx+1, sz=sy*(ny+1)
-    const {K,gradients,mu}=brickMatrix(pitch,E,nu)
+    const {K,gradients,mu,modes}=brickMatrix(pitch,E,nu,element)
+    this.modes=modes
     this.local=K
     this.gradients=gradients
     this.mu=mu
@@ -131,33 +150,43 @@ class GridFields {
     }
   }
 
+  displacements(e,u,v) {
+    for(let a=0;a<8;a++){
+      const k=this.elements[e*8+a]
+      for(let i=0;i<3;i++) v[3*a+i]=k<0?0:u[k+i]
+    }
+  }
+
   fields(solutions,fill,work) {
     const stress=new Float32Array(fill.length), strain=new Float32Array(fill.length)
     const energy=Float32Array.from(work,v=>Math.max(0,.5*v))
+    const v=new Float64Array(3*this.gradients[0].length)
     for(let e=0;e<fill.length;e++) if(fill[e]>0) {
       let peakStress=0,peakStrain=0
-      for(const u of solutions) for(const gradient of this.gradients) {
-        let xx=0,yy=0,zz=0,xy=0,xz=0,yz=0
-        for(let a=0;a<8;a++){
-          const k=this.elements[8*e+a]
-          if(k<0) continue
-          const g=gradient[a],x=u[k],y=u[k+1],z=u[k+2]
-          xx+=x*g[0]; yy+=y*g[1]; zz+=z*g[2]
-          xy+=(x*g[1]+y*g[0])*.5
-          xz+=(x*g[2]+z*g[0])*.5
-          yz+=(y*g[2]+z*g[1])*.5
+      for(const u of solutions) {
+        this.displacements(e,u,v)
+        if(this.modes) for(let i=0;i<this.modes.length;i++) v[24+i]=dot(this.modes[i],v)
+        for(const gradient of this.gradients) {
+          let xx=0,yy=0,zz=0,xy=0,xz=0,yz=0
+          for(let a=0;a<gradient.length;a++){
+            const g=gradient[a],x=v[3*a],y=v[3*a+1],z=v[3*a+2]
+            xx+=x*g[0]; yy+=y*g[1]; zz+=z*g[2]
+            xy+=(x*g[1]+y*g[0])*.5
+            xz+=(x*g[2]+z*g[0])*.5
+            yz+=(y*g[2]+z*g[1])*.5
+          }
+          const mean=(xx+yy+zz)/3
+          xx-=mean; yy-=mean; zz-=mean
+          const norm2=xx*xx+yy*yy+zz*zz+2*(xy*xy+xz*xz+yz*yz)
+          peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
+          // Extreme eigenvalues of the symmetric strain tensor, shifted by its mean.
+          const p=Math.sqrt(norm2/6)
+          const det=xx*yy*zz+2*xy*xz*yz-xx*yz*yz-yy*xz*xz-zz*xy*xy
+          const angle=p ? Math.acos(clamp(det/(2*p*p*p),-1,1))/3 : 0
+          const high=mean+2*p*Math.cos(angle)
+          const low=mean+2*p*Math.cos(angle+2*Math.PI/3)
+          peakStrain=Math.max(peakStrain,high,-low)
         }
-        const mean=(xx+yy+zz)/3
-        xx-=mean; yy-=mean; zz-=mean
-        const norm2=xx*xx+yy*yy+zz*zz+2*(xy*xy+xz*xz+yz*yz)
-        peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
-        // Extreme eigenvalues of the symmetric strain tensor, shifted by its mean.
-        const p=Math.sqrt(norm2/6)
-        const det=xx*yy*zz+2*xy*xz*yz-xx*yz*yz-yy*xz*xz-zz*xy*xy
-        const angle=p ? Math.acos(clamp(det/(2*p*p*p),-1,1))/3 : 0
-        const high=mean+2*p*Math.cos(angle)
-        const low=mean+2*p*Math.cos(angle+2*Math.PI/3)
-        peakStrain=Math.max(peakStrain,high,-low)
       }
       stress[e]=peakStress
       strain[e]=peakStrain*1e6
@@ -169,10 +198,7 @@ class GridFields {
     const {elements,local}=this
     const energy=new Float64Array(elements.length/8), v=new Float64Array(24)
     for(let e=0;e<energy.length;e++) if(this.active[e]){
-      for(let a=0;a<8;a++){
-        const k=elements[e*8+a]
-        for(let i=0;i<3;i++) v[3*a+i]=k<0?0:u[k+i]
-      }
+      this.displacements(e,u,v)
       for(let a=0;a<24;a++){
         let q=0
         for(let b=0;b<24;b++) q+=local[24*a+b]*v[b]

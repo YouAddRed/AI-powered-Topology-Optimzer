@@ -92,7 +92,32 @@ function fitsVolume(actual,target) {
   return actual<=target && target-actual<=target*.0002
 }
 
-function surface(m,density,curve,fraction) {
+function trimIslands(g,forced,sx,plane) {
+  const reached=new Uint8Array(g.length), queue=new Uint32Array(g.length)
+  let count=0
+  function visit(i) {
+    if(g[i]>0 && !reached[i]) {
+      reached[i]=1
+      queue[count++]=i
+    }
+  }
+  for(let i=0;i<g.length;i++) if(forced[i]) visit(i)
+  const edges=[1,sx,plane,1+sx,1+plane,sx+plane,1+sx+plane]
+  for(let i=0;i<count;i++) {
+    for(const edge of edges) {
+      visit(queue[i]-edge)
+      visit(queue[i]+edge)
+    }
+  }
+  let trimmed=false
+  for(let i=0;i<g.length;i++) if(g[i]>0 && !reached[i]) {
+    g[i]=-.5
+    trimmed=true
+  }
+  return trimmed
+}
+
+function surface(m,density,curve,fraction,trimmed=false) {
   const {nx,ny,nz,active,pitch}=m
   const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
   const field=interpolate(m,density,curve)
@@ -181,6 +206,7 @@ function surface(m,density,curve,fraction) {
     const level=low.level+t*(high.level-low.level)
     if(level===low.level || level===high.level) break
     contourLevel(field,bounds,level,g)
+    if(trimmed) trimIslands(g,bounds.forced,sx,plane)
     const sample={level,volume:integrate(false)}
     if(sample.volume>goal+tolerance) low=sample
     else {
@@ -189,14 +215,37 @@ function surface(m,density,curve,fraction) {
     }
   }
   contourLevel(field,bounds,high.level,g)
+  if(m.pads?.length && trimIslands(g,bounds.forced,sx,plane) && !trimmed)
+    return surface(m,density,curve,fraction,true)
   const actual=integrate(true)
   if(!faces.length || !fitsVolume(actual,target))
     throw Error('This surface missed the target volume. Try a finer grid or another curve.')
   const mesh={positions:new Float32Array(points),indices:new Uint32Array(faces)}
-  return {mesh,fill,level:high.level}
+  return {mesh,fill,level:high.level,trimmed}
+}
+
+function nextCorner(i) {
+  return i%3===2?i-2:i+1
+}
+
+function checkVertexFans(next,ids,count) {
+  const seen=new Uint8Array(count)
+  for(let i=0;i<next.length;i++) {
+    if(next[i]===-1) continue
+    const id=ids[i]
+    if(seen[id]) throw Error('Non-manifold vertex. Two surface patches touch at only one corner.')
+    seen[id]=1
+    let j=i
+    do {
+      const k=next[j]
+      next[j]=-1
+      j=k
+    } while(j!==i)
+  }
 }
 
 function validateMesh({positions:p,indices:f}) {
+  const next=new Int32Array(f.length)
   const nv=p.length/3, faces=components(f.length/3)
   const normals=new Float64Array(f.length), edges=new Map()
   let volume=0, area=0, bend=0
@@ -220,12 +269,15 @@ function validateMesh({positions:p,indices:f}) {
       const key=Math.min(x,y)*nv+Math.max(x,y)
       const direction=x<y?1:-1, other=edges.get(key)
       if(other===undefined) {
-        edges.set(key,direction*(i+1))
+        edges.set(key,direction*(i+j+1))
         continue
       }
       if(other*direction>=0) throw Error('Non-manifold or inconsistent surface.')
       edges.set(key,0)
-      const neighbor=Math.abs(other)-1
+      const opposite=Math.abs(other)-1
+      next[i+j]=nextCorner(opposite)
+      next[opposite]=nextCorner(i+j)
+      const neighbor=opposite-opposite%3
       faces.join(i/3,neighbor/3)
       let edge2=0,change2=0
       for(let k=0;k<3;k++){
@@ -238,6 +290,7 @@ function validateMesh({positions:p,indices:f}) {
   for(const v of edges.values()) if(v!==0) throw Error('Open surface.')
   if(!(volume>0)) throw Error('Invalid mesh volume.')
   if(faces.count!==1) throw Error('This curve left separate shells. Try a finer grid or keep more volume.')
+  checkVertexFans(next,f,nv)
   return {volume,triangles:f.length/3,area,normalVariation:bend/area}
 }
 
@@ -273,7 +326,36 @@ function components(size) {
   return {root,join,get count(){return count}}
 }
 
-function checkSTLEdges(p) {
+function windingRepairs(p,opposite,id) {
+  const signs=new Int8Array(p.length/9), queue=new Int32Array(signs.length), flips=[]
+  const x0=p[0],y0=p[1],z0=p[2]
+  for(let start=0;start<signs.length;start++) if(!signs[start]) {
+    queue[0]=start
+    signs[start]=1
+    let volume=0, count=1
+    for(let k=0;k<count;k++) {
+      const face=queue[k], i=face*9
+      for(let j=3*face;j<3*face+3;j++){
+        const twin=opposite[j], other=Math.floor(twin/3)
+        const sign=id[twin]===id[j] ? -signs[face] : signs[face]
+        if(!signs[other]) {
+          signs[other]=sign
+          queue[count++]=other
+        } else if(signs[other]!==sign) throw Error('Faces do not form an orientable surface. Repair the mesh before importing.')
+      }
+      const ax=p[i]-x0,ay=p[i+1]-y0,az=p[i+2]-z0
+      const bx=p[i+3]-x0,by=p[i+4]-y0,bz=p[i+5]-z0
+      const cx=p[i+6]-x0,cy=p[i+7]-y0,cz=p[i+8]-z0
+      volume+=signs[face]*(ax*(by*cz-bz*cy)+ay*(bz*cx-bx*cz)+az*(bx*cy-by*cx))
+    }
+    if(!volume) throw Error('The STL has a shell with no enclosed volume.')
+    const outward=count===signs.length ? Math.sign(volume) : 1
+    for(let k=0;k<count;k++) if(signs[queue[k]]!==outward) flips.push(queue[k])
+  }
+  return flips
+}
+
+function checkSTLEdges(p,inspect=false) {
   const n=p.length/3
   const order=Uint32Array.from({length:n},(_,i)=>i)
   const compare=(a,b)=>p[3*a]-p[3*b] || p[3*a+1]-p[3*b+1] || p[3*a+2]-p[3*b+2]
@@ -285,19 +367,40 @@ function checkSTLEdges(p) {
     id[order[i]]=vertex
   }
   const faces=components(n/3)
-  const edges=new Float64Array(n)
+  const edges=new Float64Array(n), next=new Int32Array(n)
   for(let i=0;i<n;i++){
     const a=id[i],b=id[i%3===2?i-2:i+1]
-    if(a===b) throw Error('The STL has a collapsed triangle. Repair the mesh before importing.')
+    if(a===b) throw Object.assign(Error('The STL has a collapsed triangle. Repair the mesh before importing.'),{bad:[Math.floor(i/3)]})
     edges[i]=2*(Math.min(a,b)*n+Math.max(a,b))+Number(a>b)
   }
   order.sort((a,b)=>edges[a]-edges[b])
+  const bad=new Set()
+  let reversed=false
+  for(let i=0;i<n;) {
+    let end=i+1
+    while(end<n && Math.floor(edges[order[i]]/2)===Math.floor(edges[order[end]]/2)) end++
+    if(end-i!==2) {
+      for(let j=i;j<end;j++) bad.add(Math.floor(order[j]/3))
+    } else {
+      const a=order[i],b=order[i+1]
+      if(edges[a]===edges[b]) reversed=true
+      next[a]=b
+      next[b]=a
+    }
+    i=end
+  }
+  if(bad.size) throw Object.assign(Error('Open or non-manifold STL. Check for gaps, holes or duplicate faces.'),{bad:[...bad]})
+  if(reversed || inspect) {
+    const flips=windingRepairs(p,next,id)
+    if(flips.length) throw Object.assign(Error('The STL has reversed triangles. You can correct their orientation without moving any vertices.'),{bad:flips,canOrient:true})
+  }
   for(let i=0;i<n;i+=2) {
     const a=order[i],b=order[i+1]
-    if(edges[a]%2 || edges[b]!==edges[a]+1)
-      throw Error('The STL needs a closed surface. Check for holes, duplicate faces or reversed triangles.')
+    next[a]=nextCorner(b)
+    next[b]=nextCorner(a)
     faces.join(Math.floor(a/3),Math.floor(b/3))
   }
+  checkVertexFans(next,id,vertex+1)
   if(faces.count===1) return null
   const ids=new Map()
   const shell=Uint32Array.from({length:n/3},(_,i)=>{
@@ -308,7 +411,7 @@ function checkSTLEdges(p) {
   return {shell,count:ids.size}
 }
 
-function readSTL(bytes) {
+function readSTL(bytes,inspect=false) {
   const d=new DataView(bytes), count=bytes.byteLength>=84?d.getUint32(80,true):0
   let p
   if(count && 84+count*50===bytes.byteLength){
@@ -319,6 +422,10 @@ function readSTL(bytes) {
     for(const v of data.matchAll(/\bvertex\s+(\S+)\s+(\S+)\s+(\S+)/gi)) coords.push(+v[1],+v[2],+v[3])
     p=new Float64Array(coords)
   }
+  return sourceTriangles(p,inspect)
+}
+
+function sourceTriangles(p,inspect) {
   if(!p.length || p.length%9) throw Error('Choose a binary or ASCII STL with complete triangles.')
   const min=[Infinity,Infinity,Infinity], max=min.map(x=>-x)
   for(let i=0;i<p.length;i++){
@@ -327,7 +434,14 @@ function readSTL(bytes) {
   }
   const dims=max.map((v,i)=>v-min[i])
   if(!dims.every(v=>Number.isFinite(v)&&v>0)) throw Error('STL needs a finite 3D volume.')
-  return {p,min,dims,shells:checkSTLEdges(p)}
+  const data={p,min,dims}
+  try {
+    data.shells=checkSTLEdges(p,inspect)
+  } catch(error) {
+    if(error.bad) error.part=data
+    throw error
+  }
+  return data
 }
 
 function voxelize({p,min,dims,shells},resolution){

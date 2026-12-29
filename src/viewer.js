@@ -677,9 +677,10 @@ class Viewer {
     ctx.font = '700 10px "IBM Plex Sans", sans-serif'
     ctx.textAlign = 'center'
     if (this.playback && W < 630) return
-    const compact = W < 540
-    const axisX = compact ? 39 : 53, axisY = H - (compact ? 78 : 54)
-    const arm = compact ? 18 : 26, label = arm + 9
+    const compact = W < 540 && this.vectors
+    const inset = W < 540 || H < 300
+    const axisX = inset ? 34 : 53, axisY = H - (compact ? 82 : inset ? 33 : 54)
+    const arm = inset ? 16 : 26, label = arm + 9
     for (const d of [0, 1, 2]) {
       const x = d === 2 ? 0 : basis[d],
         y = basis[d + 2],

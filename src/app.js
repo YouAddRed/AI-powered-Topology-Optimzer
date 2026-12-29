@@ -102,6 +102,10 @@ function goalFields() {
 }
 
 function fields(c) {
+  $('element').value = c.element || 'standard'
+  $('settle').value = c.settle ? 'on' : 'off'
+  $('yieldStrength').value = c.yieldMPa ?? ''
+  regions = []
   $('goal').value = 'efficient'
   $('limit').value = ''
   goalFields()
@@ -117,8 +121,9 @@ function fields(c) {
   $('wallRule').value = 'prefer'
   resetRibs()
   const fromSTL = $('preset').value === 'custom'
+  $('stlScale').hidden = !fromSTL
   dimIds.forEach((id, k) => {
-    $(id).value = fromSTL ? +imported.dims[k].toPrecision(5) : c.dimensions[k]
+    $(id).value = fromSTL ? +imported.dims[k].toPrecision(7) : c.dimensions[k]
     $(id).disabled = fromSTL
   })
 }
@@ -160,6 +165,14 @@ function readConfig() {
     c.build.filament = filamentSetup()
     c.build.wall = lineThickness(c.build.filament)
   }
+  if ($('preset').value==='custom') {
+    c.stlUnits = $('stlUnits').value
+    c.dimensions = imported.dims
+  }
+  c.regions = regions
+  c.element = $('element').value
+  c.settle = $('settle').value === 'on'
+  if ($('yieldStrength').value) c.yieldMPa = $('yieldStrength').valueAsNumber
   c.ribs = ribConfig()
   if (searchMaterial(c)) c.fraction = presets[$('preset').value].fraction
   if (c.goal === 'movement') c.limit = Number($('limit').value)
@@ -171,7 +184,7 @@ function message(text = '') {
   $('notice').textContent = text
 }
 function pointLabel(point) {
-  const mm = pointCenter(point, grid.pitch)
+  const mm = point.anchorMM || pointCenter(point, grid.pitch)
   return point.face + '  ·  ' + mm.map((v, i) => 'XYZ'[i] + ' ' + pretty(v)).join('   ') + ' mm'
 }
 function saveEdit() {
@@ -343,7 +356,8 @@ view.brushAt = e => {
 view.commitStroke = stroke => {
   if (worker || !model) return
   saveEdit()
-  const next = { ...loads[selected], cell:undefined, cellFaces:stroke.initial ? true : undefined,
+  const next = { ...loads[selected], cell:undefined, anchorMM:undefined, anchorPitchMM:undefined,
+    cellFaces:stroke.initial ? true : undefined,
     paintGrid:paintDimensions(grid), paint:Array.from(stroke.masks.values()) }
   if (view.tool === 'add') {
     selected = loads.length
@@ -422,7 +436,7 @@ $('addForce').onclick = $('addHere').onclick = () => selectTool('add')
 $('placeSupport').onclick = () => selectTool('support')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
-  if ($('modal').open || $('buildDialog').open) return
+  if (document.querySelector('dialog[open]')) return
   if ((isBrush() || view.tool==='cells') && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z' &&
       !e.shiftKey && e.target.type!=='number' && !view.stroke && actions.length) {
     e.preventDefault()
@@ -479,6 +493,7 @@ view.place = (point) => {
   if (worker || !grid) return
   if (view.tool === 'load' && samePoint(point, loads[selected])) return
   saveEdit()
+  point = {...point, anchorMM:pointCenter(point, grid.pitch), anchorPitchMM:grid.pitch}
   if (view.tool !== 'support') {
     const dims = [grid.nx, grid.ny, grid.nz]
     const [u, v] = point.cell.map((n, i) => (n + 0.5) / dims[i])
@@ -507,7 +522,7 @@ $('undoPoint').onclick = () => {
 
 function originalMesh(picking = false) {
   if (!picking && $('preset').value === 'custom') return imported.mesh ??= sourceSTL(imported)
-  return domainMesh ??= voxelMesh(model)
+  return domainMesh ??= voxelMesh(grid)
 }
 
 function setMode(id, compare = false) {
@@ -545,8 +560,8 @@ function setMode(id, compare = false) {
   let map
   if (layer) {
     const after = result.fields[id], before = result.originalFields?.[id]
-    const limit = Math.max(fieldLimit(after, result.fill), fieldLimit(before, model.active))
-    map = { after, before, limit: limit || 1, fill: id === 'energy' ? null : result.fill }
+    const limit = Math.max(fieldLimit(after, result.fill), fieldLimit(before, grid.active))
+    map = { after, before, beforeFill:grid.active, limit: limit || 1, fill: id === 'energy' ? null : result.fill }
     $('heatLabel').textContent = layer.name
     $('heatMax').textContent = (limit ? '≥ ' + precision(limit) : '0') + ' ' + layer.unit
   }
@@ -574,7 +589,7 @@ function showFrame(position) {
   } else {
     player.render ??= replayGeometry(model, result)
     const {mesh,iter} = player.render((t - .06) / .94)
-    label = iter === null ? 'Fitting the surface' : 'Iteration ≈ ' + iter + ' / ' + config.iterations
+    label = iter === null ? 'Fitting the surface' : 'Iteration ≈ ' + iter + ' / ' + result.history.length
     view.set(model, config, mesh)
   }
   $('frameLabel').textContent = label
@@ -656,7 +671,7 @@ function plotCompliance(history) {
   const max = Math.max(...history),
     range = max - Math.min(...history) || 1
   const points = history.map((c, i) => [
-    (i * 238) / (config.iterations - 1) + 1,
+    (i * 238) / ((result?.history.length ?? config.iterations) - 1) + 1,
     4 + (45 * (max - c)) / range,
   ])
   const path = 'M' + points.join(' L')
@@ -673,6 +688,14 @@ function toggleResultActions(available) {
   $('verify').classList.toggle('risk', !!failedGridCheck(result))
   for (const id of [...Object.keys(layers), 'compare', 'export', 'report']) $(id).disabled = !available
 }
+function studyMeasures() {
+  const density = config.build.filament?.densityGPerCM3
+  const saved = density && (model.total * model.pitch**3 - result.volume) * density / 1000
+  const stress = config.yieldMPa && fieldSummary(result.fields).maxVonMisesMPa
+  return { solidGramsSaved:saved || undefined,
+    factorAgainstYield:stress ? config.yieldMPa/stress : undefined, iterations:result.history.length }
+}
+
 function metrics() {
   toggleResultActions(!!result)
   const automatic = config && searchMaterial(config)
@@ -694,6 +717,8 @@ function metrics() {
   $('resultTitle').textContent = worker ? 'Finding a shape' : result ? (100 * (1 - fraction)).toFixed(1) + '% less material' : 'Study settings'
   if (result) {
     const { print, walls, upright } = result.build
+    const grams = studyMeasures().solidGramsSaved
+    if (grams) $('volume').textContent = '≈ ' + precision(grams) + ' g saved (solid)'
     const warn = !(upright.margin > 0 && upright.contact && print.margin > 0 && print.contact) || walls.thin || !walls.tested
     $('printCheck').classList.toggle('risk', !!warn)
     $('printCheck').title = 'Review bed contact, overhangs and walls with ' + print.direction + ' up'
@@ -702,22 +727,25 @@ function metrics() {
   $('smoothing').textContent = model ? pretty(config.radius * model.pitch) + ' mm · auto' : 'Auto'
   const goal = $('goal').value
   $('fraction').min = model?.minPercent ?? 12
+  $('fraction').max = model?.maxPercent ?? 80
+  updateRegions()
   $('goalHint').classList.toggle('prompt', !!model?.goalIssue)
   $('goalHint').textContent = model?.goalIssue || (goal === 'movement'
     ? 'Find a light shape that meets your limit. We check movement along each force.'
     : goal === 'volume'
-      ? 'Keep ' + (model?.minPercent ?? 12) + '–80% of the starting volume. The contacts need room to stay solid.'
+      ? 'Keep ' + (model?.minPercent ?? 12) + '–' + (model?.maxPercent ?? 80) + '% of the starting volume. The contacts need room to stay solid.'
       : 'Compare stiffness per cm³ at several amounts of material.')
   $('state').classList.toggle('solved', !!result)
   plotCompliance(iterationHistory)
 }
 
 function busy(running) {
-  for (const id of ['import', 'settings', 'restore']) $(id).disabled = running
+  for (const id of ['import', 'settings', 'restore', 'studies']) $(id).disabled = running
   $('vectors').toggleAttribute('inert', running)
   $('runLabel').textContent = running ? 'Stop optimization' : 'Run optimization'
   $('run').classList.toggle('running', running)
   $('progress').style.width = '0%'
+  $('eta').hidden = true
 }
 function refresh(sample = false) {
   clearTimeout(refreshId)
@@ -732,6 +760,9 @@ function refresh(sample = false) {
     config = readConfig()
     grid ??= designGrid(config, $('preset').value === 'custom' ? imported : null)
     config.radius = smoothingRadius(grid)
+    points = {...points, supports:points.supports.map((p,i)=>regridPoint(p,grid,'fixed point '+(i+1)))}
+    config.points = points
+    loads = loads.map((load,i)=>regridPoint(load,grid,'F'+(i+1)))
     config.loads = loads.map(load=>regridLoad(load,grid))
     model = applyContacts(grid, config)
     if(config.ribs && !model.issue) model.issue = ribIssue(model,config.ribs)
@@ -778,10 +809,12 @@ function refresh(sample = false) {
   metrics()
 }
 
-function clearGrid() {
+function clearGrid(keepPicks = false) {
   grid = domainMesh = mappedOriginal = null
-  actions.length = 0
-  setPoints({supports: []})
+  if (!keepPicks) {
+    actions.length = 0
+    setPoints({supports: []})
+  }
   view.tool = null
   view.hit = null
 }
@@ -827,18 +860,24 @@ $('study').oninput = (e) => {
       vector.forEach((v,i) => row.children[i+1].value = +v.toPrecision(7))
       actions.length = 0
     }
-  } else if (dimIds.includes(id) || id === 'resolution') {
+  } else if (id === 'stlUnits') {
+    scaleImport()
+  } else if (id === 'resolution') {
+    clearGrid(true)
+  } else if (dimIds.includes(id)) {
     if (loads.some(f => f.cell) || points.supports.length) clearedPoints = true
-    loads = loads.map(({cell,...load}) => load)
+    loads = loads.map(({cell,anchorMM,anchorPitchMM,...load}) => load)
     clearGrid()
   } else if (id === 'support') {
     supportPreset = $('support').value
     setPoints({ ...points, supports: [] })
     actions.length = 0
   } else if (id === 'face' || id === 'u' || id === 'v') {
-    updateLoad({cell:undefined,paint:undefined,paintGrid:undefined,cellFaces:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
+    updateLoad({cell:undefined,anchorMM:undefined,anchorPitchMM:undefined,paint:undefined,paintGrid:undefined,
+      cellFaces:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
     actions.length = 0
   }
+  if (['material','E','nu'].includes(id)) $('yieldStrength').value = ''
   if (id === 'material' && materials[e.target.value]) {
     const [E, nu] = materials[e.target.value]
     $('E').value = E
@@ -862,10 +901,15 @@ $('force').onblur = () => {
   }
 }
 $('study').onsubmit = (e) => e.preventDefault()
+$('addRegion').onclick = () => editRegion(regions.length)
+$('studies').onclick = openStudies
 $('saveSetup').onclick = saveFilament
 $('loadGuide').onclick = () => $('guideFile').click()
 $('guideFile').onchange = readGuide
-$('loadSetup').onclick = loadFilament
+$('loadSetup').onclick = () => {
+  $('yieldStrength').value = ''
+  loadFilament()
+}
 $('restore').onclick = () => loadPreset('beam', true)
 
 function finish(solved, error) {
@@ -874,6 +918,7 @@ function finish(solved, error) {
   busy(false)
   result = solved
   if (solved) {
+    rememberStudy()
     iterationHistory = solved.history
     if (config.build.filament) $('layerHeight').value = config.build.filament.layerHeightMM
   }
@@ -899,14 +944,20 @@ $('run').onclick = () => {
   setMode('domain')
   if (innerWidth <= 860) $('viewport').scrollIntoView({ block: 'start' })
   $('state').textContent = 'Setting up the grid'
+  const started = performance.now()
   worker.onmessage = ({ data: p }) => {
+    if (p.stage!=='density' && p.stage!=='equilibrium') $('eta').hidden = true
     if (p.stage === 'equilibrium') {
       $('state').textContent = p.phase + ' · case ' + p.load + ' · step ' + p.steps
     }
     if (p.stage === 'density') {
       iterationHistory.push(p.compliance)
+      const seconds = Math.ceil((performance.now()-started)/1000/p.iter*(config.iterations-p.iter))
+      $('eta').hidden = p.iter<3 || seconds<2
+      $('eta').textContent = 'About ' + (seconds>=60 ? Math.ceil(seconds/60)+' min' : seconds+' s') +
+        ' of iterations left. Surface checks follow.'
       $('state').textContent = 'Iteration ' + p.iter + ' of ' + config.iterations +
-        (p.searchCells<model.total ? ' · ' + pretty(p.searchCells) + ' cells by symmetry' : '')
+        (p.searchCells<(model.available ?? model.total) ? ' · ' + pretty(p.searchCells) + ' cells by symmetry' : '')
       $('progress').style.width = (60 * p.iter) / config.iterations + '%'
       plotCompliance(iterationHistory)
     }
@@ -972,17 +1023,15 @@ $('file').onchange = async () => {
   const file = $('file').files[0]
   if (!file) return
   $('file').value = ''
+  message()
   try {
     if (file.size > 40 * 1024 * 1024) throw Error('Choose an STL under 40 MB.')
-    const data = readSTL(await file.arrayBuffer())
+    const data = readSTL(await file.arrayBuffer(),true)
     if (worker) return
-    imported = data
-    const option = $('preset').querySelector('[value=custom]')
-    option.textContent = file.name
-    option.hidden = false
-    loadPreset('custom')
+    importSTL(data,file.name)
   } catch (e) {
-    message(e.message)
+    if (e.part && !worker) reviewSTL(e,file.name)
+    else message(e.message)
   }
 }
 
@@ -995,9 +1044,7 @@ function download(data, extension, mime, suffix = '', curve = result.curve) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 5000)
 }
-$('export').onclick = () => {
-  if (result) download(writeSTL(result.mesh), 'stl', 'model/stl')
-}
+$('export').onclick = openExport
 const gridView = new Viewer($('gridView'))
 let checkJob
 
@@ -1361,7 +1408,7 @@ $('report').onclick = () => {
   const wallNote = (wallTrials ? '<p>We tried ' + wallTrials + ' ways to thicken the sampled thin spots within the same volume.</p>' : '') +
     (config.build.requireWalls ? '<p>Only shapes that passed every measured wall sample could qualify.</p>' : '')
   const directions = results.filter(r=>r.trialDirection).map(r=>r.trialDirection)
-  const search = result.searchCells<model.total
+  const search = result.searchCells<(model.available ?? model.total)
     ? '<p>Mirror symmetry let us search ' + pretty(result.searchCells) + ' cells. Each finished shape was checked on all ' + pretty(model.total) + ' cells.</p>' : ''
   const printTrials = directions.length
     ? '<p>We tried reshaping unsupported regions with ' + directions.join(' and ') + ' up. Each finished shape gets its own print check.</p>' : ''
@@ -1393,6 +1440,15 @@ $('report').onclick = () => {
       (loads[i].paint ? ' · ' + paintSummary(model.loads[i]) : '') + '</li>')
   if (result.cases[1]) forces.push('<li>Separate side load · ' + precision(result.cases[1].deflection) + ' mm</li>')
   const maps = { original: result.originalFields && fieldSummary(result.originalFields), selected: fieldSummary(result.fields) }
+  const post = studyMeasures()
+  const yieldText = post.factorAgainstYield ? '<p>Estimated factor against first yield · ' +
+    precision(post.factorAgainstYield) + ' (' + precision(config.yieldMPa) +
+    ' MPa divided by peak von Mises stress). Only for an isotropic ductile solid. Local peaks depend on the grid. This does not predict printed strength.</p>' : ''
+  const stableText = result.history.length<config.iterations ? '<p>The density search settled after ' +
+    result.history.length + ' of ' + config.iterations + ' steps. All final checks still ran.</p>' : ''
+  const paths = result.paths
+  const pathText = paths ? '<p>All ' + pretty(paths.loaded) + ' loaded faces and ' + pretty(paths.fixed) +
+    ' fixed faces share a connected path through the grid. ' + (paths.trimmed ? 'We removed floating material and refitted the volume.' : '') + '</p>' : ''
   const check = Object.values(result.checks || {}).map(fine => '<h3>' + (fine.method==='adaptive' ? 'Adaptive grid check' : 'Finer grid check') + '</h3><p>With ' + pretty(fine.elements) + ' elements, the largest movement was ' +
     precision(fine.movement) + ' mm.' + (fine.limitMet === false ? ' This exceeds the movement limit.' : '') + '</p>').join('')
   function comparison(name, key, unit) {
@@ -1401,7 +1457,7 @@ $('report').onclick = () => {
   }
   modal(
     'Why this shape?',
-    '<p>' + reason + '</p>' + (trade ? '<p id="tradeoff">' + trade + '</p>' : '') + refinement +
+    '<p>' + reason + '</p>' + stableText + (trade ? '<p id="tradeoff">' + trade + '</p>' : '') + refinement +
     (result.alternatives.length ? '<button id="compareTrials">Compare designs in 3D</button>' : '') +
     '<details id="trials"><summary>Compare ' + trials.length + (trials.length === 1 ? ' shape' : ' shapes') +
     '<svg><use href="#chevron" /></svg></summary>' +
@@ -1412,16 +1468,20 @@ $('report').onclick = () => {
     'The area under each curve name shows faces past your overhang angle, excluding the bed. Variation measures how much the surface turns across triangle edges per unit area. Lower values suggest smoother contours.</p></details>' +
     ribReport() + wallNote + printTrials + '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
     ' mm² of possible overhangs. Upright balance with +Z up is measured separately. ' + balanceText(chosen.build.upright) + '</p>' +
-    (config.build.filament ? '<p>' + filamentText(config.build,result.volume) + '</p>' : '') +
-    search + check + '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
+    (config.build.filament ? '<p>' + filamentText(config.build,result.volume) +
+      (post.solidGramsSaved ? ' About ' + precision(post.solidGramsSaved) + ' g saved compared with solid starting stock on this grid.' : '') + '</p>' : '') +
+    regionReport() + search + check + '<h3>Under your loads</h3>' + pathText + '<ul>' + forces.join('') + '</ul>' +
     '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
     comparison('Total strain energy','energyNmm','N·mm') +
     comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
     comparison('Largest absolute principal strain','maxAbsolutePrincipalMicrostrain','µε') + '</ul>' +
+    yieldText +
     '<p class="note">Stress and strain show the largest values at the points we checked. Thin cells and fixed edges can give high local estimates. The color scale clips the highest values for readability.</p>' +
     (config.secondary ? '<p class="note">Energy adds both load cases. Stress and strain show the larger value at each cell.</p>' : '') +
     '<p class="note">The smoothing radius was ' + pretty(config.radius * model.pitch) +
       ' mm. The largest relative residual was ' + result.residual.toExponential(2) + '.</p>' +
+    '<p>' + (config.element === 'incompatible' ? 'Bending-enhanced bricks' : 'Standard bricks') +
+      ' model solid material. The solver does not model sparse infill, layer adhesion or print defects. These estimates are not certified for safety-critical use.</p>' +
     '<p>Small differences can change on a finer grid. Check strength, fatigue and buckling separately before building a load-bearing part.</p>' +
     '<button id="json">Save report (.json)</button>'
   )
@@ -1440,14 +1500,17 @@ $('report').onclick = () => {
     }
     $('contents').insertBefore(details, $('json'))
   }
-  $('json').onclick = () => {
+  $('json').onclick = async () => {
+    const solved=result, metadata=studyMetadata()
+    if (metadata.preset==='custom') metadata.sourceSHA256=await sourceHash(stlSource)
+    if (solved!==result) return
     const { mesh, fill, fields, originalFields, frames, density, gridMaps, alternatives, ...scores } = result
     const paintedAreas = model.loads.filter(l=>l.faceCount).map(({index,faceCount,areaMM2,center})=>({
       force:'F'+(index+1), faceCount, areaMM2, centerMM:center.map(v=>v*model.pitch)
     }))
     download(
       JSON.stringify(
-        { config, grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
+        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:'Solid, homogeneous material. No infill or layer bond model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
         null,
         2
       ),
@@ -1459,8 +1522,10 @@ $('report').onclick = () => {
 $('help').onclick = () =>
   modal(
     'Set up a study',
+    '<h3>Try the cantilever first</h3>' +
+    '<p>Choose Restore sample study. Open Stress, then Compare. Slide the divider to see where the load concentrates. Return to Solid and move F1 closer to the blue support. Run again and compare movement in millimeters.</p>' +
     '<h3>Start with the space you have.</h3>' +
-    '<p>Pick a shape or import one closed STL in millimeters. Your file stays in this browser. Choose Paint F1 to mark a load. If a thin connection disappears, try more cells.</p>' +
+    '<p>Pick a shape or import one closed STL. Check its dimensions in millimeters. If your CAD file uses inches, change STL units. Reversed triangles can be corrected in a local copy. Repair missing faces in CAD. Your file stays in this browser. Choose Paint F1 to mark a load. If a thin connection disappears, try more cells.</p>' +
     '<h3>Where does the part attach?</h3>' +
     '<p>Blue marks what stays fixed. Choose Fix points to replace the preset supports. Click a patch again to remove it. Adjust its size in Supports &amp; contacts.</p>' +
     '<h3>Where will you push or pull?</h3>' +
@@ -1471,22 +1536,28 @@ $('help').onclick = () =>
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
     '<p>Auto tests five curves at each material target. For stiffness per volume, it also checks amounts near the leading shape. A lighter design may move farther. Set a movement limit if that distance matters. Only designs within the limit and 0.1% of the best tested score can win on print quality or smoothness.</p>' +
+    '<p>Surface curves turn the grid into a smooth boundary. Compliance measures the work of the forces acting through their displacements. Under identical loads, a lower value means a stiffer part.</p>' +
+    '<h3>What needs to fit?</h3>' +
+    '<p>In Keep solid or empty, drag a rectangle on a slice and check the depth range. For a through hole, choose the hole axis and click its center. The hole crosses the full part. The preview shows the whole cells that will be reserved. Smoothing can round solid edges. Verify the exported dimensions.</p>' +
+    '<p>Changing the grid keeps the original locations of picked points in millimeters. Check where they snap. If a face disappears, return to the previous grid. Changing the part dimensions resets picked points.</p>' +
     '<h3>Could another load path help?</h3>' +
     '<p>Open Curved ribs and choose Generate curves. Forma tries Bézier paths from supports toward loads, starting at the support with the smallest reaction share. The score accounts for added volume.</p>' +
     '<p>For imported parts, Bridge open gaps keeps empty cells enclosed by material on any X, Y or Z grid slice. Open slots and holes too small for the grid can still close. Allow filling holes removes this protection. Check clearances in the exported STL.</p>' +
     '<p>Under Use CSV guide, load a saved four-point path to keep its attachment cells. To let Forma choose the contacts, supply just the two middle control points. Use one X,Y,Z row in millimeters per point, measured from the grid origin. The solver can still prefer the unbraced design.</p>' +
     '<h3>How will you make it?</h3>' +
-    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. Set the overhang angle from vertical. Choose Filament lines to estimate a wall target from your slicer width and wall count. Check the elastic properties under Material. Save setup stores them with your print settings on this device. Choose Require all to pass to rule out shapes with thin or missing samples. After a run, open Print check to compare six sides. Tilt the part around bed X and Y to try another angle. The balance, overhang and island checks follow the preview. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL uses the preview orientation. Export STL keeps your design coordinates. Verify the layers in your slicer.</p>' +
+    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. Set the overhang angle from vertical. Choose Filament lines to estimate a wall target from your slicer width and wall count. Check the elastic properties under Material. Save setup stores them with your print settings on this device. Choose Require all to pass to rule out shapes with thin or missing samples. After a run, open Print check to compare six sides. Tilt the part around bed X and Y to try another angle. The balance, overhang and island checks follow the preview. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL uses the preview orientation. Export keeps design coordinates. For an imported part, Intersect with STL trims excess material against the original triangles. It cannot add back missing edges or preserve ribs outside the original. Recheck the trimmed shape. Choose 3MF to include millimeter units. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +
     '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
     '<p>Use the diagonal arrows next to the zoom controls for a clear view of the part. Press Escape or tap them again to bring the panels back.</p>' +
     '<p>Open Why this shape? and choose Compare designs in 3D to check other passing shapes. Use the slider to reveal each one. Each has its own solved maps and STL.</p>' +
     '<p>Grid check remeasures the finished shape. Up to 20,000 starting cells, try both full and adaptive checks. Larger grids use adaptive refinement up to 64,000 starting cells, subject to memory limits. Choose Refined regions to see where cells are half as wide. Closing stops a running check.</p>' +
     '<p>Use Energy, Stress or Strain with Compare. The original is on the left. Drag the divider to see both designs on the same scale. Red marks the high end of the display. It tells you where to look closer. Gray areas on imported parts lack nearby grid samples.</p>' +
-    '<p>Save the STL before editing. The export uses the grid origin and millimeters. This model estimates stiffness under steady loads. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'
+    '<p>Choose Studies to restore a recent run. Save study includes the input geometry and settings. A report omits source triangles, so reopen its matching STL first.</p>' +
+    '<p>Save a study before leaving. The export uses the grid origin and millimeters. This solid model omits infill and layer bonds. It is not certified for safety-critical use. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'
   )
 loadPreset('beam', true)
 if (result) {
+  rememberStudy()
   if (location.hash === '#paint') selectTool('paint')
   if (location.hash === '#cells') selectTool('cells')
   if (location.hash === '#print-check') $('printCheck').click()

@@ -3,6 +3,29 @@
 // A key identifies one exposed face. Two unsigned words store its 8 × 8 coverage samples.
 function paintDimensions({nx,ny,nz}) { return [nx,ny,nz] }
 
+function regridPoint(point, grid, label) {
+  if (!point.anchorMM) return point
+  const dims = paintDimensions(grid), d = axisOf(point.face)
+  const high = Number(point.face[0] === '+'), sign = high ? 1 : -1
+  const step = [1,grid.nx,grid.nx*grid.ny][d]
+  const target = point.anchorMM.map((mm,k) => mm/grid.pitch - (k===d ? high : .5))
+  const reach = (point.anchorPitchMM/grid.pitch + 1)/2 + 1e-9
+  const min = target.map(v => Math.max(0,Math.ceil(v-reach)))
+  const max = target.map((v,k) => Math.min(dims[k]-1,Math.floor(v+reach)))
+  let cell, best = Infinity
+  for (let z=min[2]; z<=max[2]; z++) for (let y=min[1]; y<=max[1]; y++) for (let x=min[0]; x<=max[0]; x++) {
+    const i = x+grid.nx*(y+grid.ny*z)
+    if (!grid.active[i]) continue
+    const pos = [x,y,z], next = pos[d]+sign
+    if (next>=0 && next<dims[d] && grid.active[i+sign*step]) continue
+    const distance = (x-target[0])**2 + (y-target[1])**2 + (z-target[2])**2
+    if (distance < best) { best = distance; cell = pos }
+  }
+  if (!cell) throw Error('This grid has no nearby ' + point.face + ' face for ' + label +
+    '. Restore the previous grid or try a finer resolution.')
+  return {...point, cell}
+}
+
 function faceCell(code, [nx,ny]) {
   const i = Math.floor(code / 6)
   return [i % nx, Math.floor(i / nx) % ny, Math.floor(i / (nx*ny))]
