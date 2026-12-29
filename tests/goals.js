@@ -9,6 +9,20 @@
   if(new Set(choices.map(x=>x.target)).size<3) throw Error('Too few material amounts checked')
   const efficiencyCost=x=>x.volumeFraction*x.compliance
   if(choices.some(x=>1.001*efficiencyCost(x)<efficiencyCost(r))) throw Error('Exceeded the efficiency allowance')
+  const high=optimize(m,{...base,fraction:.8,radius:smoothingRadius(m),build:buildDefaults})
+  if(!(efficiencyCost(high)<.73)) throw Error('Missed a more efficient beam starting at 80%')
+  const bridge={...base,dimensions:[160,50,55],support:'bridge',face:'+Z',fraction:.28,build:buildDefaults}
+  const span=problem(bridge),probes=[]
+  bridge.radius=smoothingRadius(span)
+  const design=optimize(span,bridge,p=>{if(p.stage==='efficiency') probes.push(p)})
+  for(const target of [.2,.315]) {
+    const tried=probes.filter(p=>Math.abs(p.fraction-target)<1e-8)
+    if(new Set(tried.map(p=>p.curve)).size!==5) throw Error('Skipped bridge curves at '+target)
+  }
+  const {summary:fine}=verifyShape(span,bridge,design.mesh,design.fields.energy)
+  const fineCost=fine.compliance*fine.volumeMM3/(span.total*span.pitch**3)
+  if(!(efficiencyCost(design)<.028 && fineCost<.031 && fine.residual<=1.05e-6))
+    throw Error('Bridge efficiency did not hold on both grids')
   const limit=choices.map(x=>x.movement).sort((a,b)=>a-b)[Math.floor(choices.length/2)]
   const constrained=optimize(m,{...base,goal:'movement',limit})
   if(!(constrained.movement<=limit)) throw Error('Movement limit exceeded')
@@ -30,5 +44,6 @@
   const fixed=applyContacts(domain,{...crowded,goal:'volume'})
   const auto=applyContacts(domain,crowded)
   if(!fixed.issue || auto.issue || auto.minPercent<=12) throw Error('Did not account for the solid attachment area')
-  return {checked:choices.map(x=>x.target),selected:r.volumeFraction,limit,constrained:constrained.volumeFraction}
+  return {checked:choices.map(x=>x.target),selected:r.volumeFraction,limit,constrained:constrained.volumeFraction,
+    beam:efficiencyCost(high),bridge:efficiencyCost(design),fineCost}
 })()

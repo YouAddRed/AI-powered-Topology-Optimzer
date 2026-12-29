@@ -70,8 +70,10 @@ def check(cdp,js):
     js("change('ribMode','auto')")
     wait("config?.ribs?.extra===0 && !$('run').disabled")
     assert js("!config.ribs.expand && !$('ribSpaceRow').hidden && $('extraRow').hidden")
+    js("change('ribSpace','all')")
+    wait("config?.ribs?.allowHoles && config.ribs.expand && $('spaceHint').classList.contains('risk')")
     js("change('ribSpace','expand')")
-    wait("config?.ribs?.expand && !$('run').disabled")
+    wait("config?.ribs?.expand && !config.ribs.allowHoles && !$('run').disabled")
     js("$('bracing').scrollIntoView({block:'center'})")
     shot('rib-setup')
     shot('rib-phone',320,840)
@@ -106,9 +108,10 @@ def check(cdp,js):
             time.sleep(.1)
         report=json.loads(paths['.json'].read_bytes())
         assert report['ribStudy']==js("result.ribStudy") and len(report['reactions'])==2
-        assert report['config']['ribs']['expand'] and report['config']['loads'][0]['cellFaces']
+        assert report['config']['ribs']['expand'] and not report['config']['ribs']['allowHoles']
+        assert report['config']['loads'][0]['cellFaces'] and report['ribStudy']['protectedCells']==0
         assert paths['.stl'].stat().st_size==84+50*report['triangles']
-        for ext in ['.stl','.json']:
+        for ext in ['.stl','.json','.csv']:
             shutil.copyfile(paths[ext],folder/('Braced'+ext))
         js("change('ribMode','guide')")
         wait("$('run').disabled && !!model && !!model.issue")
@@ -118,7 +121,13 @@ def check(cdp,js):
         wait("$('run').disabled && $('notice').textContent.includes('inside the design grid')")
         send('guideFile',paths['.csv'])
         wait("!$('run').disabled && !!config.ribs.guide")
-        assert js('config.ribs.guide')==report['rib']['pointsMM'][1:3]
+        assert js('config.ribs.guide')==report['rib']['pointsMM']
+        start()
+        assert js('result.rib.pointsMM')==report['rib']['pointsMM']
+        assert abs(js('result.movement')-report['movement'])<1e-9
+        bad.write_text('5,5,5\n44,28,40\n99,25,62\n155,25,105')
+        send('guideFile',bad)
+        wait("$('run').disabled && !!model.issue")
         send('guideFile',ROOT/'examples'/'Rib-guide.csv')
         wait("config?.ribs?.guide?.[0][0]===44")
         start()
@@ -126,4 +135,25 @@ def check(cdp,js):
         click('restore')
         assert js("!config.ribs && !guidePoints && $('ribMode').value==='off'")
     print('STL import, support reaction shares, added rib, CSV round trip, independent comparison and export passed',flush=True)
+    send('file',ROOT/'examples'/'Bore.stl')
+    wait("$('preset').value==='custom' && !!model")
+    js("""change('resolution',16);change('iterations',15);change('goal','volume');change('fraction',40)
+    change('patch',12);change('ribMode','auto');change('ribSpace','expand')""")
+    wait("model?.total===896 && config.ribs.expand && !config.ribs.allowHoles")
+    click('chooseCells')
+    wait('!!view.hit')
+    pick(160,35,45)
+    click('done')
+    start()
+    assert js("result.ribStudy.protectedCells===128 && !result.results.some(row=>row.outsideMM3)")
+    click('report')
+    assert js("$('contents').innerText.includes('128 enclosed grid cells')")
+    click('close')
+    js("change('ribSpace','all')")
+    wait("config.ribs.allowHoles && !$('run').disabled")
+    start()
+    assert js("result.ribStudy.protectedCells===0 && result.outsideMM3>0")
+    click('report')
+    assert js("$('contents').innerText.includes('allowed ribs to fill holes')")
+    print('Bore protected across all trials until explicitly opened',flush=True)
 if __name__=='__main__': main(check)

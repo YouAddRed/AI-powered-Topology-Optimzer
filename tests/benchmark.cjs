@@ -19,8 +19,12 @@ for(let i=0;i<10;i++){
   const elapsed=performance.now()-start
   reference ??= result
   assert.deepEqual(result,reference)
-  assert.ok(result.results.length===29 && result.history.length===24 &&
-    result.originalFields && result.residual<=1.05e-6)
+  const trials=result.results.filter(row=>!row.variant)
+  assert.ok(trials.length && result.history.length===24 && result.originalFields && result.residual<=1.05e-6)
+  for(const rows of Map.groupBy(trials,row=>row.target).values()){
+    assert.equal(rows.length,5)
+    assert.equal(new Set(rows.map(row=>row.curve)).size,5)
+  }
   samples[i%2].push(Math.round(elapsed))
 }
 console.log(process.version,reference.triangles,'triangles',reference.compliance,'N mm')

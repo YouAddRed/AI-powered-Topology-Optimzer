@@ -52,7 +52,7 @@
   assert(unchanged.alternatives.some(d=>d.reason==='rib'),'Lost the nonwinning rib comparison')
   const contact=problem({...config,support:'wall',loads:[{cell:[3,2,5],face:'+X',vector:[0,0,-200]}]},file)
   const bridge=ribDensity(contact,new Float32Array(contact.active.length),
-    {pointsMM:[[5,25,55],[55,25,55],[90,25,55],[155,25,55]]},2,ribSpace(contact,true))
+    {pointsMM:[[5,25,55],[55,25,55],[90,25,55],[155,25,55]]},2,ribSpace(contact,{expand:true}).allowed)
   const loaded=3+16*(2+6*5)
   assert(contact.keep[loaded] && !bridge[loaded+1] && bridge[loaded+2]>0,'Buried a contact in a rib')
   const guide=parseRibGuide('X,Y,Z\r\n44,28,40\r\n99,25,62\n')
