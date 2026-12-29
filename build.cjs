@@ -9,7 +9,7 @@ const files={
     "const manifoldWasm='"+fs.readFileSync('src/manifold.wasm').toString('base64')+"'",
     '/*\n'+read('MANIFOLD-LICENSE.txt')+'*/'].join('\n'),
   STYLE:css+'\n/*\n'+read('FONTS.txt')+'*/',SAMPLE:read('sample.json'),
-  ENGINE:['solid','geometry','build','reactions','ribs','regions','optimize','refined','adaptive','refinement','verify'].map(name=>read(name+'.js')).join('\n'),
+  ENGINE:['solid','geometry','source','build','reactions','ribs','regions','optimize','refined','adaptive','refinement','verify'].map(name=>read(name+'.js')).join('\n'),
   CONTACTS:read('paint.js')+'\n'+read('repair.js'),
   VIEWER:read('viewer.js')+'\n'+read('replay.js'),
   APP:['filament','bracing','region-editor','import','export','studies','fix','app','compare'].map(name=>read(name+'.js')).join('\n')

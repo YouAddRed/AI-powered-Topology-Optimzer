@@ -167,6 +167,8 @@ python tests/workspace.py
 python tests/gridcheck.py
 python tests/ui.py
 python tests/placement.py
+python tests/arrows.py
+python tests/source.py
 python tests/brush.py
 python tests/cells.py
 python tests/bracing.py
