@@ -5,17 +5,19 @@ let guidePoints
 function ribControls() {
   const mode = $('ribMode').value, fixed = $('goal').value === 'volume'
   const importedPart = $('preset').value === 'custom'
-  const expand = importedPart && $('ribSpace').value === 'expand'
+  const space = $('ribSpace').value
   $('ribLabel').textContent = {off:'Off',auto:'Generated',guide:'CSV guide'}[mode]
   $('ribSettings').hidden = $('ribSettings').disabled = mode === 'off'
   $('guideSettings').hidden = mode !== 'guide'
   $('extraRow').hidden = $('extraVolume').disabled = fixed
   $('ribSpaceRow').hidden = !importedPart
   $('spaceHint').hidden = !importedPart
-  $('spaceHint').classList.toggle('risk',expand)
-  $('spaceHint').textContent = expand
-    ? 'A rib can cross a gap or fill a hole inside the grid box. Check clearance before printing.'
-    : 'Keep ribs inside the original grid cells. Allow empty space only if the part has room to grow.'
+  $('spaceHint').classList.toggle('risk',space==='all')
+  $('spaceHint').textContent = {
+    inside:'Keep ribs inside the original grid cells.',
+    expand:'Bridge gaps inside the grid box. Holes enclosed on a grid slice stay open. Check slots and small clearances.',
+    all:'Ribs can fill mounting holes and other gaps. Use only if the empty space is available.'
+  }[space]
   $('ribBudget').textContent = fixed ? 'The rib uses your fixed volume. Material comes from elsewhere on the part.' :
     'Extra volume sets the maximum increase over the unbraced result. Use 0 to redistribute only.'
 }
@@ -24,7 +26,7 @@ function resetRibs() {
   $('ribMode').value = 'off'
   $('ribSpace').value = 'inside'
   $('extraVolume').value = 5
-  $('guideNote').textContent = 'Two rows of X,Y,Z in mm from the grid origin. Forma sets the support and load endpoints.'
+  $('guideNote').textContent = 'Use a saved four-point path or two X,Y,Z control points in mm. Two points let Forma choose the contacts.'
   guidePoints = undefined
   ribControls()
 }
@@ -32,10 +34,11 @@ function resetRibs() {
 function ribConfig() {
   const mode = $('ribMode').value
   if (mode==='off') return
+  const space = $('preset').value==='custom' ? $('ribSpace').value : 'inside'
   return {
     guide:mode==='guide' ? guidePoints : undefined,
     extra:$('goal').value==='volume' ? 0 : +$('extraVolume').value/100,
-    expand:$('preset').value==='custom' && $('ribSpace').value==='expand'
+    expand:space!=='inside',allowHoles:space==='all'
   }
 }
 
@@ -53,11 +56,13 @@ async function readGuide() {
   if (!file) return
   $('guideFile').value = ''
   try {
-    if (file.size>8192) throw Error('Choose a small CSV with two X,Y,Z rows.')
+    if (file.size>8192) throw Error('Choose a small CSV with two or four X,Y,Z rows.')
     const points = parseRibGuide(await file.text())
     if (worker || $('ribMode').value!=='guide') return
     guidePoints = points
-    $('guideNote').textContent = 'Control points in mm · ' + points.map(p=>p.join(', ')).join(' and ')
+    $('guideNote').textContent = points.length===4
+      ? 'Saved path loaded. The first and last point must match fixed and loaded cells.'
+      : 'Control points in mm · ' + points.map(p=>p.join(', ')).join(' and ')
   } catch (e) {
     guidePoints = undefined
     $('guideNote').textContent = e.message
@@ -97,8 +102,15 @@ function ribReport() {
           : 'Volume changed from ' + pretty(before.volume/1000) + ' to ' + pretty(result.volume/1000) +
             ' cm³ (' + (delta>0?'+':'') + pretty(delta) + '%).') + '</p>')
     }
+    if (config.ribs.expand) {
+      const count=study.protectedCells
+      const note=config.ribs.allowHoles ? 'You allowed ribs to fill holes.' : count
+        ? 'Forma kept '+pretty(count)+' enclosed grid '+(count===1?'cell':'cells')+' empty.'
+        : 'The grid detected no enclosed holes.'
+      output.push('<p>' + note + ' Check slots, mounting holes and clearance in the exported part.</p>')
+    }
     if (result.outsideMM3>0) output.push('<p>' + pretty(result.outsideMM3/1000) +
-      ' cm³ occupies previously empty grid cells. Check holes and clearance in the exported part.</p>')
+      ' cm³ occupies previously empty grid cells.</p>')
     if (rib) output.push('<button id="saveGuide">Save rib guide (.csv)</button>')
   }
   if (reactions?.length>1) {
@@ -121,7 +133,7 @@ function ribActions() {
     $('ribMode').focus({preventScroll:true})
   }
   if ($('saveGuide')) $('saveGuide').onclick = () => {
-    const rows = result.rib.pointsMM.slice(1,3).map(p=>p.join(','))
+    const rows = result.rib.pointsMM.map(p=>p.join(','))
     download(['X,Y,Z',...rows].join('\n'),'csv','text/csv','-rib')
   }
 }

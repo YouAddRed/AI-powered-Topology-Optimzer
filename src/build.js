@@ -227,9 +227,11 @@ function wallCheck({positions:p,indices:f},wall,marks) {
           na+=normals[a+k]**2
           nb+=normals[b+k]**2
         }
-        if(product>-.9*Math.sqrt(na*nb)) continue
+        const cosine=product/Math.sqrt(na*nb)
+        if(cosine>-.9) continue
         tested++
-        const thickness=span*(normals[b+d]/Math.sqrt(nb)-normals[a+d]/Math.sqrt(na))/2
+        // On concentric walls the two projections sum to thickness times (1 - cosine).
+        const thickness=span*(normals[b+d]/Math.sqrt(nb)-normals[a+d]/Math.sqrt(na))/(1-cosine)
         minimum=Math.min(minimum,thickness)
         if(thickness>=wall*(1-1e-6)) continue
         thin++

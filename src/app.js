@@ -683,7 +683,7 @@ function metrics() {
   $('volumeRing').style.setProperty('--kept', 100 * (fraction || 0) + '%')
   $('used').textContent = fraction ? (100 * fraction).toFixed(1) + '%' : automatic ? 'Auto' : '—'
   $('volume').textContent = result ? pretty(result.volume / 1000) + ' cm³' :
-    automatic && targets.length ? targets.length + (targets.length === 1 ? ' amount' : ' amounts to try') : 'Of original volume'
+    automatic && targets.length ? targets.length + (targets.length === 1 ? ' starting target' : ' starting targets') : 'Of original volume'
   $('deflect').textContent = result ? precision(result.movement) :
     config?.limit > 0 ? '≤ ' + precision(config.limit) : '—'
   $('deflectUnit').hidden = !result && !(config?.limit > 0)
@@ -734,7 +734,7 @@ function refresh(sample = false) {
     config.radius = smoothingRadius(grid)
     config.loads = loads.map(load=>regridLoad(load,grid))
     model = applyContacts(grid, config)
-    if(config.ribs && !model.issue) model.issue = ribIssue(grid,config.ribs)
+    if(config.ribs && !model.issue) model.issue = ribIssue(model,config.ribs)
     if (model.issue) {
       const lost = loads.findIndex((load,i)=>load.paint?.length && !config.loads[i].paint.length)
       if (lost>=0) message('This grid could not keep the ' + (loads[lost].cellFaces ? 'cell selection' : 'painted area') +
@@ -919,6 +919,10 @@ $('run').onclick = () => {
       $('progress').style.width = 84 + p.round + '%'
     }
     if (p.stage === 'ribLimit') $('state').textContent = 'Testing a lighter rib · ' + pretty(100*p.fraction) + '% kept'
+    if (p.stage === 'efficiency') {
+      $('state').textContent = 'Checking efficiency at ' + pretty(100*p.fraction) + '% · ' + p.curve
+      $('progress').style.width = '98%'
+    }
     if (p.stage === 'refine') {
       $('state').textContent = p.variant === 'rib' ? 'Testing curved ribs · ' + (p.index+1) + ' of ' + p.count :
         p.variant === 'wall' ? 'Reinforcing thin wall samples' :
@@ -1374,7 +1378,9 @@ $('report').onclick = () => {
       '</td><td>' + pct(r.volumeFraction) + '</td><td>' + precision(r.movement) +
       '</td><td>' + precision(r.compliance) + '</td><td>' + precision(r.normalVariation) + '</td></tr>'
   })
-  const refinement = result.refinement ? '<p>Refinement ' + ({
+  const intermediate = config.goal==='efficient' && !chosen.variant && !materialTargets(model,config).includes(chosen.target)
+  const refinement = intermediate ? '<p>Auto found this shape while checking nearby volumes. It keeps ' +
+    pct(chosen.volumeFraction) + ' of the material.</p>' : result.refinement ? '<p>Refinement ' + ({
     smooth: 'softened the density changes between neighboring cells.',
     energy: 'shifted material toward cells storing more strain energy.',
     wall: 'moved material toward the thin walls found by the print check.',
@@ -1464,10 +1470,11 @@ $('help').onclick = () =>
     '<p>Use + Force for loads that act together. Drag to paint a new force or click for a single contact. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
-    '<p>Auto tests five curves at each material target. With a movement limit, it also looks for lighter shapes between targets. Only designs that meet your limit and score within 0.1% of the best one tested can win on print quality or smoothness. More trials take longer.</p>' +
+    '<p>Auto tests five curves at each material target. For stiffness per volume, it also checks amounts near the leading shape. A lighter design may move farther. Set a movement limit if that distance matters. Only designs within the limit and 0.1% of the best tested score can win on print quality or smoothness.</p>' +
     '<h3>Could another load path help?</h3>' +
-    '<p>Open Curved ribs and choose Generate curves. Forma tries Bézier paths from supports toward loads, starting at the support with the smallest reaction share. The comparison includes the cost of added volume. For imported parts, Use empty space allows ribs to bridge gaps inside the grid box. Check clearance yourself.</p>' +
-    '<p>Use CSV guide sets the two middle control points. Enter one X,Y,Z row in millimeters per point, starting from the grid origin. Forma places the ends at the support and the load. The guide influences the shape. The solver can still prefer the unbraced design.</p>' +
+    '<p>Open Curved ribs and choose Generate curves. Forma tries Bézier paths from supports toward loads, starting at the support with the smallest reaction share. The score accounts for added volume.</p>' +
+    '<p>For imported parts, Bridge open gaps keeps empty cells enclosed by material on any X, Y or Z grid slice. Open slots and holes too small for the grid can still close. Allow filling holes removes this protection. Check clearances in the exported STL.</p>' +
+    '<p>Under Use CSV guide, load a saved four-point path to keep its attachment cells. To let Forma choose the contacts, supply just the two middle control points. Use one X,Y,Z row in millimeters per point, measured from the grid origin. The solver can still prefer the unbraced design.</p>' +
     '<h3>How will you make it?</h3>' +
     '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. Set the overhang angle from vertical. Choose Filament lines to estimate a wall target from your slicer width and wall count. Check the elastic properties under Material. Save setup stores them with your print settings on this device. Choose Require all to pass to rule out shapes with thin or missing samples. After a run, open Print check to compare six sides. Tilt the part around bed X and Y to try another angle. The balance, overhang and island checks follow the preview. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL uses the preview orientation. Export STL keeps your design coordinates. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +

@@ -4,30 +4,50 @@ function parseRibGuide(text) {
   const lines=text.trim().split(/\r?\n/)
   if(/^x\s*,\s*y\s*,\s*z$/i.test(lines[0])) lines.shift()
   const rows=lines.map(line=>line.split(',').map(s=>s.trim()?Number(s):NaN))
-  if(rows.length!==2 || rows.some(p=>p.length!==3 || !p.every(Number.isFinite)))
-    throw Error('Use a CSV with two rows of X, Y, Z control points in millimeters.')
+  if(![2,4].includes(rows.length) || rows.some(p=>p.length!==3 || !p.every(Number.isFinite)))
+    throw Error('Use two or four rows of X, Y, Z points in millimeters.')
   return rows
 }
 
-function checkRibSettings(m,{extra=0,guide,expand=false}) {
+function ribCell(m,code) {
+  const i=Math.floor(code/6)
+  return [i%m.nx+.5,Math.floor(i/m.nx)%m.ny+.5,Math.floor(i/m.nx/m.ny)+.5]
+}
+
+function guideContacts(m,guide) {
+  const matches=(pad,point)=>ribCell(m,pad.code).every((v,d)=>Math.abs(v-point[d]/m.pitch)<=1e-9)
+  const fixed=m.pads.find(p=>p.clamped && matches(p,guide[0]))
+  const loaded=m.pads.find(p=>!p.clamped && matches(p,guide[3]))
+  if(!fixed) throw Error('The first guide point must be at the center of a fixed support cell. Restore the support or update the guide.')
+  if(!loaded) throw Error('The last guide point must be at the center of a loaded cell. Restore the load or update the guide.')
+  if(Math.floor(fixed.code/6)===Math.floor(loaded.code/6))
+    throw Error('Choose different cells for the guide support and load.')
+  return {fixed,loaded}
+}
+
+function checkRibSettings(m,{extra=0,guide,expand=false,allowHoles=false}) {
+  if(typeof allowHoles!=='boolean' || (allowHoles && !expand))
+    throw Error('Choose a valid space for the rib.')
   if(!Number.isFinite(extra) || extra<0 || extra>.25 || typeof expand!=='boolean')
     throw Error('Allow 0 to 25% extra volume for curved ribs.')
   const dims=[m.nx,m.ny,m.nz]
-  if(guide && (!Array.isArray(guide) || guide.length!==2 || guide.some(p=>!Array.isArray(p) || p.length!==3 ||
+  if(guide && (!Array.isArray(guide) || ![2,4].includes(guide.length) || guide.some(p=>!Array.isArray(p) || p.length!==3 ||
     p.some((v,d)=>!Number.isFinite(v) || v<0 || v>dims[d]*m.pitch))))
-    throw Error('Both guide points must lie inside the design grid in millimeters.')
+    throw Error('All guide points must lie inside the design grid in millimeters.')
+  if(guide?.length===4) guideContacts(m,guide)
 }
 
 function ribRoutes(m,patches,guide) {
-  const size=[m.nx,m.ny,m.nz]
-  const cell=code=>{
-    const i=Math.floor(code/6)
-    return [i%m.nx+.5,Math.floor(i/m.nx)%m.ny+.5,Math.floor(i/m.nx/m.ny)+.5]
+  if(guide?.length===4) {
+    const {fixed,loaded}=guideContacts(m,guide)
+    const support=patches.findIndex(p=>p.codes.includes(fixed.code))
+    return [{support,load:loaded.loadIndex,pointsMM:guide}]
   }
+  const size=[m.nx,m.ny,m.nz]
   const nearest=(codes,point)=>{
     let best,dist=Infinity
     for(const code of codes) {
-      const p=cell(code),r=p.reduce((s,v,d)=>s+(v-point[d])**2,0)
+      const p=ribCell(m,code),r=p.reduce((s,v,d)=>s+(v-point[d])**2,0)
       if(r<dist) { best=p; dist=r }
     }
     return best
@@ -67,16 +87,57 @@ function ribRoutes(m,patches,guide) {
   return routes
 }
 
-function ribSpace({nx,ny,nz,active,pads},expand) {
-  if(!expand) return active
-  const allowed=new Uint8Array(active.length).fill(1)
+function enclosedVoids({nx,ny,nz,active}) {
+  const mask=new Uint8Array(active.length)
+  const size=[nx,ny,nz],stride=[1,nx,nx*ny]
+  for(const [u,v,d] of [[0,1,2],[0,2,1],[1,2,0]]) {
+    const width=size[u],height=size[v]
+    if(width<3 || height<3) continue
+    const open=new Uint8Array(width*height),queue=new Uint32Array(width*height)
+    for(let layer=0;layer<size[d];layer++) {
+      const index=(x,y)=>layer*stride[d]+x*stride[u]+y*stride[v]
+      open.fill(0)
+      let end=0
+      function visit(x,y) {
+        const i=x+width*y
+        if(open[i] || active[index(x,y)]) return
+        open[i]=1
+        queue[end++]=i
+      }
+      for(let x=0;x<width;x++) { visit(x,0); visit(x,height-1) }
+      for(let y=1;y<height-1;y++) { visit(0,y); visit(width-1,y) }
+      for(let head=0;head<end;head++) {
+        const i=queue[head],x=i%width,y=Math.floor(i/width)
+        if(x>0) visit(x-1,y)
+        if(x<width-1) visit(x+1,y)
+        if(y>0) visit(x,y-1)
+        if(y<height-1) visit(x,y+1)
+      }
+      for(let y=1;y<height-1;y++) for(let x=1;x<width-1;x++) {
+        const i=index(x,y)
+        if(!open[x+width*y] && !active[i]) mask[i]=1
+      }
+    }
+  }
+  return mask
+}
+
+function ribSpace(m,{expand,allowHoles}) {
+  const {nx,ny,nz,active,pads}=m
+  if(!expand) return {allowed:active,protectedCells:0}
+  const allowed=allowHoles ? new Uint8Array(active.length) : enclosedVoids(m)
+  let protectedCells=0
+  for(let i=0;i<allowed.length;i++) {
+    protectedCells+=allowed[i]
+    allowed[i]=1-allowed[i]
+  }
   const size=[nx,ny,nz],stride=[1,nx,nx*ny]
   for(const {code,d,center} of pads) {
     if(center[d]===0 || center[d]===size[d]) continue
     const outsideFace=Math.floor(code/6)+(code%2?1:-1)*stride[d]
     allowed[outsideFace]=0
   }
-  return allowed
+  return {allowed,protectedCells}
 }
 
 function ribDensity(m,base,route,radius,allowed) {
@@ -109,7 +170,7 @@ function ribDomain(m,density) {
 function ribTrials(m,options,baseline,patches) {
   const {score,density}=baseline
   const routes=ribRoutes(m,patches,options.guide)
-  const allowed=ribSpace(m,options.expand)
+  const {allowed,protectedCells}=ribSpace(m,options)
   const size=Math.min(m.nx,m.ny,m.nz)
   const radius=clamp(size*.12,.85,3)
   const trials=[]
@@ -119,5 +180,5 @@ function ribTrials(m,options,baseline,patches) {
     const rib={...route,radiusMM:r*m.pitch,expand:!!options.expand}
     trials.push({density:next,rib,fraction:score.target})
   }
-  return trials
+  return {trials,protectedCells}
 }

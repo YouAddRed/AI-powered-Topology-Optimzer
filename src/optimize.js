@@ -284,10 +284,15 @@ function smoothingRadius({nx,ny,nz}) {
 
 function materialTargets(m,c) {
   if(!searchMaterial(c)) return [c.fraction]
-  const start=Math.max(Math.round(c.fraction*100),m.minPercent)
-  const levels=[start,m.minPercent,start+7,start+19,start+32]
-  if(c.goal==='movement') levels.push(start+50)
-  return [...new Set(levels.map(v=>Math.min(v,80)/100))]
+  const min=Math.min(m.minPercent,80)
+  const start=clamp(Math.round(c.fraction*100),min,80)
+  const levels=new Set([start,min])
+  for(const step of [7,19,32]) {
+    const up=Math.min(start+step,80)
+    levels.add(c.goal==='efficient' && levels.has(up) ? Math.max(min,start-step) : up)
+  }
+  if(c.goal==='movement') levels.add(Math.min(start+50,80))
+  return Array.from(levels,v=>v/100)
 }
 
 function patchMotion(load,u) {
@@ -600,7 +605,7 @@ function optimize(m,c,report=()=>{}) {
         printable=score===best.score ? best : retain(item)
     } catch(error) {results.push({curve,target,...trial,error:error.message})}
   }
-  function testTarget(fraction,round) {
+  function testTarget(fraction,progress) {
     let density=rho
     const steps=Math.floor(Math.abs(fraction-seed)/.12)
     try {
@@ -615,7 +620,7 @@ function optimize(m,c,report=()=>{}) {
     }
     if(steps) density=Float32Array.from(density)
     for(const curve of choices) {
-      if(round) report({stage:'narrow',round,curve,fraction})
+      if(progress) report({...progress,curve,fraction})
       else report({stage:'curve',curve,fraction,index:index++,count})
       testShape(curve,density,fraction)
     }
@@ -629,7 +634,7 @@ function optimize(m,c,report=()=>{}) {
     let low=Math.max(m.minPercent/100,...targets.filter(t=>t<high))
     for(let round=1;round<=10 && high-low>high*.001;round++) {
       const mid=(low+high)/2
-      testTarget(mid,round)
+      testTarget(mid,{stage:'narrow',round})
       if(best.score.target===mid) high=mid
       else low=mid
     }
@@ -684,6 +689,14 @@ function optimize(m,c,report=()=>{}) {
       testShape(score.curve,adjusted,score.volumeFraction,score,{variant:'wall',scale})
     }
   }
+  if(best && c.curve==='Auto' && c.goal==='efficient') {
+    const pivot=best.score.target
+    const levels=[...new Set([...targets,.8])].sort((a,b)=>a-b)
+    const i=levels.indexOf(pivot)
+    for(const neighbor of [levels[i-1],levels[i+1]]) {
+      if(neighbor!==undefined) testTarget((pivot+neighbor)/2,{stage:'efficiency'})
+    }
+  }
   function preferred(reference) {
     const ceiling=cost(best.score)*(1+allowance)
     let selected=best
@@ -707,7 +720,7 @@ function optimize(m,c,report=()=>{}) {
     reference=baseline?.score
     const patches=supportReactions(m,baseline?.fill || m.active,baseline?.solutions || [])
     const start=baseline || {density:rho,score:{target:seed}}
-    const trials=ribTrials(m,c.ribs,start,patches)
+    const {trials,protectedCells}=ribTrials(m,c.ribs,start,patches)
     if(c.ribs.expand && trials.length) {
       const active=m.active.slice()
       for(const {density} of trials)
@@ -739,7 +752,7 @@ function optimize(m,c,report=()=>{}) {
         }
       }
     }
-    ribStudy={beforeIndex:results.indexOf(reference),beforeReactions:reference?patches:[],
+    ribStudy={protectedCells,beforeIndex:results.indexOf(reference),beforeReactions:reference?patches:[],
       cap,attempts:results.length-first,passing:results.slice(first).filter(s=>!s.error && Number.isFinite(cost(s))).length}
     if(!best) throw Error('No connected shape passed the checks, even with ribs. Try more volume or a finer grid.')
   }
