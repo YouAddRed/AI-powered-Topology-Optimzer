@@ -1,5 +1,9 @@
 # Rebuild and verify Forma 3D
 
+Run `node tests/check.cjs` and `node tests/check.cjs --wasm` for both solver paths. The suite covers independent load cases, coarse transfer and three projected shapes. Run `node tests/layers.cjs` and `node tests/inspect.cjs` for the support gradients and mesh probes. Run `node tests/twogrid.cjs` separately for the experimental preconditioner.
+
+After `node build.cjs`, run `python tests/options.py` in the Windows Chrome environment described below. Then run `python tests/export.py` before `python tests/slicer.py` so Bambu Studio reads the new trimmed files.
+
 Run these commands in the project folder. Opening the finished HTML requires no build.
 
 ## Rebuild
@@ -132,7 +136,7 @@ Blender checks edges, vertex fans, areas, signed volume and nonadjacent triangle
 
 ## Slicing the cantilever
 
-These are historical measurements from the example at [37441dc](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/37441dc/examples). The updated example has different geometry. This comparison used the original-coordinate STL and the browser’s **Save print STL** download in Bambu Studio 02.07.01.62 through its [command-line interface](https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage). Both files contained 116,500 triangles. To repeat, open the HTML from that revision and export both files. Use **+X up** for the print copy. Place each file on its own plate without automatic orientation.
+These are historical measurements from the example at [37441dc](https://github.com/YouAddRed/forma-topology/tree/37441dc/examples). The updated example has different geometry. This comparison used the original-coordinate STL and the browser’s **Save print STL** download in Bambu Studio 02.07.01.62 through its [command-line interface](https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage). Both files contained 116,500 triangles. To repeat, open the HTML from that revision and export both files. Use **+X up** for the print copy. Place each file on its own plate without automatic orientation.
 
 Use the Bambu Lab A1 with a 0.4 mm nozzle, Generic PLA, 0.20 mm Standard, two walls, 15% infill and automatic tree supports at 45°. Both slices completed without a reported warning. The generated toolpaths confirmed the settings, heights and layer counts.
 
@@ -158,7 +162,7 @@ All ten runs passed. The density search used 2,160 of 8,640 cells. Both returned
 
 ## Efficiency search comparison
 
-Run `node tests/search-benchmark.cjs` from a Git checkout with the history of [0aa534a](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/0aa534a). It tests both code versions on a bridge, a freestanding beam, the imported bracket without ribs and a beam starting at 80% volume. All use 16 cells along the longest axis. The bracket uses 15 iterations, the freestanding beam 12 and the other studies 14.
+Run `node tests/search-benchmark.cjs` from a Git checkout with the history of [0aa534a](https://github.com/YouAddRed/forma-topology/tree/0aa534a). It tests both code versions on a bridge, a freestanding beam, the imported bracket without ribs and a beam starting at 80% volume. All use 16 cells along the longest axis. The bracket uses 15 iterations, the freestanding beam 12 and the other studies 14.
 
 The script checks that the density histories match across versions and each version reproduces its results three times. For each run it checks residuals, measured volume and the Auto band, then solves the same selected shape on a full half-pitch grid. The timer covers optimization only. It excludes import, grid checks, drawing and export. See the [measured results](AUDIT.md).
 

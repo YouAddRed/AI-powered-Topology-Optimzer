@@ -4,6 +4,15 @@
 
 Where can you take material out of a part, and how much more will it move? Place forces and supports on a solid, then compare several lighter versions under the same loads. The 3D finite element solver runs in your browser. Your model stays there too.
 
+### Which checks should I run?
+
+- **Start grid → Coarse, then refine** uses larger cells for the first half of the search. Final surfaces still solve at the selected resolution. Keep the full search for comparisons where a small change in stiffness matters.
+- **Print & balance → Layer support** becomes available when you pick a print direction. **Shape each layer** limits material above unsupported cells. Check the final overhangs too. Rounding and protected contacts can leave areas that need support.
+- **Wall samples → Test three shapes** solves thinner and thicker versions as well as the design you save. All three must pass the sampled wall, connectivity and movement checks. The threshold change is dimensionless. It does not predict a specific printer error.
+- **Material** accepts measured layer strengths. The report compares opening and shear stress for each build axis under the same isotropic stiffness assumption. For a ductile solid, entering its yield strength gives an estimated safety factor against first yield. These checks cannot certify a part.
+
+See the [23-item audit](AUDIT.md) for evidence and remaining gaps.
+
 ## Keep a copy of your work
 
 **Studies** keeps the last four solved runs in the current tab. Click one to bring back the geometry, settings and maps. Before you close or reload the tab, choose **Save study**. That JSON includes the setup and any imported STL coordinates. Use **Open JSON** to restore it, then run the solver again.
@@ -106,12 +115,12 @@ Only designs within **0.1% of the best tested score** can win on print quality o
 
 Open **Forma3D.html** in a current desktop browser. The app runs locally. The HTML file includes the solver, viewer, and a completed example.
 
-1. Choose a design space or click **Import STL**. Choose **mm** or **inches** and check the dimensions. Forma needs one closed solid. You can correct reversed triangles locally. Fix missing faces or separate bodies in your modeler. Use **Original** to inspect the input. The diagonal arrows beside the zoom controls expand the model. Press Escape to bring the panels back.
+1. Choose a design space or click **Import STL**. Choose **mm** or **inches** and check the dimensions. Forma needs one closed solid. Review reversed faces or a single missing triangle in the preview. Forma offers a patch only for a flat, axis-aligned exterior face that passes the shell checks. Use a modeler for larger gaps or separate bodies. Use **Original** to inspect the input. The diagonal arrows beside the zoom controls expand the model. Press Escape to bring the panels back.
 2. Set forces and supports on the model. Drag the part to orbit and scroll to zoom.
    - Choose **Cells** to pick whole faces. Switching from paint to cells replaces the painted area on the first pick. Use **Undo** to get it back.
    - Choose **Paint F1** and drag with a mouse or finger. The brush size is in screen pixels. Zoom in for finer work. Drag on the background or hold Shift and drag to rotate while painting.
    - Use **Move F1** to replace a painted area with a single round contact. On imported parts, **Move F1** and **Fix points** pick a triangle on the original STL. The saved point stays in millimeters. Check which faces the grid puts under the contact, especially inside a hole.
-   - Choose **+ Force** and drag to paint another load or click for a round contact. It starts with the selected force vector. All numbered forces act together. Choose **Done** or press Escape to leave the tool.
+   - Choose **+ Force** and drag to paint another load or click for a round contact. It starts with the selected force vector. Numbered forces act together by default. Choose **One at a time** for up to eight independent loads. **Vary F1 direction** adds two cases at the same magnitude, tilted toward and away from the displayed axis. Choose **Done** or press Escape to leave the tool.
    - Follow the arrow from the ring at the center of the load. Looking along its length, a dot means the force points toward you and a cross means it points away. Rotate the part if the label says **back**. The signed axes and total in newtons stay the same as the view changes. A load spread over separate patches can have its center in the gap between them.
    - Drag a label to change the force, or enter exact X, Y and Z components in newtons under **Applied forces**. Select a row to edit that force or use **×** to remove it.
    - Select **Fix points**. The first click replaces the preset support. Click again elsewhere to add another numbered blue support. Click a blue patch to remove it. Removing the last point restores the preset.
@@ -132,7 +141,7 @@ The analysis assumes solid, uniform material. A slicer with 15% infill puts a sh
 
 For a slender beam, try **Solver settings → Element → Bending enhanced**. Compare movement on two grids. **Stop when stable** can shorten the density search. The time estimate covers that phase only. Forma still checks the final shapes and solves them under load.
 
-For an imported part, **Export → Boundary → Intersect with STL** cuts away material outside the source, including material in holes and any external ribs. Review the preview and removed volume. It cannot add missing stock back to a flat face. The solved maps describe the untrimmed design. Recheck the cut file under load before relying on it.
+For an imported part, **Export → Boundary → Intersect with STL** cuts away material outside the source, including material in holes and any external ribs. Review the preview and removed volume. It cannot add missing stock back to a flat face. The solved maps describe the untrimmed design. Export rechecks the cut solid under the original loads at the design resolution. Review the new movement and peak stress. Missing contact cells, disconnected parts and a failed movement limit block the download. Sub-cell details can still be missed.
 
 See the [23-item review](AUDIT.md) for the beam and slicer results and the [checkpoint](CHECKPOINT.md) for remaining work.
 
@@ -152,8 +161,8 @@ If a solve misses its movement limit, Forma may offer a tested design at a highe
 - **Overlapping load and support**. Move the load inward on its face, shrink the patch, or change the support.
 - **Separate shells after reconstruction**. Choose **Auto · five curves**, use a finer grid or increase the percentage you keep.
 - **Forces cancel**. Equal and opposite loads on the same nodes can cancel completely. Move one patch to a different point to apply a couple.
-- **Slow solve**. Start with a draft grid to check placement. Choosing one curve reduces the final checks. The optional F1 side case adds a solve to each iteration. Numbered forces share one solve per iteration. The [solver benchmark](tests/SOLVER-SPEED.md) compares identical studies with and without WebAssembly acceleration.
-- **Grid exceeds 160,000 cells**. The grid number is the count along the longest side. A cube fits at 54 cells per side. For a part twice as long as it is wide and tall, try 80. The limit counts empty space inside the bounding box too.
+- **Slow solve**. Start with a draft grid to check placement. Choosing one curve reduces the final checks. The optional F1 side case adds a solve to each iteration. Independent forces and direction variations cost an extra solve per case. The [solver benchmark](tests/SOLVER-SPEED.md) compares identical studies with and without WebAssembly acceleration.
+- **Grid exceeds 160,000 cells**. The grid number is the count along the longest side. A cube fits at 54 cells per side. For 64, switch **Grid budget** to **262,144 · desktop**. On a 100 mm cube that gives 1.5625 mm cells. A large solve can use gigabytes of memory. For a part twice as long as it is wide and tall, try 80. The limit counts empty space inside the bounding box too.
 
 ## Deploy to Cloudflare Pages
 

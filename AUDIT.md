@@ -1,6 +1,48 @@
 # Forma 3D review of 23 issues
 
-This pass starts at [c353047](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/c353047). The user priorities were 2, 10, 11, 12 and 16. [Reproduce the checks](TESTING.md) or [pick up the next work](CHECKPOINT.md). Results below are numerical or software checks. There has been no physical print or load test.
+## Current status
+
+The table tracks the original requests. “Available” includes optional features and software checks. No part has been physically tested. The older findings below are retained for comparison.
+
+| # | Status | What to check |
+|---|---|---|
+| 1 | Partial | Desktop mode fits 64³ cells. A 100 mm cube still has 1.5625 mm cells, larger than a typical extrusion width. |
+| 2 | Available | Change resolution and confirm that forces and supports stay anchored in millimeters. |
+| 3 | Available | Each load and support needs a face-connected path. The solver removes floating material and flags edge or corner contacts. |
+| 4 | Available | Studies keeps four recent results in this tab. |
+| 5 | Available | Save and reopen a study including its STL. |
+| 6 | Available within limits | Inspect dimensions, units and bad faces. Review a winding repair or a single missing exterior triangle. Larger gaps and separate bodies still need a modeler. |
+| 7 | Available | Pick points on original triangles, including bore walls. The solve transfers them to grid faces. |
+| 8 | Available | The GitHub repository uses forma-topology. The site and product name stay the same. |
+| 9 | Available | Static HTML and a separate plain-text robots.txt ship together. |
+| 10 | Available | Reserve solid and empty regions, pads and bore clearances on the grid. |
+| 11 | Partial | Intersect with the input STL and re-solve the cut mesh. This trims excess material. It cannot restore an undersized face. |
+| 12 | Available | Bending-enhanced bricks use nine incompatible modes. See the beam test below. |
+| 13 | Partial | Millimeter and extrusion-line targets plus a three-surface sensitivity check. No continuous minimum wall guarantee. |
+| 14 | Available | Pick an axis and angle to cap the search density layer by layer. Check the smoothed result separately. |
+| 15 | Partial | The report compares traction on each layer plane with supplied strengths. Stiffness stays isotropic. |
+| 16 | Available | Setup and report warn about sparse infill. |
+| 17 | Available | Movement in mm, peak stress and first-yield ratio with supplied ductile yield strength. |
+| 18 | Partial | Up to eight independent forces, simultaneous loads, a side case and two F1 variations. Distributed torque, pressure, gravity and user-specified symmetry remain open. |
+| 19 | Available within limits | STL and 3MF downloads check shell, winding, edge and vertex topology, crossings between faces without shared vertices, and thin spots. Local thinning can fall between probes. |
+| 20 | Experiment | Two-level preconditioning reduced iterations but cost more with setup. The production solver stays unchanged. |
+| 21 | Available | Optional coarse start followed by full-grid optimization and verification. |
+| 22 | Available | Mass with density, movement, iteration time estimates and early stopping. |
+| 23 | Available | The example and guide explain the metrics and limitations. |
+
+### Evidence for this release
+
+The bore fixture lost 6,766 mm³ when trimmed. Movement rose from 0.003720 to 0.003819 mm. The cut part reached 1.604 MPa peak von Mises stress. Bambu Studio imported both 14,334-triangle exports without reporting a repair. This is one slicer fixture.
+
+The [layer filter](tests/layers.cjs) uses the support relation in [Langelaar, equations 1 and 2](https://link.springer.com/article/10.1007/s00158-016-1522-2), with exact min and max and equal sensitivity shares at ties. The cell-center stencil uses only the cell below for angles under 45°. On the +Z beam the area past the limit fell from 4,073 to 2,170 mm² while movement rose from 0.00857 to 0.00983 mm. Other orientations can perform worse.
+
+The [three-surface check](tests/projections.js) draws on [Wang, Lazarov and Sigmund](https://orbit.dtu.dk/en/publications/on-projection-methods-convergence-and-robust-formulations-in-topo/). It screens each candidate at the nominal contour level and at ±0.05. Only the nominal surface must match the material target. This screen does not implement a full worst-case optimization over manufacturing errors.
+
+The [layer stress tests](tests/fields.js) check tractions recovered from the stress tensor at integration points. The normal component counts only tension. Shear is the magnitude of the two tangential components. See the [MIT notes on stress](https://web.mit.edu/course/3/3.11/www/modules/eq.pdf). Separate peak ratios omit combined failure and differences in stiffness between orientations.
+
+## Earlier review
+
+This pass starts at [c353047](https://github.com/YouAddRed/forma-topology/tree/c353047). The user priorities were 2, 10, 11, 12 and 16. [Reproduce the checks](TESTING.md) or [pick up the next work](CHECKPOINT.md). Results below are numerical or software checks. There has been no physical print or load test.
 
 ## Solid beam check
 
@@ -56,7 +98,7 @@ The [offline browser test](tests/export.py) widens the square opening in [Bore.s
 
 ## Earlier audit of efficiency, rib clearance and curved walls
 
-This audit compares the new solver with [0aa534a](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/0aa534a). The checks target the search, imported geometry, rib paths and manufacturing estimates. They use simulated loads and do not establish safe loads for physical parts.
+This audit compares the new solver with [0aa534a](https://github.com/YouAddRed/forma-topology/tree/0aa534a). The checks target the search, imported geometry, rib paths and manufacturing estimates. They use simulated loads and do not establish safe loads for physical parts.
 
 ## Where the extra trials helped
 
@@ -91,7 +133,7 @@ Run `node tests/check.cjs walls` to verify plate thicknesses of 0.8, 1, 1.2 and 
 
 # Solver audit for the 0.1% selection rule
 
-The comparison starts from [37441dc](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/37441dc). Forma runs a finite search on a grid. The score gap compares valid shapes from that study. Grid resolution, load placement and the material model still affect the result.
+The comparison starts from [37441dc](https://github.com/YouAddRed/forma-topology/tree/37441dc). Forma runs a finite search on a grid. The score gap compares valid shapes from that study. Grid resolution, load placement and the material model still affect the result.
 
 ## Where quality was lost
 
@@ -118,7 +160,7 @@ The selected design had the lowest cost of 29 valid shapes from 31 attempts. A h
 
 The page reads an STL or a preset, samples it on a grid and puts forces on the grid. A local worker solves the equations, fits curved shapes and ranks them. The page draws the result and writes the STL and report. Cloudflare serves one static HTML file. There is no server database or login. The build uses Node's own file tools. There are no runtime packages.
 
-The findings below describe the version reviewed, before fixes. Line numbers refer to [that revision](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/209d35691182f8ecc43ee618f4ae72400f606315).
+The findings below describe the version reviewed, before fixes. Line numbers refer to [that revision](https://github.com/YouAddRed/forma-topology/tree/209d35691182f8ecc43ee618f4ae72400f606315).
 
 ## Must fix
 

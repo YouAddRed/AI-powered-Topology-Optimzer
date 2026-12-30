@@ -2172,6 +2172,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   <option value="96">96 cells · slow</option>
                 </select></label
               >
+              <div id="gridBudget" hidden>
+                <label class="row">Grid budget<select id="largeGrid">
+                  <option value="off">160,000 cells</option>
+                  <option value="on">262,144 · desktop</option>
+                </select></label>
+                <p class="note">Large solves can take several minutes and use gigabytes of memory. Start smaller on phones.</p>
+              </div>
             </div>
             <section id="forceEditor" class="group">
               <div class="row"><h3>Applied forces</h3>
@@ -2259,6 +2266,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   <option value="Auto">Auto · six sides</option>
                 </select></label>
                 <label class="row">Overhang limit (°)<input id="angle" type="number" min="1" max="75" step="any" required /></label>
+                <label class="row">Layer support<select id="layerFilter" aria-describedby="layerHint">
+                  <option value="off">Check after solving</option>
+                  <option value="on">Shape each layer</option>
+                </select></label>
+                <p id="layerHint" class="note"></p>
                 <label class="row">Wall target<select id="wallMode">
                   <option value="manual">Millimeters</option>
                   <option value="lines">Filament lines</option>
@@ -2282,6 +2294,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 <label class="row">Wall samples<select id="wallRule">
                     <option value="prefer">Prefer passing</option>
                     <option value="require">Require all to pass</option>
+                    <option value="robust">Test three shapes</option>
                   </select></label>
                 <p class="note">The solver assumes solid material. Sparse infill and weak layer bonds can change how far your print bends and where it breaks.</p>
                 <p class="note" id="wallHint">Auto can move material toward thin spots. The scan can miss small features. Check the layers in your slicer.</p>
@@ -2313,6 +2326,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 <div id="contactInfo" hidden></div>
                 <label class="row" for="patch">Point diameter<output id="patchOut"></output></label>
                 <input type="range" id="patch" min="5" max="90" />
+                <label class="row">Apply forces<select id="loadMode">
+                  <option value="together">All at once</option>
+                  <option value="separate">One at a time</option>
+                </select></label>
+                <label class="row">Vary F1 direction<select id="sweep">
+                  <option value="0">Off</option>
+                  <option value="5">±5°</option>
+                  <option value="10">±10°</option>
+                  <option value="15">±15°</option>
+                </select></label>
+                <p id="loadCaseHint" class="note" hidden></p>
                 <label class="row"
                   ><span id="secondLabel">Side case</span
                   ><select id="secondary">
@@ -2352,6 +2376,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 /></label>
                 <label class="row">Yield strength (MPa)<input id="yieldStrength" type="number" min="0.001" step="any" placeholder="Optional" /></label>
                 <p class="note">For a ductile, isotropic solid, enter the yield strength of your grade to estimate a factor against first yield. Leave blank for layered prints.</p>
+                <label class="row">Layer tension (MPa)<input id="layerTensionMPa" type="number" min="0.001" step="any" placeholder="Optional" /></label>
+                <label class="row">Layer shear (MPa)<input id="layerShearMPa" type="number" min="0.001" step="any" placeholder="Optional" /></label>
+                <p class="note">Enter measured bond strengths from your print process to compare X, Y and Z in the report. The stiffness model stays isotropic.</p>
               </div>
             </details>
             <details id="solverSettings">
@@ -2368,6 +2395,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   <option value="Auto">Auto · five curves</option>
                 </select></label>
                 <label class="row">Iterations<input type="number" min="5" max="300" step="1" id="iterations" required /></label>
+                <label class="row">Start grid<select id="coarseStart">
+                  <option value="off">Full resolution</option>
+                  <option value="on">Coarse, then refine</option>
+                </select></label>
+                <p class="note" id="coarseHint" hidden>Run the first half of the search on larger cells. This can change fine details. Final checks use the full grid.</p>
                 <label class="row">Stop when stable<select id="settle">
                   <option value="off">Run every step</option>
                   <option value="on">Stop early</option>
@@ -2595,9 +2627,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <h2 id="repairTitle">Check the STL</h2>
       <p id="repairNote" role="status"></p>
       <div id="repairPlot"><div class="sectionPlot"><canvas id="repairPreview" aria-label="Rotate the mesh to see affected triangles in red"></canvas></div>
-        <p class="note">Red marks the affected triangles. Drag to rotate.</p>
+        <p class="note" id="repairLegend"></p>
       </div>
-      <div class="row"><button id="cancelRepair">Cancel</button><button id="orientFaces">Correct winding &amp; import</button></div>
+      <div class="row"><button id="cancelRepair">Cancel</button><button id="orientFaces">Correct winding &amp; import</button>
+        <button id="fillFace" hidden>Add triangle &amp; import</button></div>
     </dialog>
     <dialog id="exportDialog" aria-labelledby="exportTitle">
       <div class="resultHead">
@@ -3381,7 +3414,7 @@ function repairSetup(c,stl,resolutions,preview=false) {
   if(blocked.field==='resolution') {
     blocked.error=stl
       ? 'No grid could represent this STL as one connected solid. Check its closed surfaces and narrow connections.'
-      : 'No grid fits this shape. Check the dimensions. The thinnest side needs three cells within the 160,000-cell budget.'
+      : 'No grid fits this shape. The thinnest side needs three cells within the selected grid budget.'
   }
   return blocked
 }
@@ -3502,7 +3535,7 @@ function brickMatrix(h, E, nu, element) {
       stiffness[a*size+b]+=h**3/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot:0)))
     }
   }
-  if(size===24) return {K:stiffness,gradients,mu}
+  if(size===24) return {K:stiffness,gradients,mu,lambda}
   const modes=[]
   for(let i=24;i<size;i++) {
     const row=stiffness.subarray(i*size,i*size+24)
@@ -3514,7 +3547,7 @@ function brickMatrix(h, E, nu, element) {
     for(let i=0;i<modes.length;i++) value+=stiffness[a*size+24+i]*modes[i][b]
     K[a*24+b]=K[b*24+a]=value
   }
-  return {K,gradients,mu,modes}
+  return {K,gradients,mu,lambda,modes}
 }
 
 function dot(a,b) {
@@ -3640,11 +3673,12 @@ class BlockSolver {
 class GridFields {
   constructor({nx,ny,nz,pitch,E,nu,active,element},fixed) {
     const sy=nx+1, sz=sy*(ny+1)
-    const {K,gradients,mu,modes}=brickMatrix(pitch,E,nu,element)
+    const {K,gradients,mu,lambda,modes}=brickMatrix(pitch,E,nu,element)
     this.modes=modes
     this.local=K
     this.gradients=gradients
     this.mu=mu
+    this.lambda=lambda
     this.active=active
     const locked=new Uint8Array(sz*(nz+1))
     for(const n of fixed) locked[n]=1
@@ -3663,7 +3697,8 @@ class GridFields {
     }
   }
 
-  fields(solutions,fill,work) {
+  fields(solutions,fill,work,out) {
+    const tension=out && [0,0,0], shear2=out && [0,0,0]
     const stress=new Float32Array(fill.length), strain=new Float32Array(fill.length)
     const energy=Float32Array.from(work,v=>Math.max(0,.5*v))
     const v=new Float64Array(3*this.gradients[0].length)
@@ -3682,6 +3717,16 @@ class GridFields {
             yz+=(y*g[2]+z*g[1])*.5
           }
           const mean=(xx+yy+zz)/3
+          if(out) {
+            // Each column of the stress tensor is the traction on one coordinate plane.
+            const normal=3*this.lambda*mean, scale=2*this.mu
+            tension[0]=Math.max(tension[0],normal+scale*xx)
+            tension[1]=Math.max(tension[1],normal+scale*yy)
+            tension[2]=Math.max(tension[2],normal+scale*zz)
+            shear2[0]=Math.max(shear2[0],xy*xy+xz*xz)
+            shear2[1]=Math.max(shear2[1],xy*xy+yz*yz)
+            shear2[2]=Math.max(shear2[2],xz*xz+yz*yz)
+          }
           xx-=mean; yy-=mean; zz-=mean
           const norm2=xx*xx+yy*yy+zz*zz+2*(xy*xy+xz*xz+yz*yz)
           peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
@@ -3696,6 +3741,10 @@ class GridFields {
       }
       stress[e]=peakStress
       strain[e]=peakStrain*1e6
+    }
+    if(out) {
+      out.tensionMPa=tension
+      out.shearMPa=shear2.map(value=>2*this.mu*Math.sqrt(value))
     }
     return {energy,stress,strain}
   }
@@ -3763,7 +3812,7 @@ class Elasticity extends BlockSolver {
   }
 
   energies(u) { return this.cells.energies(u) }
-  fields(solutions,fill,work) { return this.cells.fields(solutions,fill,work) }
+  fields(solutions,fill,work,out) { return this.cells.fields(solutions,fill,work,out) }
 
   // Pack the occupied blocks in place. Assembly always starts from the full grid layout.
   compact() {
@@ -3935,7 +3984,7 @@ function trimIslands(g,forced,sx,plane) {
   return trimmed
 }
 
-function surface(m,density,curve,fraction,trimmed=false) {
+function surface(m,density,curve,fraction,trimmed=false,projection) {
   const {nx,ny,nz,active,pitch}=m
   const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
   const field=interpolate(m,density,curve)
@@ -4016,7 +4065,8 @@ function surface(m,density,curve,fraction,trimmed=false) {
   // Leave room for Float32 vertex rounding below the material limit.
   const tolerance=target*5e-6, goal=target-2*tolerance
   let low={level:-.05},high={level:1.1}
-  for(let iter=0;iter<32;iter++){
+  if(projection!==undefined) high.level=projection
+  for(let iter=0;projection===undefined && iter<32;iter++){
     // Alternate interpolation with bisection so a nearly flat field still converges.
     let t=.5
     if(iter%2 && low.volume!==undefined && high.volume!==undefined)
@@ -4033,10 +4083,10 @@ function surface(m,density,curve,fraction,trimmed=false) {
     }
   }
   contourLevel(field,bounds,high.level,g)
-  if(m.pads?.length && trimIslands(g,bounds.forced,sx,plane) && !trimmed)
+  if(projection===undefined && m.pads?.length && trimIslands(g,bounds.forced,sx,plane) && !trimmed)
     return surface(m,density,curve,fraction,true)
   const actual=integrate(true)
-  if(!faces.length || !fitsVolume(actual,target))
+  if(!faces.length || (projection===undefined && !fitsVolume(actual,target)))
     throw Error('This surface missed the target volume. Try a finer grid or another curve.')
   const mesh={positions:new Float32Array(points),indices:new Uint32Array(faces)}
   return {mesh,fill,level:high.level,trimmed}
@@ -4173,6 +4223,41 @@ function windingRepairs(p,opposite,id) {
   return flips
 }
 
+function missingSTLFace(p,id,boundary) {
+  const [a,b,c]=boundary
+  const third=id[nextCorner(a)]===id[b] ? c : b
+  const face=[nextCorner(a),a,third]
+  const z=[0,1,2].find(k=>face.every(i=>p[3*i+k]===p[3*a+k]))
+  if(z===undefined) return
+  const x=(z+1)%3, y=(z+2)%3, plane=p[3*a+z]
+  const turn=(i,j,k)=>(p[3*j+x]-p[3*i+x])*(p[3*k+y]-p[3*i+y])-
+    (p[3*j+y]-p[3*i+y])*(p[3*k+x]-p[3*i+x])
+  const area=turn(...face), sign=Math.sign(area)
+  if(!area || !Number.isFinite(area)) return
+
+  // Only continue a flat exterior face. Bound the patch by a coplanar neighbor.
+  if(!boundary.some(i=>p[3*nextCorner(nextCorner(i))+z]===plane &&
+    sign*turn(i,nextCorner(i),nextCorner(nextCorner(i)))>=Math.abs(area))) return
+
+  // An edge of either polygon must separate them, except at shared corners.
+  const separates=(poly,other)=>poly.some((i,k)=>{
+    const j=poly[(k+1)%poly.length]
+    return other.every(v=>id[v]===id[i] || id[v]===id[j] || sign*turn(i,j,v)<0)
+  })
+  for(let i=0;i<p.length/3;i+=3) {
+    const onPlane=[]
+    for(let j=i;j<i+3;j++) {
+      const h=p[3*j+z]-plane
+      if(h*sign>0) return
+      if(!h) onPlane.push(j)
+    }
+    if(!onPlane.length) continue
+    if(onPlane.length===3 && !(turn(...onPlane)*sign>0)) return
+    if(!separates(face,onPlane) && !separates(onPlane,face)) return
+  }
+  return face
+}
+
 function checkSTLEdges(p,inspect=false) {
   const n=p.length/3
   const order=Uint32Array.from({length:n},(_,i)=>i)
@@ -4192,12 +4277,14 @@ function checkSTLEdges(p,inspect=false) {
     edges[i]=2*(Math.min(a,b)*n+Math.max(a,b))+Number(a>b)
   }
   order.sort((a,b)=>edges[a]-edges[b])
-  const bad=new Set()
-  let reversed=false
+  const bad=new Set(), boundary=[]
+  let reversed=false, nonmanifold=false
   for(let i=0;i<n;) {
     let end=i+1
     while(end<n && Math.floor(edges[order[i]]/2)===Math.floor(edges[order[end]]/2)) end++
     if(end-i!==2) {
+      if(end-i>2) nonmanifold=true
+      else if(boundary.length<4) boundary.push(order[i])
       for(let j=i;j<end;j++) bad.add(Math.floor(order[j]/3))
     } else {
       const a=order[i],b=order[i+1]
@@ -4207,7 +4294,13 @@ function checkSTLEdges(p,inspect=false) {
     }
     i=end
   }
-  if(bad.size) throw Object.assign(Error('Open or non-manifold STL. Check for gaps, holes or duplicate faces.'),{bad:[...bad]})
+  if(bad.size) {
+    const error=Error('Open or non-manifold STL. Check for gaps, holes or duplicate faces.')
+    error.bad=[...bad]
+    if(inspect && !reversed && !nonmanifold && boundary.length===3 && bad.size===3)
+      error.face=missingSTLFace(p,id,boundary)
+    throw error
+  }
   if(reversed || inspect) {
     const flips=windingRepairs(p,next,id)
     if(flips.length) throw Object.assign(Error('The STL has reversed triangles. You can correct their orientation without moving any vertices.'),{bad:flips,canOrient:true})
@@ -4243,30 +4336,50 @@ function readSTL(bytes,inspect=false) {
   return sourceTriangles(p,inspect)
 }
 
-function sourceTriangles(p,inspect) {
-  if(!p.length || p.length%9) throw Error('Choose a binary or ASCII STL with complete triangles.')
+function stlBounds(p) {
   const min=[Infinity,Infinity,Infinity], max=min.map(x=>-x)
   for(let i=0;i<p.length;i++){
     const k=i%3
     min[k]=Math.min(min[k],p[i]); max[k]=Math.max(max[k],p[i])
   }
   const dims=max.map((v,i)=>v-min[i])
-  if(!dims.every(v=>Number.isFinite(v)&&v>0)) throw Error('STL needs a finite 3D volume.')
-  const data={p,min,dims}
+  return {p,min,dims}
+}
+
+function sourceTriangles(p,inspect) {
+  if(!p.length || p.length%9) throw Error('Choose a binary or ASCII STL with complete triangles.')
+  const data=stlBounds(p)
+  if(!data.dims.every(v=>Number.isFinite(v)&&v>0)) throw Error('STL needs a finite 3D volume.')
   try {
     data.shells=checkSTLEdges(p,inspect)
   } catch(error) {
     if(error.bad) error.part=data
+    if(error.face) {
+      const copy=new p.constructor(p.length+9)
+      copy.set(p)
+      error.face.forEach((v,i)=>copy.set(p.subarray(3*v,3*v+3),p.length+3*i))
+      try {
+        if(!checkSTLEdges(copy,true)) error.patched={...data,p:copy,shells:null}
+      } catch {
+        // Keep the original diagnosis if the patch fails the closed-shell checks.
+      }
+    }
     throw error
   }
   return data
 }
 
-function voxelize({p,min,dims,shells},resolution){
+function checkDesignSize(cells,largeGrid) {
+  if(cells>262144) throw Error('This grid exceeds 262,144 cells. Choose a coarser grid.')
+  if(cells>160000 && largeGrid!==true)
+    throw Error('This grid exceeds 160,000 cells. Choose a coarser grid or enable the larger desktop grid.')
+}
+
+function voxelize({p,min,dims,shells},resolution,largeGrid){
   const pitch=Math.max(...dims)/resolution
   const [nx,ny,nz]=dims.map(v=>Math.round(v/pitch))
   if(Math.min(nx,ny,nz)<3) throw Error('This part is too thin for the grid. Try more cells or a thicker solid.')
-  if(nx*ny*nz>160000) throw Error('This grid has more than 160,000 cells. Choose a coarser grid.')
+  checkDesignSize(nx*ny*nz,largeGrid)
   const rows=Array.from({length:ny*nz},()=>[]), active=new Uint8Array(nx*ny*nz)
   const bodies=shells && components(shells.count)
   const v=new Float64Array(9)
@@ -4367,6 +4480,64 @@ function matchesSourceHit(part,{sourceHit,anchorMM,face}) {
 
 // Axis and sign of the part direction that points up from the build plate.
 const buildAxes={'+Z':[2,1],'-Z':[2,-1],'+Y':[1,1],'-Y':[1,-1],'+X':[0,1],'-X':[0,-1]}
+
+// Langelaar (2017), equations 1–2, doi:10.1007/s00158-016-1522-2.
+// Store the previous-layer neighbors in bed-to-top order for repeated OC trials.
+function layerFilter(m,{direction,angle}) {
+  const [k,sign]=buildAxes[direction],u=(k+1)%3,v=(k+2)%3
+  const size=[m.nx,m.ny,m.nz],stride=[1,m.nx,m.nx*m.ny]
+  const reach=Math.tan(angle*Math.PI/180),range=Math.floor(reach+1e-9)
+  const offsets=[]
+  for(let j=-range;j<=range;j++) for(let i=-range;i<=range;i++)
+    if(i*i+j*j<=reach*reach+1e-9) offsets.push([i,j,i*stride[u]+j*stride[v]-sign*stride[k]])
+  const n=m.active.length, cells=new Int32Array(n), rows=new Int32Array(n+1), below=new Int32Array(n*offsets.length)
+  let count=0,t=0,started=false
+  for(let level=0;level<size[k];level++){
+    const z=sign>0?level:size[k]-1-level
+    let occupied=false
+    for(let y=0;y<size[v];y++) for(let x=0;x<size[u];x++){
+      const cell=z*stride[k]+x*stride[u]+y*stride[v]
+      if(!m.active[cell]) continue
+      occupied=true
+      if(!started || m.keep[cell]) continue
+      cells[count]=cell
+      for(const [i,j,shift] of offsets){
+        if(x+i<0 || x+i>=size[u] || y+j<0 || y+j>=size[v]) continue
+        if(m.active[cell+shift]) below[t++]=cell+shift
+      }
+      rows[++count]=t
+    }
+    started ||= occupied
+  }
+  function support(printed,row) {
+    let max=0
+    for(let j=rows[row];j<rows[row+1];j++) max=Math.max(max,printed[below[j]])
+    return max
+  }
+  function project(density,printed=density.slice(),partial=false) {
+    for(let i=0;i<n;i++) printed[i]=!m.active[i]?0:m.keep[i]?1:density[i]
+    for(let r=0;r<count;r++){
+      const i=cells[r], limit=support(printed,r)
+      if(printed[i]>limit) printed[i]=partial ? printed[i]-.3*(printed[i]-limit) : limit
+    }
+    return printed
+  }
+  // Exact min/max. At ties split the adjoint equally between the active branches.
+  function backward(density,printed,gradient) {
+    for(let r=count-1;r>=0;r--){
+      const i=cells[r], limit=support(printed,r)
+      if(density[i]<limit) continue
+      const passed=gradient[i]*(density[i]===limit ? .5 : 1)
+      gradient[i]-=passed
+      let ties=0
+      for(let j=rows[r];j<rows[r+1];j++) if(printed[below[j]]===limit) ties++
+      for(let j=rows[r];j<rows[r+1];j++) if(printed[below[j]]===limit) gradient[below[j]]+=passed/ties
+    }
+    for(let i=0;i<n;i++) if(!m.active[i] || m.keep[i]) gradient[i]=0
+    return gradient
+  }
+  return {axis:k,project,backward}
+}
 
 function buildBounds(p){
   const min=[Infinity,Infinity,Infinity],max=min.map(x=>-x)
@@ -4938,17 +5109,273 @@ function reserveRegions(grid,keep,regions) {
   return {active,stock,empty,reserved,available,maxPercent}
 }
 
+// Run on the validated, indexed export surface. The same tree culls face pairs
+// for self-intersection and short inward rays for the thickness screen.
+function inspectExport({positions:p,indices:f},wall) {
+  const count=f.length/3, order=new Uint32Array(count)
+  const center=new Float64Array(f.length), normal=new Float64Array(f.length)
+  const low=new Float64Array(f.length), high=new Float64Array(f.length)
+  for(let i=0;i<f.length;i+=3) {
+    order[i/3]=i
+    const a=3*f[i],b=3*f[i+1],c=3*f[i+2]
+    for(let d=0;d<3;d++) {
+      const u=(d+1)%3,v=(d+2)%3
+      normal[i+d]=(p[b+u]-p[a+u])*(p[c+v]-p[a+v])-(p[b+v]-p[a+v])*(p[c+u]-p[a+u])
+      center[i+d]=(p[a+d]+p[b+d]+p[c+d])/3
+      low[i+d]=Math.min(p[a+d],p[b+d],p[c+d])
+      high[i+d]=Math.max(p[a+d],p[b+d],p[c+d])
+    }
+    const length=Math.hypot(normal[i],normal[i+1],normal[i+2])
+    for(let d=0;d<3;d++) normal[i+d]/=length
+  }
+
+  function build(start,end) {
+    const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity]
+    for(let k=start;k<end;k++) {
+      const i=order[k]
+      for(let d=0;d<3;d++) {
+        lo[d]=Math.min(lo[d],low[i+d])
+        hi[d]=Math.max(hi[d],high[i+d])
+      }
+    }
+    const node={lo,hi,start,end}
+    if(end-start<=6) return node
+    let axis=0
+    for(let d=1;d<3;d++) if(hi[d]-lo[d]>hi[axis]-lo[axis]) axis=d
+    const split=(lo[axis]+hi[axis])/2
+    let mid=start
+    for(let k=start;k<end;k++) {
+      const i=order[k]
+      if(center[i+axis]<split) {
+        order[k]=order[mid]
+        order[mid++]=i
+      }
+    }
+    // Bound recursion even for long triangles or coincident centers.
+    if(Math.min(mid-start,end-mid)<(end-start)/8) {
+      order.subarray(start,end).sort((a,b)=>center[a+axis]-center[b+axis])
+      mid=(start+end)>>>1
+    }
+    node.left=build(start,mid)
+    node.right=build(mid,end)
+    return node
+  }
+  const root=build(0,count)
+  const epsilon=64*Number.EPSILON*Math.max(1,...root.hi.map((x,d)=>x-root.lo[d]))
+
+  // Project relative to one vertex to preserve precision after translation.
+  function separated(i,j,x,y,z) {
+    const a=3*f[i]
+    let minA=0,maxA=0,minB=Infinity,maxB=-Infinity
+    for(let k=0;k<3;k++) {
+      const b=3*f[i+k],c=3*f[j+k]
+      const u=(p[b]-p[a])*x+(p[b+1]-p[a+1])*y+(p[b+2]-p[a+2])*z
+      const v=(p[c]-p[a])*x+(p[c+1]-p[a+1])*y+(p[c+2]-p[a+2])*z
+      minA=Math.min(minA,u)
+      maxA=Math.max(maxA,u)
+      minB=Math.min(minB,v)
+      maxB=Math.max(maxB,v)
+    }
+    const tolerance=epsilon*(Math.abs(x)+Math.abs(y)+Math.abs(z))
+    return maxA+tolerance<minB || maxB+tolerance<minA
+  }
+
+  function intersects(i,j) {
+    for(let d=0;d<3;d++) {
+      if(high[i+d]<low[j+d] || high[j+d]<low[i+d]) return false
+      if(f[i+d]===f[j] || f[i+d]===f[j+1] || f[i+d]===f[j+2]) return false
+    }
+    // Separating axes are the face normals and all pairs of crossed edges.
+    // Coplanar pairs also need the in-plane perpendicular to each edge.
+    const x=normal[i],y=normal[i+1],z=normal[i+2]
+    if(separated(i,j,x,y,z) || separated(i,j,normal[j],normal[j+1],normal[j+2])) return false
+    const parallel=Math.abs(x*normal[j]+y*normal[j+1]+z*normal[j+2])>1-1e-10
+    for(let k=0;k<3;k++) {
+      const a=3*f[i+k],b=3*f[i+(k+1)%3]
+      const u=p[b]-p[a],v=p[b+1]-p[a+1],w=p[b+2]-p[a+2]
+      if(parallel && separated(i,j,v*z-w*y,w*x-u*z,u*y-v*x)) return false
+      for(let l=0;l<3;l++) {
+        const c=3*f[j+l],d=3*f[j+(l+1)%3]
+        const r=p[d]-p[c],s=p[d+1]-p[c+1],t=p[d+2]-p[c+2]
+        if(parallel && !k && separated(i,j,s*z-t*y,t*x-r*z,r*y-s*x)) return false
+        if(separated(i,j,v*t-w*s,w*r-u*t,u*s-v*r)) return false
+      }
+    }
+    return true
+  }
+
+  function check(i,node) {
+    for(let d=0;d<3;d++) if(high[i+d]<node.lo[d] || low[i+d]>node.hi[d]) return
+    if(node.left) {
+      check(i,node.left)
+      check(i,node.right)
+    } else for(let k=node.start;k<node.end;k++) {
+      const j=order[k]
+      if(i<j && intersects(i,j))
+        throw Error('The export surface has a self-intersection between faces '+(i/3+1)+' and '+(j/3+1)+'.')
+    }
+  }
+
+  // Use the first exit, including oblique hits that block a ray from
+  // continuing across a gap to a different wall.
+  let nearest,alignment
+  function intersectRayTriangle(i,j) {
+    if(i===j) return
+    const x=-normal[i],y=-normal[i+1],z=-normal[i+2]
+    const cosine=x*normal[j]+y*normal[j+1]+z*normal[j+2]
+    if(cosine<=1e-12) return
+    const a=3*f[j],b=3*f[j+1],c=3*f[j+2]
+    const bx=p[b]-p[a],by=p[b+1]-p[a+1],bz=p[b+2]-p[a+2]
+    const cx=p[c]-p[a],cy=p[c+1]-p[a+1],cz=p[c+2]-p[a+2]
+    const hx=y*cz-z*cy,hy=z*cx-x*cz,hz=x*cy-y*cx
+    const det=bx*hx+by*hy+bz*hz
+    if(!det) return
+    const sx=center[i]-p[a],sy=center[i+1]-p[a+1],sz=center[i+2]-p[a+2]
+    const u=(sx*hx+sy*hy+sz*hz)/det
+    if(u < -1e-9 || u > 1+1e-9) return
+    const qx=sy*bz-sz*by,qy=sz*bx-sx*bz,qz=sx*by-sy*bx
+    const v=(x*qx+y*qy+z*qz)/det
+    if(v < -1e-9 || u+v > 1+1e-9) return
+    const distance=(cx*qx+cy*qy+cz*qz)/det
+    if(distance>epsilon && distance<=nearest+epsilon) {
+      alignment=distance<nearest-epsilon ? cosine : Math.max(alignment,cosine)
+      nearest=Math.min(nearest,distance)
+    }
+  }
+
+  function probe(i,node) {
+    let from=0,to=nearest+epsilon
+    for(let d=0;d<3;d++) {
+      const origin=center[i+d],dir=-normal[i+d]
+      const a=node.lo[d]-epsilon-origin,b=node.hi[d]+epsilon-origin
+      if(!dir) {
+        if(a>0 || b<0) return
+      } else {
+        from=Math.max(from,(dir>0?a:b)/dir)
+        to=Math.min(to,(dir>0?b:a)/dir)
+        if(from>to) return
+      }
+    }
+    if(node.left) {
+      probe(i,node.left)
+      probe(i,node.right)
+    } else for(let k=node.start;k<node.end;k++) intersectRayTriangle(i,order[k])
+  }
+
+  let thin=0,minimum=Infinity
+  for(let i=0;i<f.length;i+=3) {
+    check(i,root)
+    nearest=wall
+    alignment=0
+    probe(i,root)
+    if(alignment>=.9 && nearest<wall*(1-1e-6)) {
+      thin++
+      minimum=Math.min(minimum,nearest)
+    }
+  }
+  return {probes:count,thin,minimum:thin ? minimum : null}
+}
+
+'use strict'
+
+function coarseModel(m) {
+  const [nx,ny,nz]=[m.nx,m.ny,m.nz].map(n=>Math.ceil(n/2))
+  if(Math.min(nx,ny,nz)<3) throw Error('The coarse grid would be under three cells thick.')
+  const active=new Uint8Array(nx*ny*nz),keep=new Uint8Array(active.length)
+  const parent=new Int32Array(m.active.length)
+  for(let i=0;i<m.active.length;i++) if(m.active[i]) {
+    const j=((i%m.nx)>>1)+nx*((Math.floor(i/m.nx)%m.ny>>1)+ny*(Math.floor(i/(m.nx*m.ny))>>1))
+    parent[i]=j
+    active[j]=1
+    if(m.keep[i]) keep[j]=1
+  }
+  const sy=nx+1,sz=sy*(ny+1),count=sz*(nz+1)
+  const fx=m.nx+1,fy=m.ny+1
+  const point=i=>[i%fx,Math.floor(i/fx)%fy,Math.floor(i/(fx*fy))]
+  const locked=new Set()
+  for(const i of m.fixed) {
+    const [x,y,z]=point(i).map(v=>Math.round(v/2))
+    locked.add(x+sy*y+sz*z)
+  }
+  const forces=m.forces.map(f=>{
+    const out=new Float64Array(3*count)
+    for(let i=0;i<f.length/3;i++) {
+      if(!(f[3*i] || f[3*i+1] || f[3*i+2])) continue
+      const [x,y,z]=point(i)
+      const base=(x>>1)+sy*(y>>1)+sz*(z>>1)
+      const copies=1<<((x&1)+(y&1)+(z&1))
+      for(let a=0;a<=(x&1);a++) for(let b=0;b<=(y&1);b++) for(let c=0;c<=(z&1);c++) {
+        const node=base+a+b*sy+c*sz
+        if(locked.has(node)) throw Error('A load overlaps a support on the coarse grid.')
+        for(let d=0;d<3;d++) out[3*node+d]+=f[3*i+d]/copies
+      }
+    }
+    if(!out.some(Boolean)) throw Error('A load case cancels on the coarse grid.')
+    return out
+  })
+  const total=active.reduce((a,b)=>a+b,0),pinned=keep.reduce((a,b)=>a+b,0)
+  return {nx,ny,nz,active,keep,parent,forces,total,pinned,fixed:[...locked],pitch:2*m.pitch,E:m.E,nu:m.nu,element:m.element}
+}
+
+function coarseSearch(fine,c,target,steps,progress) {
+  const m=coarseModel(fine)
+  const layers=c.build?.layerFilter ? layerFilter(m,c.build) : null
+  const usable=layers ? layers.project(m.active).reduce((a,b)=>a+b,0) : m.total
+  const amount=target*m.total/(fine.available ?? fine.total)
+  if(amount<=m.pinned || amount>=usable) throw Error('The coarser grid cannot fit the reserved material.')
+  const free=(amount-m.pinned)/(usable-m.pinned)
+  let raw=Float64Array.from(m.active,(v,i)=>m.keep[i]?1:v*free)
+  const filter=filterTable(m,smoothingRadius(m))
+  const fe=new Elasticity(m,m.fixed)
+  const u=m.forces.map(f=>new Float64Array(f.length))
+  const stiffness=new Float64Array(raw.length),energy=new Float64Array(raw.length)
+  const expand=values=>Float64Array.from(fine.active,(v,i)=>fine.keep[i]?1:v*values[m.parent[i]])
+  for(let iter=1;iter<=steps;iter++) {
+    const rho=layers ? layers.project(raw) : raw
+    for(let i=0;i<rho.length;i++) stiffness[i]=m.active[i]*(.0001+.9999*rho[i]**3)
+    fe.assemble(stiffness)
+    energy.fill(0)
+    let compliance=0,residual=0
+    for(const [k,f] of m.forces.entries()) {
+      const solved=fe.solve(f,u[k],5e-4,1600)
+      const work=fe.energies(u[k])
+      for(let i=0;i<energy.length;i++) energy[i]+=work[i]
+      compliance+=solved.compliance
+      residual=Math.max(residual,solved.residual)
+    }
+    raw=update(m,filter,raw,energy,amount,layers,rho)
+    progress({stage:'density',iter,coarse:true,compliance,residual,searchCells:m.total,
+      volume:rho.reduce((a,b)=>a+b,0)/m.total},()=>expand(rho))
+  }
+  return expand(raw)
+}
+
+function fitSeed(m,values,target,layers,region) {
+  if(region) for(let i=0;i<values.length;i++) values[i]=values[region.source[region.fold[i]]]
+  const raw=new Float64Array(values.length),printed=layers && new Float64Array(values.length)
+  let low=-1,high=1
+  for(let pass=0;pass<28;pass++) {
+    const shift=(low+high)/2
+    for(let i=0;i<values.length;i++)
+      raw[i]=m.keep[i]?1:m.active[i]*clamp(values[i]+shift,.01,1)
+    const sum=(layers ? layers.project(raw,printed) : raw).reduce((a,b)=>a+b,0)
+    if(sum>target) high=shift
+    else low=shift
+  }
+  return raw
+}
+
 'use strict'
 
 const defaults={resolution:48, dimensions:[144,36,66], support:'wall', face:'+X', u:.5,v:.5,
   force:200, direction:'-Z', secondary:0, E:69000, nu:.33, fraction:.23, radius:1.55,
   iterations:45, curve:'Auto', patch:.26}
 
-function rectangular(dimensions,resolution){
+function rectangular(dimensions,resolution,largeGrid){
   const pitch=Math.max(...dimensions)/resolution
   const [nx,ny,nz]=dimensions.map(x=>Math.round(x/pitch))
   if(Math.min(nx,ny,nz)<3) throw Error('The grid needs at least three cells across the thinnest side. Choose a finer grid.')
-  if(nx*ny*nz>160000) throw Error('This grid has more than 160,000 cells. Choose a coarser grid.')
+  checkDesignSize(nx*ny*nz,largeGrid)
   return {nx,ny,nz,pitch,active:new Uint8Array(nx*ny*nz).fill(1)}
 }
 
@@ -4999,7 +5426,7 @@ function traceContacts(m,fill) {
 }
 
 function designGrid(c,stl) {
-  const grid=stl?voxelize(stl,c.resolution):rectangular(c.dimensions,c.resolution)
+  const grid=stl?voxelize(stl,c.resolution,c.largeGrid):rectangular(c.dimensions,c.resolution,c.largeGrid)
   grid.total=checkConnected(grid)
   return grid
 }
@@ -5184,8 +5611,10 @@ function applyContacts(grid,c,sourcePads) {
     for(const {i,pos} of patchCells(grid,{cell,face},c.patch,center,reachSquared))
       addFace(i,pos,axis,positive,load)
   }
-  const forces=[new Float64Array(3*nodes)]
-  const sums=loads.length>1 ? new Float64Array(3*nodes) : null
+  const separate=c.separate===true
+  if(separate && loads.length>8) throw Error('Test up to eight forces separately or switch to simultaneous forces.')
+  const forces=Array.from({length:separate ? Math.max(1,loads.length) : 1},()=>new Float64Array(3*nodes))
+  const sums=!separate && loads.length>1 ? new Float64Array(3*nodes) : null
   let issue,side
   function distribute({weights,count},vector,f,absolute) {
     for(const [node,weight] of weights) {
@@ -5208,7 +5637,7 @@ function applyContacts(grid,c,sourcePads) {
       (target.paint!==undefined?'Paint':'Place')+' F'+(index+1)+' on an exposed face.'
     else {
       for(let d=0;d<3;d++) load.center[d]/=load.count
-      distribute(load,load.vector,forces[0],sums)
+      distribute(load,load.vector,forces[separate?index:0],sums)
     }
     if(!validForce(load.vector))
       issue='Set F'+(index+1)+' between 0.01 and 100,000,000 N.'
@@ -5238,15 +5667,33 @@ function applyContacts(grid,c,sourcePads) {
   if(!sourcePads && !issue && !searchMaterial(c) && (c.fraction*100<minPercent-1e-8 || c.fraction>maxPercent/100 ||
      !Number.isFinite(c.fraction) || Math.abs(c.fraction*100-Math.round(c.fraction*100))>1e-8))
     goalIssue='Enter a whole percentage from '+minPercent+' to '+maxPercent+'. Reserved cells need enough material to stay solid.'
-  if(c.secondary>0 && loads.length) {
+  const extraCases=[]
+  if((c.secondary>0 || c.sweep) && loads.length) {
     const [x,y,z]=loads[0].vector.map(Math.abs)
     side=y>Math.max(x,z)?0:1
-    const lateral=[0,0,0]
-    lateral[side]=loads[0].magnitude*c.secondary
-    forces.push(new Float64Array(3*nodes))
-    distribute(loads[0],lateral,forces[1])
+    const {vector,magnitude}=loads[0]
+    function extra(label,v) {
+      const f=new Float64Array(3*nodes)
+      distribute(loads[0],v,f)
+      forces.push(f)
+      extraCases.push({label,vector:v,magnitude:Math.hypot(...v)})
+    }
+    if(c.secondary>0) {
+      const lateral=[0,0,0]
+      lateral[side]=magnitude*c.secondary
+      extra('Separate side load',lateral)
+    }
+    if(c.sweep && validForce(vector)) {
+      if(![5,10,15].includes(c.sweep)) throw Error('Choose a valid F1 direction change.')
+      const radians=c.sweep*Math.PI/180
+      const unit=vector.map(v=>v/magnitude)
+      const tangent=unit.map((v,i)=>Number(i===side)-unit[side]*v)
+      const scale=magnitude*Math.sin(radians)/Math.hypot(...tangent)
+      for(const sign of [-1,1]) extra('F1 '+c.sweep+(sign>0?'° toward +':'° away from +')+'XYZ'[side],
+        vector.map((v,i)=>v*Math.cos(radians)+sign*tangent[i]*scale))
+    }
   }
-  return {...grid,...space,element:c.element,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,E:c.E,nu:c.nu}
+  return {...grid,...space,element:c.element,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,separate,extraCases,E:c.E,nu:c.nu}
 }
 
 function searchMaterial(c) {
@@ -5277,6 +5724,15 @@ function patchMotion(load,u) {
   return motion/(4*load.count*load.magnitude)
 }
 
+function solvedCase(m,k,solved,u) {
+  const extra=m.extraCases?.[k-(m.separate ? m.loads.length : 1)]
+  const motions=extra ? [solved.compliance/extra.magnitude] :
+    m.separate ? [patchMotion(m.loads[k],u)] : m.loads.map(load=>patchMotion(load,u))
+  const result={...solved,motions,deflection:Math.max(...motions.map(Math.abs))}
+  if(extra) Object.assign(result,{label:extra.label,vector:extra.vector})
+  return result
+}
+
 function filterTable(m,radius) {
   const {nx,ny,nz,active,keep}=m, n=active.length
   const offsets=[], r=Math.ceil(radius)-1
@@ -5304,18 +5760,29 @@ function filterTable(m,radius) {
 }
 
 // Sensitivity filtering and a move-limited optimality criteria update at fixed volume.
-function update(m,filter,rho,energy,target) {
+function update(m,filter,rho,energy,target,layers,printed) {
   const {rows,col,val}=filter, {active,keep}=m
   const next=new Float64Array(rho.length), factor=new Float64Array(rho.length)
+  const work=layers && layers.backward(rho,printed,Float64Array.from(energy,(e,i)=>printed[i]**2*e))
+  const volume=layers && layers.backward(rho,printed,new Float64Array(rho.length).fill(1))
+  const trial=layers && new Float64Array(rho.length)
   let high=0
   for(let i=0;i<rho.length;i++) if(active[i] && !keep[i]){
-    let sum=0
+    let sum=0, mass=layers ? 0 : 1
     for(let k=rows[i];k<rows[i+1];k++) {
       const j=col[k]
-      sum+=val[k]*rho[j]**3*energy[j]
+      if(layers) {
+        sum+=val[k]*rho[j]*work[j]
+        mass+=val[k]*volume[j]
+      } else sum+=val[k]*rho[j]**3*energy[j]
     }
-    factor[i]=Math.sqrt(Math.max(0,sum*rho[i]))
+    factor[i]=mass ? Math.sqrt(Math.max(0,sum*rho[i]/mass)) : 0
     high=Math.max(high,factor[i])
+  }
+  if(layers) {
+    // A capped cell can have zero gradient now but become useful when its support grows.
+    high=high || 1
+    for(let i=0;i<factor.length;i++) factor[i]=Math.max(factor[i],high*1e-9)
   }
   let low=0
   high*=1001
@@ -5326,6 +5793,7 @@ function update(m,filter,rho,energy,target) {
       next[i]=keep[i]?1:clamp(factor[i]/lambda,Math.max(.01,rho[i]-.18),Math.min(1,rho[i]+.18))
       sum+=next[i]
     }
+    if(layers) sum=layers.project(next,trial).reduce((a,b)=>a+b,0)
     if(Math.abs(sum-target)<1e-8*target) break
     if(sum>target) low=lambda
     else high=lambda
@@ -5333,38 +5801,10 @@ function update(m,filter,rho,energy,target) {
   return next
 }
 
-const buildDefaults={direction:'Auto',angle:45,wall:1.2,stand:false}
+const buildDefaults={direction:'Auto',angle:45,wall:1.2,stand:false,layerFilter:false}
 
 function supportTrial(m,density,direction,angle) {
-  const [k,sign]=buildAxes[direction],u=(k+1)%3,v=(k+2)%3
-  const size=[m.nx,m.ny,m.nz],stride=[1,m.nx,m.nx*m.ny]
-  const reach=Math.tan(angle*Math.PI/180),range=Math.floor(reach+1e-9)
-  const offsets=[]
-  for(let j=-range;j<=range;j++) for(let i=-range;i<=range;i++)
-    if(i*i+j*j<=reach*reach+1e-9) offsets.push([i,j,i*stride[u]+j*stride[v]-sign*stride[k]])
-  const adjusted=density.slice()
-  // An imported mesh can leave empty grid slices below its first occupied layer.
-  let started=false
-  for(let level=0;level<size[k];level++){
-    const z=sign>0?level:size[k]-1-level
-    let occupied=false
-    for(let y=0;y<size[v];y++) for(let x=0;x<size[u];x++){
-      const cell=z*stride[k]+x*stride[u]+y*stride[v]
-      if(!m.active[cell]) continue
-      occupied=true
-      if(!started || m.keep[cell]) continue
-      let support=0
-      for(const [i,j,shift] of offsets){
-        if(x+i<0 || x+i>=size[u] || y+j<0 || y+j>=size[v]) continue
-        support=Math.max(support,adjusted[cell+shift])
-        if(support>=density[cell]) break
-      }
-      // A partial step leaves room for bridges. The new contour must pass a fresh solve.
-      adjusted[cell]-=.3*Math.max(0,density[cell]-support)
-    }
-    started ||= occupied
-  }
-  return adjusted
+  return layerFilter(m,{direction,angle}).project(density,density.slice(),true)
 }
 
 function wallReinforcement(m,mesh,wall,{rows,col,val}) {
@@ -5402,7 +5842,7 @@ function printOrder(a,b) {
 
 // A mirror is usable only when the material, constraints and every load case agree.
 // Even cell counts put the symmetry plane on a layer of nodes.
-function mirrorRegion(m) {
+function mirrorRegion(m,buildAxis) {
   const size=[m.nx,m.ny,m.nz], nodes=size.map(n=>n+1)
   const fixed=new Uint8Array(nodes[0]*nodes[1]*nodes[2])
   for(const i of m.fixed) fixed[i]=1
@@ -5424,7 +5864,7 @@ function mirrorRegion(m) {
     }
     return true
   }
-  const axes=[0,1,2].filter(symmetric)
+  const axes=[0,1,2].filter(d=>d!==buildAxis && symmetric(d))
   if(!axes.length) return null
   const copies=2**axes.length, half=size.slice()
   for(const d of axes) half[d]/=2
@@ -5459,11 +5899,23 @@ function mirrorRegion(m) {
   return {fe,source,fold,forces,copies,u:forces.map(f=>new Float64Array(f.length))}
 }
 
+function requiredWalls(mesh,wall) {
+  const sample=wallCheck(mesh,wall)
+  if(!sample.tested || sample.thin) return sample
+  const faces=inspectExport(mesh,wall)
+  if(faces.thin) {
+    sample.thin=faces.thin
+    sample.tested+=faces.probes
+    sample.minimum=Math.min(sample.minimum,faces.minimum)
+  }
+  return sample
+}
+
 function findPassingWallThickness(mesh,sample) {
   for(let scan=0;scan<3 && sample.tested && sample.thin;scan++) {
     const wall=Math.floor(sample.minimum*100)/100
     if(!(wall>=.01 && wall<sample.wall)) return
-    sample=wallCheck(mesh,wall)
+    sample=requiredWalls(mesh,wall)
     if(sample.tested && !sample.thin) return wall
   }
 }
@@ -5475,15 +5927,40 @@ function optimize(m,c,report=()=>{},offer=false) {
     if(!(Number.isFinite(angle) && angle>=1 && angle<=75 && wall>0 && Number.isFinite(wall) &&
         (direction==='Auto' || Object.hasOwn(buildAxes,direction))))
       throw Error('Check the print direction, overhang angle and wall target.')
+    if(c.build.layerFilter===true && direction==='Auto')
+      throw Error('Choose a print direction to use the layer filter.')
   }
   const targets=materialTargets(m,c), seed=targets[0]
-  let fe=new Elasticity(m,m.fixed)
   const n=m.active.length, target=seed*m.total
+  const history=[],frames=[]
+  const checkpoints=new Set([2])
+  for(let i=0;i<=12;i++) checkpoints.add(1+Math.round((c.iterations-1)*(i/12)**2))
+  let start,coarseSteps=0,coarseReason
+  if(c.coarseStart) {
+    try {
+      start=coarseSearch(m,c,target,Math.floor(c.iterations/2),(step,expand)=>{
+        history.push(step.compliance)
+        if(checkpoints.has(step.iter)) frames.push({iter:step.iter,values:Uint8Array.from(expand(),d=>Math.round(d*255))})
+        report(step)
+      })
+      coarseSteps=history.length
+    } catch(error) {
+      if(error instanceof TypeError || error instanceof ReferenceError) throw error
+      history.length=frames.length=0
+      coarseReason=error.message
+      report({stage:'restart',reason:coarseReason})
+    }
+  }
+  let fe=new Elasticity(m,m.fixed)
   const filter=filterTable(m,c.radius)
   const u=m.forces.map(f=>new Float64Array(f.length))
   const stiffness=new Float64Array(n),energy=new Float64Array(n)
-  let rho=Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*(target-m.pinned)/((m.available ?? m.total)-m.pinned))
-  const region=c.resolution>=48 ? mirrorRegion(m) : null
+  const layers=c.build?.layerFilter===true ? layerFilter(m,c.build) : null
+  const reachable=layers ? layers.project(m.active).reduce((a,b)=>a+b,0) : m.available ?? m.total
+  const initial=Math.min(1,(target-m.pinned)/(reachable-m.pinned))
+  const region=c.resolution>=48 ? mirrorRegion(m,layers?.axis) : null
+  let blueprint=start ? fitSeed(m,start,target,layers,region) : Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*initial)
+  let rho=layers ? layers.project(blueprint) : blueprint
   const searchCells=(m.available ?? m.total)/(region?.copies ?? 1)
   const capacity=Math.max(1,c.resolution/48)
   function evaluate(frac,final,phase){
@@ -5512,30 +5989,27 @@ function optimize(m,c,report=()=>{},offer=false) {
       const e=solver.energies(displacement)
       for(let i=0;i<n;i++) energy[i]+=e[part ? part.fold[i] : i]
       if(final) {
-        const motions=k?[solved.compliance/(m.loads[0].magnitude*c.secondary)]:m.loads.map(load=>patchMotion(load,u[k]))
-        cases.push({...solved,motions,deflection:Math.max(...motions.map(Math.abs))})
+        cases.push(solvedCase(m,k,solved,u[k]))
       }
     }
     return {compliance,residual,cases}
   }
-  function redistribute(density,work,amount) {
-    const next=update(m,filter,density,work,amount)
+  function redistribute(raw,density,work,amount) {
+    const next=update(m,filter,raw,work,amount,layers,density)
     // Mirrored filter rows sum in opposite orders. Keep the two sides identical.
     if(region) for(let i=0;i<n;i++) next[i]=next[region.source[region.fold[i]]]
     return next
   }
-  const history=[],frames=[]
   let stable=0
-  const checkpoints=new Set([2])
-  for(let i=0;i<=12;i++) checkpoints.add(1+Math.round((c.iterations-1)*(i/12)**2))
-  for(let iter=1;iter<=c.iterations;iter++){
+  for(let iter=coarseSteps+1;iter<=c.iterations;iter++){
     const {compliance,residual}=evaluate(rho,false,'Iteration '+iter)
     history.push(compliance)
     if(checkpoints.has(iter)) frames.push({iter,values:Uint8Array.from(rho,d=>Math.round(d*255))})
     report({stage:'density',iter,compliance,residual,searchCells,volume:rho.reduce((a,b)=>a+b)/m.total})
     if(iter===c.iterations) break
-    const next=redistribute(rho,energy,target)
-    if(c.settle && iter>1) {
+    const raw=redistribute(blueprint,rho,energy,target)
+    const next=layers ? layers.project(raw) : raw
+    if(c.settle && iter>coarseSteps+1) {
       let change=0
       for(let i=0;i<rho.length;i++) change=Math.max(change,Math.abs(next[i]-rho[i]))
       stable=change<.005 && Math.abs(compliance-history[iter-2])<.001*compliance ? stable+1 : 0
@@ -5544,15 +6018,35 @@ function optimize(m,c,report=()=>{},offer=false) {
         break
       }
     }
+    blueprint=raw
     rho=next
   }
-  rho=Float32Array.from(rho)
+  const seedDensity=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
   function noShape(message) {
     const reasons=[...new Set(results.map(row=>row.error).filter(Boolean))]
     return Object.assign(Error(message),{recovery:{kind:'shape',reasons}})
   }
   const seedEnergy=targets.length>1 ? energy.slice() : null
+  function checkProjection(name,space,density,curve,fraction,level) {
+    try {
+      const {mesh,fill}=surface(space,density,curve,fraction,false,level)
+      const {volume}=validateMesh(mesh)
+      traceContacts(space,fill)
+      const walls=requiredWalls(mesh,c.build.wall)
+      if(!walls.tested || walls.thin) throw Error('Wall samples did not pass.')
+      if(c.build.stand) {
+        const {upright}=buildCheck(mesh,c.build)
+        if(!(upright.margin>0 && upright.contact>0)) throw Error('The base lost balance.')
+      }
+      const {compliance,residual,cases}=evaluate(fill,true,name)
+      const movement=Math.max(...cases.map(item=>item.deflection))
+      if(c.goal==='movement' && movement>c.limit) throw Error('Movement exceeds the limit.')
+      return {level,volume,movement,compliance,residual,walls}
+    } catch(error) {
+      throw Error(name+' shape failed. '+error.message)
+    }
+  }
   function candidate(curve,density,fraction,base,rib) {
     const space=rib?.expand ? ribDomain(m,density) : m
     const {mesh,fill,level,trimmed}=surface(space,density,curve,fraction)
@@ -5565,7 +6059,13 @@ function optimize(m,c,report=()=>{},offer=false) {
     const build=c.build && buildCheck(mesh,c.build)
     if(c.build?.stand && !(build.upright.margin>0 && build.upright.contact>0))
       throw Error('The upright part has no balanced flat base. Try a finer grid or a wider footprint.')
-    const score={curve,target:fraction,...stats,volumeFraction,build,paths,...evaluate(fill,true,curve)}
+    if(c.build?.robust) {
+      const eroded=checkProjection('Eroded',space,density,curve,fraction,level+.05)
+      const dilated=checkProjection('Dilated',space,density,curve,fraction,level-.05)
+      build.projections={eroded,dilated}
+    }
+    const nominal=evaluate(fill,true,curve)
+    const score={curve,target:fraction,...stats,volumeFraction,build,paths,...nominal}
     if(rib) score.outsideMM3=fill.reduce((v,w,i)=>m.active[i]?v:v+w,0)*m.pitch**3
     score.movement=Math.max(...score.cases.map(item=>item.deflection))
     return {score,mesh,density,fraction,level,fill}
@@ -5574,7 +6074,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     const work=Float32Array.from(energy,(e,i)=>e*item.fill[i])
     return {...item,work,fill:Float32Array.from(item.fill),solutions:u.map(v=>v.slice())}
   }
-  const requireWalls=c.build?.requireWalls
+  const requireWalls=c.build?.requireWalls || c.build?.robust
   let movementLimit=c.limit
   function cost(score) {
     if(requireWalls && wallFraction(score)>0) return Infinity
@@ -5588,10 +6088,14 @@ function optimize(m,c,report=()=>{},offer=false) {
   function testShape(curve,density,fraction,base,trial) {
     const target=base?.target ?? fraction
     try {
+      if(layers && trial) {
+        const cap=trial.rib?.expand ? layerFilter(ribDomain(m,density),c.build) : layers
+        density=cap.project(density)
+      }
       const item=candidate(curve,density,fraction,base,trial?.rib)
       const score=item.score
       if(trial) Object.assign(score,{target,...trial})
-      if(requireWalls) score.build.walls=wallCheck(item.mesh,c.build.wall)
+      if(requireWalls) score.build.walls=requiredWalls(item.mesh,c.build.wall)
       const rank=cost(score), current=best && cost(best.score)
       // The leading cost only decreases. A shape outside this band cannot win later.
       if(c.build && !requireWalls && Number.isFinite(rank) && (!best || rank<=current*(1+allowance)))
@@ -5609,19 +6113,22 @@ function optimize(m,c,report=()=>{},offer=false) {
     } catch(error) {results.push({curve,target,...trial,error:error.message})}
   }
   function testTarget(fraction,progress) {
-    let density=rho
+    let density=layers ? rho : seedDensity,raw=layers ? blueprint : seedDensity
     const steps=Math.floor(Math.abs(fraction-seed)/.12)
     try {
+      if(layers && fraction*m.total>reachable+1e-8)
+        throw Error('Too little material has support in this print direction. Try another axis or a lower volume.')
       for(let j=1;j<=steps;j++) {
         if(j>1) evaluate(density,false,'Redistributing material')
         const amount=seed+(fraction-seed)*j/(steps+1)
-        density=redistribute(density,j===1?seedEnergy:energy,amount*m.total)
+        raw=redistribute(raw,density,j===1?seedEnergy:energy,amount*m.total)
+        density=layers ? layers.project(raw) : raw
       }
     } catch(error) {
       results.push({target:fraction,error:error.message})
       return
     }
-    if(steps) density=Float32Array.from(density)
+    density=steps ? Float32Array.from(density) : seedDensity
     for(const curve of choices) {
       if(progress) report({...progress,curve,fraction})
       else report({stage:'curve',curve,fraction,index:index++,count})
@@ -5642,7 +6149,10 @@ function optimize(m,c,report=()=>{},offer=false) {
       else low=mid
     }
   }
-  if(!best && !c.ribs) throw noShape('No connected shape passed the checks. '+results[0].error)
+  if(!best && !c.ribs) {
+    const failed=results.find(row=>/^(Eroded|Dilated) shape failed/.test(row.error))
+    throw noShape('No connected shape passed the checks. '+(failed || results[0]).error)
+  }
   const leader=best?.score
   if(leader && c.curve==='Auto') {
     for(const variant of ['energy','smooth']) {
@@ -5668,7 +6178,7 @@ function optimize(m,c,report=()=>{},offer=false) {
       testShape(score.curve,half,fraction,score,{variant,scale:.5})
     }
   }
-  if(leader && c.build && c.curve==='Auto') {
+  if(leader && c.build && !layers && c.curve==='Auto') {
     const {score,density}=best
     const directions=[score.build.print]
     if(c.build.direction==='Auto'){
@@ -5722,7 +6232,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     const baseline=best && Number.isFinite(cost(best.score)) ? preferred() : best
     reference=baseline?.score
     const patches=supportReactions(m,baseline?.fill || m.active,baseline?.solutions || [])
-    const start=baseline || {density:rho,score:{target:seed}}
+    const start=baseline || {density:seedDensity,score:{target:seed}}
     const {trials,protectedCells}=ribTrials(m,c.ribs,start,patches)
     if(c.ribs.expand && trials.length) {
       const active=m.active.slice()
@@ -5764,7 +6274,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     const error=Error('No tested shape passed the '+c.build.wall+' mm wall samples. Try more material, a finer grid or a different print setup.')
     error.recovery={kind:'walls',wallMM:c.build.wall,thin,tested}
     if(tested && Number.isFinite(minimum)) error.recovery.minimumMM=minimum
-    if(offer && !c.build.filament && (c.goal!=='movement' || best.score.movement<=c.limit))
+    if(offer && !c.build.robust && !c.build.filament && (c.goal!=='movement' || best.score.movement<=c.limit))
       error.recovery.nextWallMM=findPassingWallThickness(best.mesh,best.score.build.walls)
     throw error
   }
@@ -5827,7 +6337,8 @@ function optimize(m,c,report=()=>{},offer=false) {
       s.normalVariation<best.score.normalVariation ? cost(s) : Infinity)
   }
   const {score,solutions,work,...geometry}=best
-  const fields=fe.fields(solutions,best.fill,work)
+  if(c.layerTensionMPa || c.layerShearMPa) geometry.layerStress={}
+  const fields=fe.fields(solutions,best.fill,work,geometry.layerStress)
   const domain=score.rib?.expand ? ribDomain(m,best.density) : m
   const reactions=supportReactions(domain,best.fill,solutions)
   report({stage:'original'})
@@ -5840,6 +6351,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     geometry.originalError=error.message
   }
   const solved={...score,...geometry,fields,results,history,refinement,choice,frames,searchCells,alternatives,reactions,ribStudy}
+  if(c.coarseStart) solved.coarse={steps:coarseSteps,reason:coarseReason}
   if(missed) {
     missed.recovery.solved=solved
     throw missed
@@ -5866,30 +6378,69 @@ function refinedGrid({nx,ny,nz,pitch},mesh,adaptive=false) {
   if(count>(adaptive ? adaptiveSampleLimit : uniformLimit))
     throw Error(adaptive ? 'Start with at most 64,000 design cells for an adaptive check.' :
       'The full check needs more than 160,000 cells. Try an adaptive check.')
-  const {positions:p,indices:f}=mesh
-  if(p.length%3 || f.length%3) throw Error('Incomplete mesh for verification.')
+  if(mesh.positions.length%3 || mesh.indices.length%3) throw Error('Incomplete mesh for verification.')
   const {volume}=validateMesh(mesh)
-  const fill=new Float64Array(count),flux=new Float64Array(count),active=new Uint8Array(count)
-  const v=new Float64Array(9)
-  function cell(d,n) {
-    const lo=Math.min(v[d],v[d+3],v[d+6]),hi=Math.max(v[d],v[d+3],v[d+6])
-    const i=Math.min(Math.floor(lo),n-1)
-    if(!(i>=0 && hi<=i+1)) throw Error('The mesh is not aligned with the verification grid.')
-    return i
-  }
-  for(let i=0;i<f.length;i+=3){
-    for(let j=0;j<9;j++){
-      const a=p[3*f[i+Math.floor(j/3)]+j%3]
-      const u=a/pitch,plane=Math.round(u)
-      // Snap only coordinates that round to the very same Float32 grid plane.
-      v[j]=a===Math.fround(plane*pitch)?plane:u
+  const grid={nx,ny,nz,pitch}
+  grid.fill=meshFill(grid,mesh,volume)
+  grid.active=Uint8Array.from(grid.fill,v=>Number(v>0))
+  grid.total=checkConnected(grid)
+  return grid
+}
+
+function meshFill({nx,ny,nz,pitch},{positions:p,indices:f},volume,split=false) {
+  const count=nx*ny*nz, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
+  const fill=new Float64Array(count),flux=new Float64Array(count)
+  function integrate(poly) {
+    let e=0
+    for(let d=0;d<3;d++) {
+      let lo=Infinity,hi=-Infinity
+      for(const v of poly) {
+        lo=Math.min(lo,v[d])
+        hi=Math.max(hi,v[d])
+      }
+      if(!(lo>=0 && hi<=dims[d])) throw Error('The mesh lies outside the verification grid.')
+      const cell=Math.min(Math.floor(lo),dims[d]-1)
+      e+=cell*stride[d]
+      if(hi<=cell+1) continue
+      if(!split) throw Error('The mesh is not aligned with the verification grid.')
+      // Intersection can add large source triangles. Split only the faces
+      // crossing a grid plane, keeping winding and the original grid origin.
+      const plane=Math.floor((cell+Math.ceil(hi))/2), left=[],right=[]
+      let a=poly[poly.length-1]
+      for(const b of poly) {
+        if((a[d]-plane)*(b[d]-plane)<0) {
+          const t=(plane-a[d])/(b[d]-a[d])
+          const cut=a.map((v,k)=>k===d ? plane : v+t*(b[k]-v))
+          left.push(cut)
+          right.push(cut)
+        }
+        if(b[d]<=plane) left.push(b)
+        if(b[d]>=plane) right.push(b)
+        a=b
+      }
+      integrate(left)
+      integrate(right)
+      return
     }
-    const x=cell(0,nx),y=cell(1,ny),z=cell(2,nz),e=x+nx*(y+ny*z)
-    const area=((v[4]-v[1])*(v[8]-v[2])-(v[7]-v[1])*(v[5]-v[2]))/2
     // Integrate clamp(X-x,0,1) against the signed yz projection. The ramp
     // averages to its centroid value here and equals one in earlier cells.
-    fill[e]+=area*((v[0]+v[3]+v[6])/3-x)
-    flux[e]+=area
+    const a=poly[0]
+    for(let j=2;j<poly.length;j++) {
+      const b=poly[j-1],c=poly[j]
+      const area=((b[1]-a[1])*(c[2]-a[2])-(c[1]-a[1])*(b[2]-a[2]))/2
+      fill[e]+=area*((a[0]+b[0]+c[0])/3-e%nx)
+      flux[e]+=area
+    }
+  }
+  const triangle=[[],[],[]]
+  for(let i=0;i<f.length;i+=3){
+    for(let j=0;j<3;j++) for(let d=0;d<3;d++){
+      const a=p[3*f[i+j]+d]
+      const u=a/pitch,plane=Math.round(u)
+      // Snap only coordinates that round to the very same Float32 grid plane.
+      triangle[j][d]=a===Math.fround(plane*pitch)?plane:u
+    }
+    integrate(triangle)
   }
   let sum=0
   for(let end=nx;end<=count;end+=nx){
@@ -5897,19 +6448,15 @@ function refinedGrid({nx,ny,nz,pitch},mesh,adaptive=false) {
     for(let e=end-1;e>=end-nx;e--){
       const value=fill[e]+suffix
       suffix+=flux[e]
-      // The smallest tetrahedral cut is .012^3/6, well above roundoff.
       if(!(value>=-1e-10 && value<=1+1e-10)) throw Error('Invalid verification cell volume.')
       fill[e]=value<1e-10?0:Math.min(1,value)
-      active[e]=fill[e]>0
       sum+=fill[e]
     }
     if(Math.abs(suffix)>1e-10) throw Error('Unbalanced mesh projection in verification.')
   }
   if(!(Math.abs(sum*pitch**3-volume)<=volume*1e-5))
     throw Error('The verification grid does not match the STL volume.')
-  const grid={nx,ny,nz,pitch,active,fill}
-  grid.total=checkConnected(grid)
-  return grid
+  return fill
 }
 
 'use strict'
@@ -6157,9 +6704,7 @@ function solveMeasured(model,config,m,progress,method) {
     solutions.push(u)
     const e=cells.energies(u)
     for(let i=0;i<work.length;i++) work[i]+=e[i]*fill[i]
-    const motions=k ? [solved.compliance/(m.loads[0].magnitude*config.secondary)] :
-      m.loads.map(load=>patchMotion(load,u))
-    return {...solved,motions,deflection:Math.max(...motions.map(Math.abs))}
+    return solvedCase(m,k,solved,u)
   })
   const fields=cells.fields(solutions,fill,work)
   const movement=Math.max(...cases.map(c=>c.deflection))
@@ -6179,6 +6724,24 @@ function solveMeasured(model,config,m,progress,method) {
     throw Error('Internal energy and external work disagree. Try a finer design grid.')
   if(config.goal==='movement') summary.limitMet=movement<=config.limit
   return {summary,fields,plan}
+}
+
+function analyzeTrim(model,config,mesh,volume,original,progress=()=>{}) {
+  const fill=meshFill(model,mesh,volume,true)
+  const contacts=traceContacts(model,fill)
+  // Keep the original load weights and constraints. Expanded ribs can leave
+  // material in cells outside the imported part's center-sampled mask.
+  const active=Uint8Array.from(fill,v=>Number(v>0))
+  const measured={...model,active,fill,total:contacts.cells}
+  const {summary}=solveMeasured(model,config,measured,progress,'design')
+  const removedMM3=Math.max(0,original.volume-volume)
+  const density=config.build?.filament?.densityGPerCM3
+  const trim={...summary,contacts,originalMovement:original.movement,removedMM3}
+  if(density) {
+    trim.massG=volume*density/1000
+    trim.removedG=removedMM3*density/1000
+  }
+  return trim
 }
 
 function inspectAlternative(model,config,design,score,progress=()=>{}) {
@@ -7522,25 +8085,21 @@ function scaleImport() {
 }
 
 function reviewSTL(error,name) {
-  const {part,bad,canOrient} = error
+  const {patched,bad,canOrient} = error
   const dialog = $('repairDialog')
-  $('repairNote').textContent = name + ' · ' + bad.length + ' affected triangles. ' + error.message
+  const note = patched ? 'Open STL. One triangle can close this gap in a copy. Cancel if the opening is intentional.' :
+    error.message + (canOrient ? '' : ' Only a single missing triangle on a flat, axis-aligned outer face can be filled. Repair other gaps in your modeler.')
+  $('repairNote').textContent = name + ' · ' + bad.length + ' affected triangles. ' + note
   $('orientFaces').hidden = !canOrient
-  $('repairPlot').hidden = part.p.length/9>200000
+  $('fillFace').hidden = !patched
   dialog.showModal()
-  if (!$('repairPlot').hidden) {
-    const n = part.p.length
-    const positions = new Float32Array(n+bad.length*9)
-    positions.set(localPositions(part))
-    const marks = new Uint8Array(positions.length/9)
-    for (const [i,face] of bad.entries()) {
-      const j = face*9
-      marks[face] = marks[n/9+i] = 4
-      for (let k=0;k<9;k++) positions[n+9*i+k] = positions[j+(k<3 ? k+3 : k<6 ? k-3 : k)]
-    }
-    const [nx,ny,nz] = part.dims
-    repairView.reset()
-    repairView.set({nx,ny,nz,pitch:1},{},{positions,indices:Uint32Array.from({length:positions.length/3},(_,i)=>i),marks,flat:true})
+  const part = error.part
+  previewRepair(part,bad,patched)
+  $('fillFace').onclick = () => {
+    if (!patched) return
+    dialog.close()
+    importSTL(patched,name)
+    if (model && !model.issue) message('Added one triangle in this copy. The source file is unchanged.')
   }
   $('orientFaces').onclick = () => {
     if (!canOrient) return
@@ -7563,8 +8122,37 @@ function reviewSTL(error,name) {
   dialog.onclose = () => {
     if (dialog.open) return
     repairView.mesh = repairView.solid = null
-    $('orientFaces').onclick = null
+    $('orientFaces').onclick = $('fillFace').onclick = null
   }
+}
+
+function previewRepair(part,bad,patched) {
+  let legend = 'Red marks the affected triangles.'
+  if (part.p.length/9>200000) {
+    const shown = bad.slice(0,100000)
+    const p = new Float64Array(shown.length*9)
+    shown.forEach((face,i)=>p.set(part.p.subarray(face*9,face*9+9),i*9))
+    part = stlBounds(p)
+    legend = 'Large mesh. Showing only ' + shown.length + ' of ' + bad.length + ' affected triangles in red.'
+    bad = shown.map((_,i)=>i)
+  } else if (patched) {
+    part = patched
+    bad = [part.p.length/9-1]
+    legend = 'Red shows the proposed triangle.'
+  }
+  $('repairLegend').textContent = legend + ' Drag to rotate.'
+  const n = part.p.length
+  const positions = new Float32Array(n+bad.length*9)
+  positions.set(localPositions(part))
+  const marks = new Uint8Array(positions.length/9)
+  for (const [i,face] of bad.entries()) {
+    const j = face*9
+    marks[face] = marks[n/9+i] = 4
+    for (let k=0;k<9;k++) positions[n+9*i+k] = positions[j+(k<3 ? k+3 : k<6 ? k-3 : k)]
+  }
+  const [nx,ny,nz] = part.dims
+  repairView.reset()
+  repairView.set({nx,ny,nz,pitch:1},{},{positions,indices:Uint32Array.from({length:positions.length/3},(_,i)=>i),marks,flat:true})
 }
 
 'use strict'
@@ -7584,23 +8172,64 @@ async function loadManifold() {
 
 async function prepareExport({data}) {
   try {
-    const {mesh,source,format,wall,requireWalls} = data
+    const {mesh,source,format,config,model,original} = data
+    const {wall,requireWalls,stand} = config.build
     const output = source ? await clipToSource(mesh,source) : mesh
     const stats = validateMesh(output)
+    const probe = inspectExport(output,wall)
     const walls = wallCheck(output,wall)
-    if (requireWalls && (!walls.tested || walls.thin))
+    if (requireWalls && (!walls.tested || walls.thin || probe.thin))
       throw Error('The exported shape fails the required wall check.')
+    if (source && stand) {
+      const {upright} = buildCheck(output,config.build)
+      if (!(upright.margin>0 && upright.contact>0))
+        throw Error('The trimmed part has no balanced flat base.')
+    }
     const stl = writeSTL(output)
     const check = readSTL(stl)
     if (check.shells) throw Error('The file contains separate shells. Check the original mesh.')
+    const trim = source && analyzeTrim(model,config,output,stats.volume,original,
+      progress => self.postMessage({progress}))
+    if (trim?.limitMet===false) {
+      self.postMessage({trim})
+      return
+    }
     const file = format==='3mf' ? write3MF(output) : new Blob([stl],{type:'model/stl'})
-    self.postMessage({file,dims:check.dims,stats,walls,output:source ? output : null})
+    self.postMessage({file,dims:check.dims,stats,walls,probe,output:source ? output : null,trim})
   } catch(error) {
     self.postMessage({error:error.message || 'This shape could not be exported.'})
   }
 }
 
 const exportPreview = new Viewer(document.getElementById('exportPreview'))
+
+function exportWorker(clip) {
+  const code = [$('engine').textContent,$('packageCode').textContent,prepareExport.toString(),'self.onmessage = prepareExport']
+  if (clip) code.push($('clipCode').textContent,loadManifold.toString())
+  const url = URL.createObjectURL(new Blob([code.join('\n')],{type:'text/javascript'}))
+  try { return new Worker(url) }
+  finally { URL.revokeObjectURL(url) }
+}
+
+function saveCheckedSTL(mesh, current, status, suffix, curve) {
+  const study = result
+  const task = exportWorker(false)
+  const original = status.textContent
+  status.textContent = 'Checking the export surface…'
+  function finish({error,file,probe}) {
+    task.terminate()
+    if (result!==study || mesh!==current()) return
+    if (error) {
+      status.textContent = 'Export stopped. ' + error
+      return
+    }
+    status.textContent = original + (probe.thin ? ' Thin spots found on ' + pretty(probe.thin) + ' faces. Check the layers in your slicer.' : '')
+    download(file,'stl',file.type,suffix,curve)
+  }
+  task.onerror = () => finish({error:'Try a smaller mesh.'})
+  task.onmessage = ({data}) => finish(data)
+  task.postMessage({mesh,config,format:'stl'})
+}
 
 function openExport() {
   if (!result) return
@@ -7625,37 +8254,54 @@ function openExport() {
     $('exportPreview').style.visibility = 'hidden'
     $('clipNotice').hidden = !clip
     $('clipNotice').textContent = (study.rib?.expand ? 'This can cut off added ribs. ' : '') +
-      'Intersection trims anything beyond the source STL. It cannot restore material lost to rounding. Movement and stress refer to the uncut design.'
+      'Intersection cannot restore faces lost to rounding. The design grid can miss details smaller than ' +
+      precision(model.pitch) + ' mm.'
     save.textContent = 'Save ' + format.toUpperCase()
-    status.textContent = clip ? 'Intersecting the two surfaces…' : 'Checking the mesh…'
-    const code = [$('engine').textContent,$('packageCode').textContent,prepareExport.toString(),'self.onmessage = prepareExport']
-    if (clip) code.push($('clipCode').textContent,loadManifold.toString())
-    const url = URL.createObjectURL(new Blob([code.join('\n')],{type:'text/javascript'}))
-    task = new Worker(url)
-    URL.revokeObjectURL(url)
+    status.textContent = clip ? 'Intersecting surfaces and rechecking the original loads…' : 'Checking the mesh…'
+    const current = task = exportWorker(clip)
     task.onerror = () => {
+      if (task!==current) return
       status.textContent = 'Could not prepare this file. Try a smaller mesh.'
       task.terminate()
     }
     task.onmessage = ({data}) => {
+      if (task!==current) return
+      if (data.progress) {
+        status.textContent = 'Solving the trimmed part · Load case ' + data.progress.load + ' · Step ' + data.progress.steps
+        return
+      }
       task.terminate()
       if (data.error) {
         status.textContent = 'Export stopped. ' + data.error
         return
       }
-      const {stats,dims,walls} = data
-      const removed = Math.max(0,study.volume-stats.volume)
+      const {stats,dims,walls,trim,probe} = data
+      let trimNote = ''
+      if (trim) {
+        trimNote = 'Movement ' + precision(trim.originalMovement) + ' to ' + precision(trim.movement) +
+          ' mm · Peak von Mises stress ' + precision(trim.maxVonMisesMPa) + ' MPa · ' + precision(trim.removedMM3) +
+          ' mm³ removed'
+        if (trim.massG!=null)
+          trimNote += ' (' + precision(trim.removedG) + ' g) · Solid mass ' + precision(trim.massG) + ' g'
+        trimNote += '. '
+        if (trim.limitMet===false) {
+          status.textContent = 'Export stopped. Trimmed movement exceeds your ' + config.limit + ' mm limit. ' + trimNote
+          return
+        }
+      }
       const wallNote = !walls.tested ? 'No wall samples.' :
         pretty(walls.thin) + ' of ' + pretty(walls.tested) + ' wall samples below ' + precision(walls.wall) + ' mm.'
-      status.textContent = dims.map(precision).join(' × ') + ' mm · ' + pretty(stats.triangles) + ' triangles · One closed shell. ' +
-        (clip ? pretty(removed) + ' mm³ trimmed. ' : '') + wallNote
+      status.textContent = trimNote + dims.map(precision).join(' × ') + ' mm · ' + pretty(stats.triangles) +
+        ' triangles · One closed shell. ' + wallNote + ' ' + pretty(probe.thin) +
+        ' thin spots in ' + pretty(probe.probes) + ' face probes. Verify in your slicer.'
       preview.set(model,config,data.output || study.mesh)
       $('exportPreview').style.visibility = ''
       file = data.file
       save.disabled = false
     }
-    task.postMessage({mesh:study.mesh,source:clip ? {p:imported.p,min:imported.min,shells:imported.shells} : null,
-      format,wall:config.build.wall,requireWalls:config.build.requireWalls})
+    task.postMessage({mesh:study.mesh,format,config,model:clip ? model : null,
+      original:{volume:study.volume,movement:study.movement},
+      source:clip ? {p:imported.p,min:imported.min,shells:imported.shells} : null})
   }
   $('boundary').oninput = $('exportFormat').oninput = prepare
   $('closeExport').onclick = () => dialog.close()
@@ -7744,14 +8390,26 @@ function loadStudyData(data) {
     check('yieldStrength',c.yieldMPa)
   }
   if (c.settle!==undefined && typeof c.settle!=='boolean') invalid('Invalid stop rule.')
+  if (c.coarseStart!==undefined && typeof c.coarseStart!=='boolean') invalid('Invalid starting grid.')
   if (!Number.isSafeInteger(Math.round(c.patch*100)) || Math.abs(c.patch*100-Math.round(c.patch*100))>1e-8) invalid('Check the contact diameter.')
   check('patch',Math.round(c.patch*100))
   const build = c.build ?? {...buildDefaults}
+  if ((c.separate!==undefined && typeof c.separate!=='boolean') ||
+      (c.sweep!==undefined && ![0,5,10,15].includes(c.sweep))) invalid('Check the load cases.')
+  for (const id of layerStrengths) if (c[id]!==undefined) {
+    if (!Number.isFinite(c[id])) invalid('Check the layer bond strengths.')
+    check(id,c[id])
+  }
+  if (c.largeGrid!==undefined && typeof c.largeGrid!=='boolean') invalid('Check the grid budget.')
   check('angle',build.angle)
   check('buildAxis',build.direction)
+  if (build.layerFilter!==undefined && (typeof build.layerFilter!=='boolean' || (build.layerFilter && build.direction==='Auto')))
+    invalid('Choose a print direction for layer support.')
   check('wall',build.wall)
   if (![build.angle,build.wall].every(Number.isFinite) || typeof build.stand!=='boolean') invalid('Check print settings.')
   const filament = build.filament
+  if ((build.robust!==undefined && typeof build.robust!=='boolean') || (build.robust && build.requireWalls!==true))
+    invalid('Check the wall sampling rule.')
   if (filament) {
     for (const [id,value] of Object.entries({nozzle:filament.nozzleMM,lineWidth:filament.lineWidthMM,
       wallLines:filament.wallLines,printLayer:filament.layerHeightMM,filamentDensity:filament.densityGPerCM3})) {
@@ -7857,10 +8515,12 @@ function restoreStudy(study) {
   $('material').value = Object.keys(materials).find(k=>materials[k][0]===c.E && materials[k][1]===c.nu) || 'Custom'
   if (study.material==='Custom') $('material').value = 'Custom'
   $('buildAxis').value = build.direction
+  $('largeGrid').value = c.largeGrid ? 'on' : 'off'
   $('angle').value = build.angle
+  $('layerFilter').value = build.layerFilter ? 'on' : 'off'
   $('wall').value = build.wall
   $('standing').value = build.stand ? 'free' : 'mounted'
-  $('wallRule').value = build.requireWalls ? 'require' : 'prefer'
+  $('wallRule').value = build.robust ? 'robust' : build.requireWalls ? 'require' : 'prefer'
   if (build.filament) {
     const f=build.filament
     $('wallMode').value='lines'
@@ -7945,6 +8605,7 @@ function openStudies() {
 let fixState
 const previousInputs = new Map()
 const settingNames = {
+  layerTensionMPa:'Layer tension',layerShearMPa:'Layer shear',
   x:'Width X', y:'Depth Y', z:'Height Z', resolution:'Grid', patch:'Point diameter',
   fraction:'Material kept', goal:'Design goal', limit:'Movement limit', curve:'Surface',
   ribMode:'Curved ribs', extraVolume:'Extra volume', angle:'Overhang limit', wall:'Thickness',
@@ -7953,6 +8614,7 @@ const settingNames = {
   iterations:'Iterations', support:'Hold fixed', moveForce:'Contact', addRegion:'Reserved regions'
 }
 const settingUnit = {
+  layerTensionMPa:' MPa',layerShearMPa:' MPa',
   x:' mm',y:' mm',z:' mm',resolution:' cells',patch:'%',fraction:'%',limit:' mm',extraVolume:'%',
   angle:'°',wall:' mm',nozzle:' mm',lineWidth:' mm',printLayer:' mm',filamentDensity:' g/cm³',
   E:' MPa',yieldStrength:' MPa'
@@ -8323,6 +8985,7 @@ function fields(c) {
   $('element').value = c.element || 'standard'
   $('settle').value = c.settle ? 'on' : 'off'
   $('yieldStrength').value = c.yieldMPa ?? ''
+  for (const id of layerStrengths) $(id).value = c[id] ?? ''
   regions = []
   $('goal').value = 'efficient'
   $('limit').value = ''
@@ -8331,7 +8994,12 @@ function fields(c) {
   $('material').value = 'Aluminum'
   $('standing').value = ['table','stand'].includes($('preset').value) ? 'free' : 'mounted'
   $('buildAxis').value = buildDefaults.direction
+  $('largeGrid').value = 'off'
+  $('loadMode').value = c.separate ? 'separate' : 'together'
+  $('sweep').value = c.sweep || 0
+  $('coarseStart').value = c.coarseStart ? 'on' : 'off'
   $('angle').value = buildDefaults.angle
+  $('layerFilter').value = 'off'
   $('wall').value = buildDefaults.wall
   $('wallMode').value = 'manual'
   $('layerHeight').value = '0.2'
@@ -8356,8 +9024,21 @@ function labels() {
   $('axisV').textContent = b + ' position'
   const [x, y, z] = loads[0].vector.map(Math.abs)
   $('secondLabel').textContent = 'F1 side load (+' + (y > Math.max(x, z) ? 'X' : 'Y') + ')'
+  const separate = $('loadMode').value === 'separate', sweep = +$('sweep').value
+  $('loadCaseHint').hidden = !separate && !sweep
+  $('loadCaseHint').textContent = (separate ? 'Solve up to eight forces separately. ' : '') +
+    (sweep ? 'Also test F1 alone, angled toward and away from +' + (y > Math.max(x, z) ? 'X' : 'Y') + '.' : '')
   $('materialLabel').textContent = $('material').value
-  $('wallHint').textContent = $('wallRule').value === 'require'
+  $('coarseHint').hidden = $('coarseStart').value !== 'on'
+  const auto = $('buildAxis').value === 'Auto'
+  $('layerFilter').disabled = auto
+  $('layerHint').hidden = !auto && $('layerFilter').value === 'off'
+  $('layerHint').textContent = auto
+    ? 'Pick a print direction to shape the part layer by layer.'
+    : 'Below 45°, only the cell directly underneath counts as support. Fixed regions and rounded surfaces can still need supports.'
+  $('wallHint').textContent = $('wallRule').value === 'robust'
+    ? 'Check thinner and thicker versions too. The density threshold shifts by ±0.05. This takes longer and cannot guarantee a minimum thickness.'
+    : $('wallRule').value === 'require'
     ? 'Only shapes with measured walls and no thin samples can win. Small features can fall between samples.'
     : 'Auto can move material toward thin spots. The scan can miss small features. Angles run from vertical.'
   const free = $('standing').value === 'free'
@@ -8367,6 +9048,8 @@ function labels() {
     : 'Check upright balance without reserving a base. Choose Freestanding to require it.'
   $('title').textContent = $('preset').selectedOptions[0].textContent
 }
+
+const layerStrengths = ['layerTensionMPa','layerShearMPa']
 
 function readConfig(field = $) {
   if (field === $ && $('study').querySelector('input:invalid:not(#fraction), select:invalid'))
@@ -8378,7 +9061,8 @@ function readConfig(field = $) {
     else c[id] = percentFields.includes(id) ? v / 100 : Number(v)
   }
   c.build = { direction: field('buildAxis').value, angle: +field('angle').value,
-    wall: +field('wall').value, stand: field('standing').value === 'free', requireWalls: field('wallRule').value === 'require' }
+    wall: +field('wall').value, stand: field('standing').value === 'free', requireWalls: field('wallRule').value !== 'prefer' }
+  if (field('wallRule').value === 'robust') c.build.robust = true
   if (field('wallMode').value === 'lines') {
     c.build.filament = filamentSetup(field)
     c.build.wall = lineThickness(c.build.filament)
@@ -8388,9 +9072,15 @@ function readConfig(field = $) {
     c.dimensions = imported.dims
   }
   c.regions = regions
+  if (field('largeGrid').value === 'on') c.largeGrid = true
+  if (field('loadMode').value === 'separate') c.separate = true
+  if (+field('sweep').value) c.sweep = +field('sweep').value
+  if (field('coarseStart').value === 'on') c.coarseStart = true
+  if (c.build.direction !== 'Auto' && field('layerFilter').value === 'on') c.build.layerFilter = true
   c.element = field('element').value
   c.settle = field('settle').value === 'on'
   if (field('yieldStrength').value) c.yieldMPa = field('yieldStrength').valueAsNumber
+  for (const id of layerStrengths) if (field(id).value) c[id] = field(id).valueAsNumber
   c.ribs = ribConfig(field)
   if (searchMaterial(c)) c.fraction = presets[field('preset').value].fraction
   if (c.goal === 'movement') c.limit = Number(field('limit').value)
@@ -8936,11 +9626,39 @@ function toggleResultActions(available) {
   $('verify').classList.toggle('risk', !!failedGridCheck(result))
   for (const id of [...Object.keys(layers), 'compare', 'export', 'report']) $(id).disabled = !available
 }
+function projectionReport(projections) {
+  if (!projections) return ''
+  const row = (label,p) => '<li>' + label + ' · ' + pretty(p.volume) + ' mm³ · ' +
+    precision(p.movement) + ' mm movement · thinnest sample ' + precision(p.walls.minimum) + ' mm</li>'
+  return '<h3>Wall sensitivity</h3><p>The two extra solves shift the density threshold by 0.05 in each direction. ' +
+    'The volume target applies to the saved shape. The shifts do not represent a printer tolerance in millimeters.</p><ul>' +
+    row('Thinner',projections.eroded) + row('Thicker',projections.dilated) + '</ul>'
+}
+
+function bondReport(axes) {
+  if (!axes) return ''
+  const rows = axes.map(({axis,tensionMPa,shearMPa,tensionRatio,shearRatio}) => {
+    const stress = (value,ratio) => precision(value) + ' MPa' + (ratio==null ? '' : ' (' + precision(ratio) + '×)')
+    return '<li>' + axis + ' up · tension ' + stress(tensionMPa,tensionRatio) +
+      ' · shear ' + stress(shearMPa,shearRatio) + '</li>'
+  })
+  return '<h3>Stress across printed layers</h3><p>Each ratio divides your measured strength by peak stress. ' +
+    'Below 1×, the estimated stress exceeds that strength. Opposite build directions share a layer plane.</p><ul>' +
+    rows.join('') + '</ul><p>These are separate checks on the same isotropic solve. They omit combined failure, infill and changes in stiffness with orientation.</p>'
+}
+
 function studyMeasures() {
   const density = config.build.filament?.densityGPerCM3
   const saved = density && (model.total * model.pitch**3 - result.volume) * density / 1000
   const stress = config.yieldMPa && fieldSummary(result.fields).maxVonMisesMPa
-  return { solidGramsSaved:saved || undefined,
+  const layers = result.layerStress
+  const layerChecks = layers && [...'XYZ'].map((axis,i) => {
+    const tensionMPa = layers.tensionMPa[i], shearMPa = layers.shearMPa[i]
+    return {axis,tensionMPa,shearMPa,
+      tensionRatio:config.layerTensionMPa && tensionMPa>0 ? config.layerTensionMPa/tensionMPa : undefined,
+      shearRatio:config.layerShearMPa && shearMPa>0 ? config.layerShearMPa/shearMPa : undefined}
+  })
+  return { solidGramsSaved:saved || undefined,layerChecks,
     factorAgainstYield:stress ? config.yieldMPa/stress : undefined, iterations:result.history.length }
 }
 
@@ -9004,6 +9722,7 @@ function refresh(sample = false) {
   setSplit(50)
   iterationHistory = []
   $('state').textContent = 'Ready to solve'
+  $('gridBudget').hidden = +$('resolution').value < 64 && $('largeGrid').value === 'off'
   $('cells').textContent = ''
   try {
     config = readConfig()
@@ -9094,6 +9813,7 @@ $('study').oninput = (e) => {
     return
   }
   if (id === 'goal') goalFields()
+  if (id === 'buildAxis' && $('buildAxis').value === 'Auto') $('layerFilter').value = 'off'
   if (['goal','ribMode','ribSpace'].includes(id)) ribControls()
   if (e.target.dataset.axis !== undefined) {
     const vector = loads[selected].vector.slice()
@@ -9113,7 +9833,8 @@ $('study').oninput = (e) => {
     }
   } else if (id === 'stlUnits') {
     scaleImport()
-  } else if (id === 'resolution') {
+  } else if (id === 'resolution' || id === 'largeGrid') {
+    if (id==='resolution' && +$('resolution').value < 64) $('largeGrid').value = 'off'
     clearGrid(true)
   } else if (dimIds.includes(id)) {
     const valid = dimIds.every(key=>$(key).validity.valid)
@@ -9131,7 +9852,8 @@ $('study').oninput = (e) => {
       cellFaces:undefined,paintPitchMM:undefined,face:$('face').value,u:+$('u').value/100,v:+$('v').value/100})
     actions.length = 0
   }
-  if (['material','E','nu'].includes(id)) $('yieldStrength').value = ''
+  if (['material','E','nu'].includes(id))
+    for (const key of ['yieldStrength',...layerStrengths]) $(key).value = ''
   if (id === 'material' && materials[e.target.value]) {
     const [E, nu] = materials[e.target.value]
     $('E').value = E
@@ -9164,7 +9886,7 @@ $('saveSetup').onclick = saveFilament
 $('loadGuide').onclick = () => $('guideFile').click()
 $('guideFile').onchange = readGuide
 $('loadSetup').onclick = () => {
-  $('yieldStrength').value = ''
+  for (const id of ['yieldStrength',...layerStrengths]) $(id).value = ''
   loadFilament()
 }
 $('restore').onclick = () => loadPreset('beam', true)
@@ -9204,20 +9926,31 @@ $('run').onclick = () => {
   setMode('domain')
   if (innerWidth <= 860) $('viewport').scrollIntoView({ block: 'start' })
   $('state').textContent = 'Setting up the grid'
-  const started = performance.now()
+  let started = performance.now(), coarseSteps = 0
   worker.onmessage = ({ data: p }) => {
+    if (p.stage === 'restart') {
+      iterationHistory = []
+      coarseSteps = 0
+      $('state').textContent = 'Restarting on the full grid. ' + p.reason
+      started = performance.now()
+    }
     if (p.stage!=='density' && p.stage!=='equilibrium') $('eta').hidden = true
     if (p.stage === 'equilibrium') {
       $('state').textContent = p.phase + ' · case ' + p.load + ' · step ' + p.steps
     }
     if (p.stage === 'density') {
       iterationHistory.push(p.compliance)
-      const seconds = Math.ceil((performance.now()-started)/1000/p.iter*(config.iterations-p.iter))
-      $('eta').hidden = p.iter<3 || seconds<2
+      if (p.coarse) {
+        coarseSteps = p.iter
+        started = performance.now()
+      }
+      const steps = p.iter-coarseSteps
+      const seconds = steps ? Math.ceil((performance.now()-started)/1000/steps*(config.iterations-p.iter)) : 0
+      $('eta').hidden = steps<3 || seconds<2
       $('eta').textContent = 'About ' + (seconds>=60 ? Math.ceil(seconds/60)+' min' : seconds+' s') +
         ' of iterations left. Surface checks follow.'
       $('state').textContent = 'Iteration ' + p.iter + ' of ' + config.iterations +
-        (p.searchCells<(model.available ?? model.total) ? ' · ' + pretty(p.searchCells) + ' cells by symmetry' : '')
+        (p.coarse ? ' · coarse grid' : p.searchCells<(model.available ?? model.total) ? ' · ' + pretty(p.searchCells) + ' cells by symmetry' : '')
       $('progress').style.width = (60 * p.iter) / config.iterations + '%'
       plotCompliance(iterationHistory)
     }
@@ -9616,7 +10349,7 @@ $('savePrint').onclick = () => {
   }
   const {direction,tiltX,tiltY} = result.printView
   const angles = tiltX || tiltY ? '-x' + tiltX + '-y' + tiltY : ''
-  download(writeSTL(bedView.mesh), 'stl', 'model/stl', '-print-' + direction + angles)
+  saveCheckedSTL(bedView.mesh, () => bedView.mesh, $('bedStatus'), '-print-' + direction + angles)
 }
 $('closeBuild').onclick = () => $('buildDialog').close()
 $('buildDialog').onclose = () => {
@@ -9666,7 +10399,8 @@ $('report').onclick = () => {
   const variant = { energy: 'Adjusted', smooth: 'Smoothed', support: 'Layer check', wall: 'Wall repair', rib: 'Curved rib' }
   const wallTrials = results.filter(r => r.variant === 'wall').length
   const wallNote = (wallTrials ? '<p>We tried ' + wallTrials + ' ways to thicken the sampled thin spots within the same volume.</p>' : '') +
-    (config.build.requireWalls ? '<p>Only shapes that passed every measured wall sample could qualify.</p>' : '')
+    (config.build.requireWalls ? '<p>Only shapes that passed every measured wall sample could qualify.</p>' : '') +
+    (config.build.layerFilter ? '<p>Layer support shaped the search with ' + config.build.direction + ' up. Check the finished overhangs before slicing.</p>' : '')
   const directions = results.filter(r=>r.trialDirection).map(r=>r.trialDirection)
   const search = result.searchCells<(model.available ?? model.total)
     ? '<p>Mirror symmetry let us search ' + pretty(result.searchCells) + ' cells. Each finished shape was checked on all ' + pretty(model.total) + ' cells.</p>' : ''
@@ -9694,16 +10428,19 @@ $('report').onclick = () => {
     support: 'reduced material above poorly supported regions and checked the new shape under load.',
     rib: 'added a curved rib and checked the new load path.'
   }[chosen.variant] || 'left the original curve fit in place.') + '</p>' : ''
-  const forces = result.cases[0].motions.map((v,i) =>
+  const motions = config.separate ? loads.map((_,i)=>result.cases[i].motions[0]) : result.cases[0].motions
+  const forces = motions.map((v,i) =>
     '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
       Number(v.toPrecision(5)) + ' mm along the force' +
       (loads[i].paint ? ' · ' + paintSummary(model.loads[i]) : '') + '</li>')
-  if (result.cases[1]) forces.push('<li>Separate side load · ' + precision(result.cases[1].deflection) + ' mm</li>')
+  for (const load of result.cases.slice(config.separate ? loads.length : 1))
+    forces.push('<li>' + (load.label || 'Separate side load') + ' · ' + precision(load.deflection) + ' mm</li>')
   const maps = { original: result.originalFields && fieldSummary(result.originalFields), selected: fieldSummary(result.fields) }
   const post = studyMeasures()
-  const yieldText = post.factorAgainstYield ? '<p>Estimated factor against first yield · ' +
+  const yieldText = post.factorAgainstYield ? '<p>Estimated safety factor against first yield · ' +
     precision(post.factorAgainstYield) + ' (' + precision(config.yieldMPa) +
-    ' MPa divided by peak von Mises stress). Only for an isotropic ductile solid. Local peaks depend on the grid. This does not predict printed strength.</p>' : ''
+    ' MPa divided by peak von Mises stress). ' + (post.factorAgainstYield<1 ? 'The peak exceeds your yield strength. ' : '') +
+    'Only for an isotropic ductile solid. Local peaks depend on the grid. This does not predict printed strength.</p>' : ''
   const stableText = result.history.length<config.iterations ? '<p>The density search settled after ' +
     result.history.length + ' of ' + config.iterations + ' steps. All final checks still ran.</p>' : ''
   const paths = result.paths
@@ -9735,9 +10472,13 @@ $('report').onclick = () => {
     comparison('Total strain energy','energyNmm','N·mm') +
     comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
     comparison('Largest absolute principal strain','maxAbsolutePrincipalMicrostrain','µε') + '</ul>' +
-    yieldText +
+    yieldText + bondReport(post.layerChecks) + projectionReport(result.build.projections) +
+    (result.coarse ? '<p>' + (result.coarse.steps ? 'The first ' + result.coarse.steps +
+      ' steps used a coarser grid. All shape comparisons used your chosen resolution.' :
+      'The coarse start was skipped. The full grid was used throughout.') + '</p>' : '') +
     '<p class="note">Stress and strain show the largest values at the points we checked. Thin cells and fixed edges can give high local estimates. The color scale clips the highest values for readability.</p>' +
-    (config.secondary ? '<p class="note">Energy adds both load cases. Stress and strain show the larger value at each cell.</p>' : '') +
+    (result.cases.length>1 ? '<p class="note">' + (config.separate ? 'Each force acts alone. ' : 'The main forces act together. ') +
+      'Energy adds all ' + result.cases.length + ' cases. Stress and strain show the peak value at each cell.</p>' : '') +
     '<p class="note">The smoothing radius was ' + pretty(config.radius * model.pitch) +
       ' mm. The largest relative residual was ' + result.residual.toExponential(2) + '.</p>' +
     '<p>' + (config.element === 'incompatible' ? 'Bending-enhanced bricks' : 'Standard bricks') +
@@ -9781,7 +10522,7 @@ $('report').onclick = () => {
     const paintedAreas = loadAreas.filter((_,i)=>config.loads[i].paint)
     download(
       JSON.stringify(
-        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:'Solid, homogeneous material. No infill or layer bond model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, loadAreas, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
+        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:'Solid, isotropic elasticity. Layer checks compare peak tractions with supplied strengths. No infill or combined failure model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, loadAreas, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
         null,
         2
       ),
@@ -9807,7 +10548,7 @@ $('help').onclick = () =>
     '<p>Choose Paint F1 to draw a contact. The first stroke replaces a point. Erase trims the patch. Switching to Cells replaces paint on your first pick. Undo reverses one edit. Drag outside the part or hold Shift to rotate. If a label says “back”, rotate the part to see the contact.</p>' +
     '<p>The ring marks the center of the load. Follow the arrow from the ring to see which way the force acts. Looking along the arrow, a dot means toward you and a cross means away. The label gives the total in newtons and the direction along the part’s axes. Rotating or zooming leaves the force unchanged.</p>' +
     '<p>Drag the label to adjust the force, or set X, Y and Z in Applied forces. Painting a wider area spreads the same force over more of the part. Move F1 replaces the patch with a single contact. On an imported STL, use Move F1 or Fix points to pick a spot on the original surface. Check the highlighted faces that will carry the load.</p>' +
-    '<p>Use + Force for loads that act together. Drag to paint a new force or click for a single contact. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
+    '<p>Use + Force for loads that act together. In the contact settings, choose One at a time to test them independently. Drag to paint a new force or click for a single contact. The optional side load tests F1 separately. Choose Done or press Escape to finish placing contacts.</p>' +
     '<h3>What matters for this part?</h3>' +
     '<p>Start with stiffness per volume if you’re exploring. If you know how far a loaded contact may move, set that limit in millimeters. If you have a volume allowance, enter the percentage you can keep.</p>' +
     '<p>Auto tests five curves at each material target. For stiffness per volume, it also checks amounts near the leading shape. A lighter design may move farther. Set a movement limit if that distance matters. Only designs within the limit and 0.1% of the best tested score can win on print quality or smoothness.</p>' +
@@ -9820,7 +10561,7 @@ $('help').onclick = () =>
     '<p>For imported parts, Bridge open gaps keeps empty cells enclosed by material on any X, Y or Z grid slice. Open slots and holes too small for the grid can still close. Allow filling holes removes this protection. Check clearances in the exported STL.</p>' +
     '<p>Under Use CSV guide, load a saved four-point path to keep its attachment cells. To let Forma choose the contacts, supply just the two middle control points. Use one X,Y,Z row in millimeters per point, measured from the grid origin. The solver can still prefer the unbraced design.</p>' +
     '<h3>How will you make it?</h3>' +
-    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. Set the overhang angle from vertical. Choose Filament lines to estimate a wall target from your slicer width and wall count. Check the elastic properties under Material. Save setup stores them with your print settings on this device. Choose Require all to pass to rule out shapes with thin or missing samples. After a run, open Print check to compare six sides. Tilt the part around bed X and Y to try another angle. The balance, overhang and island checks follow the preview. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL uses the preview orientation. Export keeps design coordinates. For an imported part, Intersect with STL trims excess material against the original triangles. It cannot add back missing edges or preserve ribs outside the original. Recheck the trimmed shape. Choose 3MF to include millimeter units. Verify the layers in your slicer.</p>' +
+    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. Set the overhang angle from vertical. Choose Filament lines to estimate a wall target from your slicer width and wall count. Check the elastic properties under Material. Save setup stores them with your print settings on this device. Choose Require all to pass to rule out shapes with thin or missing samples. After a run, open Print check to compare six sides. Tilt the part around bed X and Y to try another angle. The balance, overhang and island checks follow the preview. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL uses the preview orientation. Export keeps design coordinates. For an imported part, Intersect with STL trims excess material against the original triangles. It cannot add back missing edges or preserve ribs outside the original. Before saving, Forma rechecks the cut shape under your loads on the design grid. The export check also screens separate triangles for crossings and probes each face for thin spots. Choose 3MF to include millimeter units. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +
     '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
     '<p>Use the diagonal arrows next to the zoom controls for a clear view of the part. Press Escape or tap them again to bring the panels back.</p>' +
@@ -9965,7 +10706,7 @@ $('trialSplit').oninput = () => $('trialPane').style.setProperty('--split',$('tr
 $('saveTrial').onclick = () => {
   if (!shownTrial) return
   const index = +$('trialPick').value
-  download(writeSTL(shownTrial.mesh),'stl','model/stl','-trial-' + (index+1),result.results[index].curve)
+  saveCheckedSTL(shownTrial.mesh, () => shownTrial?.mesh, $('trialStatus'), '-trial-' + (index+1), result.results[index].curve)
 }
 $('closeTrial').onclick = () => $('trialDialog').close()
 $('trialDialog').onclose = stopTrial

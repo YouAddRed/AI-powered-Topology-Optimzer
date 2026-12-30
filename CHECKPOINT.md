@@ -1,5 +1,11 @@
 # Forma release checkpoint
 
+## After the print checks
+
+Start with the [current 23-item audit](AUDIT.md). The next geometry task is to preserve selected mating faces before rounding. Intersection only removes stock. For #13, check the smallest printed features against toolpaths and calibrate actual offsets in millimeters. For #15, compare against direction-dependent coupon data. Next load types for #18 are distributed pressure, torque and self-weight.
+
+For #1 and #20, measure peak memory on smaller devices before changing the default grid budget. The [two-level test](tests/twogrid.cjs) cut the iteration count from 96 to 32 on one small solid beam. Its dense coarse solve cost more overall. Test a sparse hierarchy and include setup time before changing the production solver.
+
 ## Faster uniform-grid solves
 
 The [browser benchmark](tests/SOLVER-SPEED.md) compares the 64-cell cantilever, a 54-cell cube and an 80-cell block with a through-hole against 1b2d581. The repeated cantilever test took 39.1% less time at the median. Both new grid choices stay inside the existing budget. Auto Fix can propose them when 64 or 96 would exceed the limit. The [kernel tests](TESTING.md#rebuild-the-optional-solver-kernel) cover exact agreement and fallback.
@@ -22,7 +28,7 @@ The [setup assistant](README.md#fix-a-rejected-study) checks proposed settings w
 
 ## Work on the 23-item review
 
-The baseline for this pass is [c353047](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/c353047). See [the audit](AUDIT.md) for tests and limits. Continue from main after a verified release.
+The baseline for this pass is [c353047](https://github.com/YouAddRed/forma-topology/tree/c353047). See [the audit](AUDIT.md) for tests and limits. Continue from main after a verified release.
 
 - **2 and 10** · Picked supports and loads retain face direction and an original location in millimeters. The region editor reserves whole cells for pads, gaps and bores. An empty region overrides automatic rib expansion. A conflict with a load or support blocks the change.
 - **11 and 19** · Export now previews STL and 3MF and can intersect with source triangles. Both formats are checked after converting to single precision. Intersection only removes material. It cannot restore rounded edges. Analyze the trimmed file separately.
