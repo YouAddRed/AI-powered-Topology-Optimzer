@@ -1,12 +1,20 @@
 # Solving a 64-cell beam in the browser
 
+## Optional coarse start
+
+Run `python tests/solver-speed.py Forma3D.html --grid 64 --iterations 10 --coarse-start --runs 2` to compare both modes in the same build. In Chrome 159 the 29,696-cell beam took 12.74 and 12.47 seconds at full resolution. The coarse start took 10.70 and 12.16 seconds. Median time fell 9.3%. Movement rose from 0.007870 to 0.008136 mm at the same 40% target. Both residuals were below 0.000001. Two pairs on one machine are a smoke test. Full resolution remains the default.
+
+The 64³ cube took 87.5 seconds for a separate five-iteration, one-curve solve. The Chrome renderer reached a peak working set of about 1,144 MiB. This is one process on a desktop. The larger budget requires explicit selection.
+
+## Earlier kernel comparison
+
 The median time for this study fell from **23.365 s to 14.231 s**. That saves 9.134 s per solve, or 39.1%. All ten solves returned the same data and wrote the same binary STL.
 
 ## What ran
 
 The cantilever measured 144 × 36 × 66 mm. The 64 × 16 × 29 grid had 29,696 cells. The left end was fixed. The right end carried 200 N in the negative Z direction. Both builds ran ten density iterations, a 40% volume target, Cubic B-spline smoothing, the standard element, automatic filter radius and the same print checks. The comparison includes the original part, the optimized mesh and both sets of fields.
 
-We ran one study at a time on Windows with an Intel Core i7-1165G7 and Chrome 159.0.8154.113. Each pair started with [the previous build](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/1b2d581). Each solve started a new worker. The timer ran from worker creation until receipt of the complete result. It excludes page load, initial grid setup, replay and verification hashes. The computer was also running desktop applications. Other processors, browsers, grid shapes and design settings will give different times.
+We ran one study at a time on Windows with an Intel Core i7-1165G7 and Chrome 159.0.8154.113. Each pair started with [the previous build](https://github.com/YouAddRed/forma-topology/tree/1b2d581). Each solve started a new worker. The timer ran from worker creation until receipt of the complete result. It excludes page load, initial grid setup, replay and verification hashes. The computer was also running desktop applications. Other processors, browsers, grid shapes and design settings will give different times.
 
 | Pair | Previous (s) | Accelerated (s) |
 | --- | ---: | ---: |

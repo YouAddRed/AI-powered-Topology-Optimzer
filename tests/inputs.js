@@ -9,6 +9,36 @@
   const box=cube(10,10,10)
   const file=readSTL(writeSTL(box))
   check(designGrid({...defaults,resolution:16},file).total===4096,'closed cube rejected')
+  for(const stl of [null,file]){
+    const settings={...defaults,resolution:64,dimensions:[100,100,100]}
+    check(designGrid({...settings,largeGrid:true},stl).total===262144,'large grid count')
+    for(const extra of [{},{largeGrid:1},{largeGrid:true,resolution:65}]){
+      let rejected=false
+      try { designGrid({...settings,...extra},stl) } catch(e) { rejected=/exceeds/.test(e.message) }
+      check(rejected,'grid budget bypass')
+    }
+  }
+  function proposal(indices) {
+    try { readSTL(writeSTL({...box,indices}),true) }
+    catch(error) {
+      check(!!error.bad,'missing STL diagnosis')
+      return error.patched
+    }
+    check(false,'imported a broken mesh without confirmation')
+  }
+  const open=box.indices.slice(0,-3)
+  const patch=proposal(open)
+  check(patch && !checkSTLEdges(patch.p,true) && patch.p.length===file.p.length,'missing triangle not recovered')
+  check(!proposal(open.slice(0,-3)),'offered to cap a missing wall')
+  check(!proposal(open.slice(3)),'offered to patch two gaps')
+  check(!proposal(Uint32Array.from([...open,0,2,1])),'offered to patch a duplicate face')
+  check(!proposal(open.slice().reverse()),'offered to patch an inverted shell')
+  const flipped=open.slice()
+  flipped.set([0,1,2])
+  check(!proposal(flipped),'offered to patch inconsistent winding')
+  box.positions[3*5+2]=9
+  check(!proposal(open),'offered to patch a sloped crease')
+  box.positions[3*5+2]=10
   for(const indices of [box.indices.slice(0,-6),new Uint32Array([...box.indices,0,2,1])]){
     let rejected=false
     try { readSTL(writeSTL({...box,indices})) } catch { rejected=true }

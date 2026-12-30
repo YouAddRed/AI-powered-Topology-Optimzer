@@ -10,12 +10,14 @@ parser.add_argument('--grid', type=int, default=64)
 parser.add_argument('--iterations', type=int, default=10)
 parser.add_argument('--runs', type=int, default=5)
 parser.add_argument('--auto', action='store_true')
+parser.add_argument('--coarse-start', action='store_true', help='Compare full search with a coarse start on the candidate')
+parser.add_argument('--large-grid', action='store_true')
 parser.add_argument('--part', choices=['beam','bridge','bore','cube'], default='beam')
 args = parser.parse_args()
 os.environ.setdefault('TEST_TIMEOUT', str(600 * args.runs))
 
-solve = """async ({part,resolution,iterations,curve,stl}) => {
-  const c={...(presets[part] || presets.beam), resolution, iterations, curve,
+solve = """async ({part,resolution,iterations,curve,stl,coarseStart,largeGrid}) => {
+  const c={...(presets[part] || presets.beam), resolution, iterations, curve, coarseStart, largeGrid,
     goal:'volume',fraction:.4,build:buildDefaults}
   if(part==='cube') c.dimensions=[100,100,100]
   const input=stl ? readSTL(Uint8Array.from(atob(stl),s=>s.charCodeAt(0)).buffer) : null
@@ -48,7 +50,7 @@ solve = """async ({part,resolution,iterations,curve,stl}) => {
   const output=await hash(new TextEncoder().encode(metadata+(await Promise.all(arrays)).join('')))
   return {ms,output,stl:await hash(writeSTL(result.mesh)),cells:m.total,
     triangles:result.mesh.indices.length/3,curve:result.curve,attempts:result.results.length,
-    movement:result.movement,residual:result.residual}
+    movement:result.movement,residual:result.residual,volumeFraction:result.volumeFraction,coarse:result.coarse?.steps}
 }"""
 
 def compare(cdp, js):
@@ -59,7 +61,7 @@ def compare(cdp, js):
         import base64
         request['stl'] = base64.b64encode((ROOT / 'examples/Bore.stl').read_bytes()).decode()
     times = [[], []]
-    reference = None
+    reference = {}
     for _ in range(args.runs):
         for i, path in enumerate([args.baseline, args.candidate]):
             url = path.resolve(strict=True).as_uri()
@@ -69,12 +71,16 @@ def compare(cdp, js):
                 if time.monotonic()>deadline:
                     raise RuntimeError(f'Failed to open {path}')
                 time.sleep(.05)
+            request.update(coarseStart=bool(i and args.coarse_start), largeGrid=args.large_grid)
             result = js(f'({solve})({json.dumps(request)})')
             elapsed = result.pop('ms')
-            if reference is None:
-                reference = result
+            key = request['coarseStart']
+            if key and result.get('coarse') != args.iterations//2:
+                raise AssertionError('Expected a coarse start')
+            if key not in reference:
+                reference[key] = result
                 print(json.dumps(reference), flush=True)
-            if result != reference:
+            if result != reference[key]:
                 raise AssertionError(f'Changed result for {path}: {result}')
             times[i].append(elapsed)
             print('candidate' if i else 'baseline', round(elapsed), 'ms', flush=True)

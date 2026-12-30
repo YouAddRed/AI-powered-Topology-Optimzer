@@ -12,11 +12,11 @@ if(tests[0]==='--wasm') {
   tests.shift()
   globalThis.blockWasm=fs.readFileSync('src/block.wasm').toString('base64')
 }
-for(const name of ['solid','geometry','build','reactions','ribs','regions','optimize','refined','adaptive','refinement','verify','paint','repair']) {
+for(const name of ['solid','geometry','build','reactions','ribs','regions','inspect','coarse','optimize','refined','adaptive','refinement','verify','paint','repair']) {
   const path='src/'+name+'.js'
   if(fs.existsSync(path)) load(path)
 }
-for(const name of tests.length?tests:['solid','bending','symmetry','geometry','refined','adaptive','verify','contacts','reactions','paint','inputs','paths','settle','fields','optimize','goals','selection','build','walls','printing','ribs','voids','clearance','guides','regions','repair','recovery']) {
+for(const name of tests.length?tests:['solid','bending','symmetry','geometry','refined','adaptive','verify','contacts','coarse','cases','reactions','paint','inputs','paths','settle','fields','optimize','goals','selection','build','walls','projections','printing','ribs','voids','clearance','guides','regions','repair','recovery']) {
   console.log(name, load('tests/'+name+'.js'))
   if(globalThis.blockWasm && blockModule===null) throw Error('The WebAssembly kernel fell back to JavaScript.')
 }

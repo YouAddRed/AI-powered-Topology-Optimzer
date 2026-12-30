@@ -30,12 +30,31 @@ def test(cdp,js):
         send('missing',hole)
         wait("$('repairDialog').open")
         assert js("$('orientFaces').hidden && $('repairNote').textContent.includes('Open') && repairView.mesh.marks.includes(4)")
+        assert js("!$('fillFace').hidden && repairView.mesh.marks[31]===4 && !!result")
+        js("$('cancelRepair').click()")
+        assert js("!!result && !$('repairDialog').open")
+        send('patch',hole)
+        wait("$('repairDialog').open && !$('fillFace').hidden")
+        js("$('fillFace').click()")
+        wait("model?.total===7168 && $('title').textContent==='patch.stl'")
+        assert js("imported.p.length===32*9 && !checkSTLEdges(imported.p,true)")
+        assert Path(root,'patch.stl').read_bytes()==hole
+        dense=bytearray(hole+src[84:]*6250)
+        struct.pack_into('<I',dense,80,200031)
+        for i in range(200000):
+            for j in (0,12,24):
+                offset=96+50*(31+i)+j
+                value=struct.unpack_from('<f',dense,offset)[0]
+                struct.pack_into('<f',dense,offset,value+240*(1+i//32))
+        send('dense',dense)
+        wait("$('repairDialog').open && $('repairLegend').textContent.includes('3 of 3')")
+        assert js("$('fillFace').hidden && $('orientFaces').hidden && repairView.mesh.marks.length===6 && repairView.m.nx===160")
         js("$('cancelRepair').click()")
         send('flipped',src[:96]+src[108:120]+src[96:108]+src[120:])
         wait("$('repairDialog').open && !$('orientFaces').hidden")
-        assert js("$('repairNote').textContent.includes('1 affected')")
+        assert js("$('fillFace').hidden && $('repairNote').textContent.includes('1 affected')")
         js("$('orientFaces').click()")
-        wait("model?.total===7168 && config?.stlUnits==='mm'")
+        wait("model?.total===7168 && config?.stlUnits==='mm' && $('title').textContent==='flipped.stl'")
         assert js("imported.p[0]===0 || imported.p[0]===160")
         inch=bytearray(src)
         pair=bytearray(src+src[84:])
@@ -57,6 +76,6 @@ def test(cdp,js):
         send('two',pair)
         wait("$('notice').textContent.includes('separate solids')")
         assert js("$('run').disabled && !$('repairDialog').open")
-    print('Oversize, open mesh, flipped face repair, through-hole, inch scaling and separate bodies passed',flush=True)
+    print('Oversize, missing triangle, dense preview, flipped face, through-hole, inch scaling and separate bodies passed',flush=True)
 
 if __name__=='__main__':main(test)

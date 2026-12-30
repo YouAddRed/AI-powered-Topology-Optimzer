@@ -1,6 +1,6 @@
 # Shape generation audit
 
-Checked [c8e3a66](https://github.com/YouAddRed/AI-powered-Topology-Optimzer/tree/c8e3a66) on a 16-cell design grid. Each case used five individual surface curves and Auto. All five Auto runs produced a valid shape.
+Checked [c8e3a66](https://github.com/YouAddRed/forma-topology/tree/c8e3a66) on a 16-cell design grid. Each case used five individual surface curves and Auto. All five Auto runs produced a valid shape.
 
 | Case | Individual passes | Auto selection |
 | --- | ---: | --- |

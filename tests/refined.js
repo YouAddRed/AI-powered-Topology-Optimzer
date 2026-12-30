@@ -40,6 +40,14 @@
   const indices=Uint32Array.of(0,2,1, 0,1,3, 0,3,2, 1,2,3)
   const tetra=refinedGrid(grid,{positions,indices})
   if(tetra.total!==1 || Math.abs(tetra.fill[57]-1/48)>1e-12) throw Error('Misplaced tetrahedron')
+  // A trimmed face can span all three axes. Three unit tetrahedra (1/6
+  // each) project out of the first cell, leaving 5/6 in its original location.
+  const cut={positions:Float32Array.of(2,4,2, 6,4,2, 2,8,2, 2,4,6),indices}
+  const fill=meshFill({nx:4,ny:5,nz:3,pitch:2},cut,32/3,true)
+  const expected=new Float64Array(60)
+  expected[29]=5/6
+  expected[30]=expected[33]=expected[49]=1/6
+  if(fill.some((v,i)=>Math.abs(v-expected[i])>1e-12)) throw Error('Shifted or lost a trim cell')
   function reject(m,mesh,pattern,adaptive=false) {
     try {refinedGrid(m,mesh,adaptive)}
     catch(e){if(pattern.test(e.message)) return;throw e}
