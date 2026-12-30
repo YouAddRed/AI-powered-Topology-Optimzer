@@ -46,11 +46,36 @@ function dot(a,b) {
   return sum
 }
 
+let blockModule
+function blockWorkspace(nodes,blocks) {
+  if(typeof blockWasm!=='string' || blockModule===null) return null
+  try {
+    blockModule ??= new WebAssembly.Module(Uint8Array.from(atob(blockWasm),c=>c.charCodeAt(0)))
+    const {memory,__heap_base,multiply}=new WebAssembly.Instance(blockModule).exports
+    const k=__heap_base.value,x=k+8*9*blocks,y=x+8*3*nodes
+    const row=y+8*3*nodes,column=row+4*(nodes+1)
+    const extra=column+4*blocks-memory.buffer.byteLength
+    if(extra>0) memory.grow(Math.ceil(extra/65536))
+    const {buffer}=memory
+    return {
+      values:new Float64Array(buffer,k,9*blocks),
+      p:new Float64Array(buffer,x,3*nodes),Ap:new Float64Array(buffer,y,3*nodes),
+      layout:{rows:new Int32Array(buffer,row,nodes+1),columns:new Int32Array(buffer,column,blocks)},
+      multiply:()=>multiply(nodes,row,column,k,x,y)
+    }
+  } catch {
+    blockModule=null
+    return null
+  }
+}
+
 class BlockSolver {
-  constructor(count,normal=null) {
+  constructor(count,normal=null,workspace=null) {
     this.normal=normal
-    this.inv=new Float64Array(3*count)
-    this.tmp=Array.from({length:4},()=>new Float64Array(3*count))
+    this.workspace=workspace
+    const vector=()=>new Float64Array(3*count)
+    this.inv=vector()
+    this.tmp=[vector(),vector(),workspace?.p ?? vector(),workspace?.Ap ?? vector()]
   }
 
   setMatrix(layout,values) {
@@ -89,7 +114,7 @@ class BlockSolver {
   }
 
   solve(f,u,tol=0.0001,limit=1400,onStep=null) {
-    const [r,z,p,Ap]=this.tmp, inv=this.inv
+    const [r,z,p,Ap]=this.tmp, inv=this.inv, workspace=this.workspace
     const norm=dot(f,f)
     if(!norm) throw Error('Move the force away from the fixed points.')
     this.multiply(u,Ap)
@@ -101,7 +126,11 @@ class BlockSolver {
       rr+=r[i]*r[i]
     }
     while(rr>norm*tol*tol && steps<limit){
-      this.multiply(p,Ap)
+      if(workspace) {
+        Ap.fill(0)
+        workspace.multiply()
+        if(this.normal) for(const i of this.normal) Ap[i]=0
+      } else this.multiply(p,Ap)
       const denom=dot(p,Ap)
       if(!(denom>0)) throw Error('The model is unstable. Check where the part attaches and look for gaps.')
       const alpha=rz/denom
@@ -213,9 +242,8 @@ class Elasticity extends BlockSolver {
   constructor(grid,fixed,normal=null) {
     const {nx,ny,nz,active}=grid
     const sy=nx+1, sz=sy*(ny+1), count=sz*(nz+1)
-    super(count,normal)
-    this.cells=new GridFields(grid,fixed)
-    const {elements}=this.cells
+    const cells=new GridFields(grid,fixed)
+    const {elements}=cells
     const shifts=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
     const offsets=[0,1,sy-1,sy,sy+1]
     for(let y=-1;y<=1;y++) for(let x=-1;x<=1;x++) offsets.push(sz+sy*y+x)
@@ -223,7 +251,6 @@ class Elasticity extends BlockSolver {
     const slots=new Int32Array(64)
     for(let a=0;a<8;a++) for(let b=a;b<8;b++)
       slots[a*8+b]=offsets.indexOf(shifts[b]-shifts[a])
-    this.slots=slots
     const neighbors=new Int32Array(count*14).fill(-1)
     for(let e=0;e<active.length;e++) if(active[e]) {
       for(let a=0;a<8;a++) {
@@ -248,9 +275,14 @@ class Elasticity extends BlockSolver {
       columns[total]=neighbors[i]
       neighbors[i]=9*total++
     }
+    const workspace=blockWorkspace(count,total)
+    super(count,normal,workspace)
+    this.cells=cells
+    this.slots=slots
     this.full={rows,columns}
+    this.indexBuffer=workspace?.layout
     this.block=neighbors
-    this.values=new Float64Array(9*total)
+    this.values=workspace?.values ?? new Float64Array(9*total)
   }
 
   energies(u) { return this.cells.energies(u) }
@@ -259,7 +291,7 @@ class Elasticity extends BlockSolver {
   // Pack the occupied blocks in place. Assembly always starts from the full grid layout.
   compact() {
     const {rows,columns}=this.full, K=this.values
-    const layout=this.packed ??= {rows:new Int32Array(rows.length),columns:new Int32Array(columns.length)}
+    const layout=this.indexBuffer ??= {rows:new Int32Array(rows.length),columns:new Int32Array(columns.length)}
     let next=0
     for(let i=0;i<rows.length-1;i++) {
       for(let j=rows[i];j<rows[i+1];j++) {
@@ -298,6 +330,11 @@ class Elasticity extends BlockSolver {
         }
       }
     }
-    this.setMatrix(stiffness.includes(0) ? this.compact() : this.full,K)
+    const layout=stiffness.includes(0) ? this.compact() : this.full
+    if(this.workspace && layout===this.full && layout!==this.layout) {
+      this.indexBuffer.rows.set(layout.rows)
+      this.indexBuffer.columns.set(layout.columns)
+    }
+    this.setMatrix(layout,K)
   }
 }
