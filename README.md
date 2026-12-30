@@ -152,8 +152,8 @@ If a solve misses its movement limit, Forma may offer a tested design at a highe
 - **Overlapping load and support**. Move the load inward on its face, shrink the patch, or change the support.
 - **Separate shells after reconstruction**. Choose **Auto · five curves**, use a finer grid or increase the percentage you keep.
 - **Forces cancel**. Equal and opposite loads on the same nodes can cancel completely. Move one patch to a different point to apply a couple.
-- **Slow solve**. Reduce resolution or iterations. Selecting one curve reduces the final checks. The optional F1 side case adds a solve to each iteration. The numbered forces share one solve per iteration.
-- **Grid exceeds 160,000 cells**. Reduce resolution. A nearly cubic design uses more cells than a long beam at the same resolution.
+- **Slow solve**. Start with a draft grid to check placement. Choosing one curve reduces the final checks. The optional F1 side case adds a solve to each iteration. Numbered forces share one solve per iteration. The [solver benchmark](tests/SOLVER-SPEED.md) compares identical studies with and without WebAssembly acceleration.
+- **Grid exceeds 160,000 cells**. The grid number is the count along the longest side. A cube fits at 54 cells per side. For a part twice as long as it is wide and tall, try 80. The limit counts empty space inside the bounding box too.
 
 ## Deploy to Cloudflare Pages
 

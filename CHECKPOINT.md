@@ -1,5 +1,9 @@
 # Forma release checkpoint
 
+## Faster uniform-grid solves
+
+The [browser benchmark](tests/SOLVER-SPEED.md) compares the 64-cell cantilever, a 54-cell cube and an 80-cell block with a through-hole against 1b2d581. The repeated cantilever test took 39.1% less time at the median. Both new grid choices stay inside the existing budget. Auto Fix can propose them when 64 or 96 would exceed the limit. The [kernel tests](TESTING.md#rebuild-the-optional-solver-kernel) cover exact agreement and fallback.
+
 ## Force placement and the beam audit
 
 Paint now uses the original grid pitch to transfer a stroke in millimeters. The regression in `node tests/check.cjs paint` covers a 9 × 9 mm patch on the 144 × 36 × 66 mm beam. Its area stays at 81 mm² on 16, 32 and 48 cells. At 32 cells the old transfer produced 86.0625 mm². The same test rejects a patch outside the rounded grid boundary.
@@ -41,7 +45,7 @@ The live site is [Forma 3D](https://forma-topology.pages.dev/). Preserve the [de
 ## Next work in priority order
 
 1. **7 and 11** · Test partial face weights for round contacts and measure paint loss on coarser grids. Re-solve a trimmed output and compare its contact paths, mass and movement with the design before cutting. Test the 44 mm bore in [the export check](AUDIT.md#export-check).
-2. **1, 20 and 21** · Benchmark the current solver on a cube, a bar and a perforated part. Record memory, residuals, movement, iterations and total time. Compare a multigrid preconditioner and a coarse-to-fine design separately before raising the 160,000-cell cap. Recheck the winning volume, contacts and smallest wall.
+2. **1, 20 and 21** · Measure peak worker memory on mobile hardware before raising the 160,000-cell cap. Compare multigrid and a coarse-to-fine search separately against the accelerated solver. Record solver steps, residuals, movement and elapsed time. Recheck the winning volume, contacts and smallest wall.
 3. **13 and 14** · Test eroded, nominal and dilated shapes. Verify gradients of a layer-wise overhang filter at multiple angles and directions. Compare the wall and bridge estimates with slicer toolpaths. No physical part has been printed or loaded.
 4. **15, 17 and 18** · Use measured directional data for an opt-in layer check. Verify rotated bars, shear and the isotropic limit. Keep simultaneous forces distinct from independent cases. Add pressure, torque and weight with force and moment balance tests.
 5. **6 and 8** · Consider bounded hole repair with a before-and-after preview. Keep the public name and URLs stable until a new name is chosen.

@@ -12,10 +12,26 @@ node build.cjs
 
 The build embeds the solver, [Manifold](src/MANIFOLD.md), its license and the saved example in Forma3D.html and public/index.html. It also copies src/robots.txt to public/robots.txt. The supplied cantilever uses the stiffness-per-volume goal. To regenerate the saved example, its STL and the JSON report, run `node tests/sample.cjs` before rebuilding. Run `node tests/inspection.cjs` to compare the new STL bytes to the reconstructed result and check the ranking, volume and residuals.
 
+### Rebuild the optional solver kernel
+
+The regular build embeds [block.wasm](src/block.wasm) and works offline. To rebuild that file after editing [block.c](src/block.c), use Zig 0.13.0. The second argument is optional when `zig` is on your path.
+
+```text
+node build-block.cjs path/to/zig
+node tests/block.cjs
+node build.cjs
+```
+
+Each solver stores its matrix and working vectors in its own memory. The worker clears the product buffer before calling the kernel and masks constrained directions afterward. Keep the arithmetic order in sync with `BlockSolver.multiply` in [solid.js](src/solid.js). Changing how the terms are grouped can change later iterations. The kernel test compares solution bytes, residuals, step counts and progress with JavaScript. It also exercises changing layouts, two solvers in one worker and the fallback when WebAssembly is unavailable.
+
+See the [browser comparison](tests/SOLVER-SPEED.md) for the paired benchmark, test inputs and limits.
+
 ## Run numerical checks
 
 ```text
 node tests/check.cjs
+node tests/check.cjs --wasm
+node tests/block.cjs
 node tests/check.cjs refine
 node tests/check.cjs presets
 node tests/check.cjs fine
