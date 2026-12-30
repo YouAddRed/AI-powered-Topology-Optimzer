@@ -15,23 +15,64 @@ async function loadManifold() {
 
 async function prepareExport({data}) {
   try {
-    const {mesh,source,format,wall,requireWalls} = data
+    const {mesh,source,format,config,model,original} = data
+    const {wall,requireWalls,stand} = config.build
     const output = source ? await clipToSource(mesh,source) : mesh
     const stats = validateMesh(output)
+    const probe = inspectExport(output,wall)
     const walls = wallCheck(output,wall)
-    if (requireWalls && (!walls.tested || walls.thin))
+    if (requireWalls && (!walls.tested || walls.thin || probe.thin))
       throw Error('The exported shape fails the required wall check.')
+    if (source && stand) {
+      const {upright} = buildCheck(output,config.build)
+      if (!(upright.margin>0 && upright.contact>0))
+        throw Error('The trimmed part has no balanced flat base.')
+    }
     const stl = writeSTL(output)
     const check = readSTL(stl)
     if (check.shells) throw Error('The file contains separate shells. Check the original mesh.')
+    const trim = source && analyzeTrim(model,config,output,stats.volume,original,
+      progress => self.postMessage({progress}))
+    if (trim?.limitMet===false) {
+      self.postMessage({trim})
+      return
+    }
     const file = format==='3mf' ? write3MF(output) : new Blob([stl],{type:'model/stl'})
-    self.postMessage({file,dims:check.dims,stats,walls,output:source ? output : null})
+    self.postMessage({file,dims:check.dims,stats,walls,probe,output:source ? output : null,trim})
   } catch(error) {
     self.postMessage({error:error.message || 'This shape could not be exported.'})
   }
 }
 
 const exportPreview = new Viewer(document.getElementById('exportPreview'))
+
+function exportWorker(clip) {
+  const code = [$('engine').textContent,$('packageCode').textContent,prepareExport.toString(),'self.onmessage = prepareExport']
+  if (clip) code.push($('clipCode').textContent,loadManifold.toString())
+  const url = URL.createObjectURL(new Blob([code.join('\n')],{type:'text/javascript'}))
+  try { return new Worker(url) }
+  finally { URL.revokeObjectURL(url) }
+}
+
+function saveCheckedSTL(mesh, current, status, suffix, curve) {
+  const study = result
+  const task = exportWorker(false)
+  const original = status.textContent
+  status.textContent = 'Checking the export surface…'
+  function finish({error,file,probe}) {
+    task.terminate()
+    if (result!==study || mesh!==current()) return
+    if (error) {
+      status.textContent = 'Export stopped. ' + error
+      return
+    }
+    status.textContent = original + (probe.thin ? ' Thin spots found on ' + pretty(probe.thin) + ' faces. Check the layers in your slicer.' : '')
+    download(file,'stl',file.type,suffix,curve)
+  }
+  task.onerror = () => finish({error:'Try a smaller mesh.'})
+  task.onmessage = ({data}) => finish(data)
+  task.postMessage({mesh,config,format:'stl'})
+}
 
 function openExport() {
   if (!result) return
@@ -56,37 +97,54 @@ function openExport() {
     $('exportPreview').style.visibility = 'hidden'
     $('clipNotice').hidden = !clip
     $('clipNotice').textContent = (study.rib?.expand ? 'This can cut off added ribs. ' : '') +
-      'Intersection trims anything beyond the source STL. It cannot restore material lost to rounding. Movement and stress refer to the uncut design.'
+      'Intersection cannot restore faces lost to rounding. The design grid can miss details smaller than ' +
+      precision(model.pitch) + ' mm.'
     save.textContent = 'Save ' + format.toUpperCase()
-    status.textContent = clip ? 'Intersecting the two surfaces…' : 'Checking the mesh…'
-    const code = [$('engine').textContent,$('packageCode').textContent,prepareExport.toString(),'self.onmessage = prepareExport']
-    if (clip) code.push($('clipCode').textContent,loadManifold.toString())
-    const url = URL.createObjectURL(new Blob([code.join('\n')],{type:'text/javascript'}))
-    task = new Worker(url)
-    URL.revokeObjectURL(url)
+    status.textContent = clip ? 'Intersecting surfaces and rechecking the original loads…' : 'Checking the mesh…'
+    const current = task = exportWorker(clip)
     task.onerror = () => {
+      if (task!==current) return
       status.textContent = 'Could not prepare this file. Try a smaller mesh.'
       task.terminate()
     }
     task.onmessage = ({data}) => {
+      if (task!==current) return
+      if (data.progress) {
+        status.textContent = 'Solving the trimmed part · Load case ' + data.progress.load + ' · Step ' + data.progress.steps
+        return
+      }
       task.terminate()
       if (data.error) {
         status.textContent = 'Export stopped. ' + data.error
         return
       }
-      const {stats,dims,walls} = data
-      const removed = Math.max(0,study.volume-stats.volume)
+      const {stats,dims,walls,trim,probe} = data
+      let trimNote = ''
+      if (trim) {
+        trimNote = 'Movement ' + precision(trim.originalMovement) + ' to ' + precision(trim.movement) +
+          ' mm · Peak von Mises stress ' + precision(trim.maxVonMisesMPa) + ' MPa · ' + precision(trim.removedMM3) +
+          ' mm³ removed'
+        if (trim.massG!=null)
+          trimNote += ' (' + precision(trim.removedG) + ' g) · Solid mass ' + precision(trim.massG) + ' g'
+        trimNote += '. '
+        if (trim.limitMet===false) {
+          status.textContent = 'Export stopped. Trimmed movement exceeds your ' + config.limit + ' mm limit. ' + trimNote
+          return
+        }
+      }
       const wallNote = !walls.tested ? 'No wall samples.' :
         pretty(walls.thin) + ' of ' + pretty(walls.tested) + ' wall samples below ' + precision(walls.wall) + ' mm.'
-      status.textContent = dims.map(precision).join(' × ') + ' mm · ' + pretty(stats.triangles) + ' triangles · One closed shell. ' +
-        (clip ? pretty(removed) + ' mm³ trimmed. ' : '') + wallNote
+      status.textContent = trimNote + dims.map(precision).join(' × ') + ' mm · ' + pretty(stats.triangles) +
+        ' triangles · One closed shell. ' + wallNote + ' ' + pretty(probe.thin) +
+        ' thin spots in ' + pretty(probe.probes) + ' face probes. Verify in your slicer.'
       preview.set(model,config,data.output || study.mesh)
       $('exportPreview').style.visibility = ''
       file = data.file
       save.disabled = false
     }
-    task.postMessage({mesh:study.mesh,source:clip ? {p:imported.p,min:imported.min,shells:imported.shells} : null,
-      format,wall:config.build.wall,requireWalls:config.build.requireWalls})
+    task.postMessage({mesh:study.mesh,format,config,model:clip ? model : null,
+      original:{volume:study.volume,movement:study.movement},
+      source:clip ? {p:imported.p,min:imported.min,shells:imported.shells} : null})
   }
   $('boundary').oninput = $('exportFormat').oninput = prepare
   $('closeExport').onclick = () => dialog.close()

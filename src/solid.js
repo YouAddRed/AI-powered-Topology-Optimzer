@@ -25,7 +25,7 @@ function brickMatrix(h, E, nu, element) {
       stiffness[a*size+b]+=h**3/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot:0)))
     }
   }
-  if(size===24) return {K:stiffness,gradients,mu}
+  if(size===24) return {K:stiffness,gradients,mu,lambda}
   const modes=[]
   for(let i=24;i<size;i++) {
     const row=stiffness.subarray(i*size,i*size+24)
@@ -37,7 +37,7 @@ function brickMatrix(h, E, nu, element) {
     for(let i=0;i<modes.length;i++) value+=stiffness[a*size+24+i]*modes[i][b]
     K[a*24+b]=K[b*24+a]=value
   }
-  return {K,gradients,mu,modes}
+  return {K,gradients,mu,lambda,modes}
 }
 
 function dot(a,b) {
@@ -163,11 +163,12 @@ class BlockSolver {
 class GridFields {
   constructor({nx,ny,nz,pitch,E,nu,active,element},fixed) {
     const sy=nx+1, sz=sy*(ny+1)
-    const {K,gradients,mu,modes}=brickMatrix(pitch,E,nu,element)
+    const {K,gradients,mu,lambda,modes}=brickMatrix(pitch,E,nu,element)
     this.modes=modes
     this.local=K
     this.gradients=gradients
     this.mu=mu
+    this.lambda=lambda
     this.active=active
     const locked=new Uint8Array(sz*(nz+1))
     for(const n of fixed) locked[n]=1
@@ -186,7 +187,8 @@ class GridFields {
     }
   }
 
-  fields(solutions,fill,work) {
+  fields(solutions,fill,work,out) {
+    const tension=out && [0,0,0], shear2=out && [0,0,0]
     const stress=new Float32Array(fill.length), strain=new Float32Array(fill.length)
     const energy=Float32Array.from(work,v=>Math.max(0,.5*v))
     const v=new Float64Array(3*this.gradients[0].length)
@@ -205,6 +207,16 @@ class GridFields {
             yz+=(y*g[2]+z*g[1])*.5
           }
           const mean=(xx+yy+zz)/3
+          if(out) {
+            // Each column of the stress tensor is the traction on one coordinate plane.
+            const normal=3*this.lambda*mean, scale=2*this.mu
+            tension[0]=Math.max(tension[0],normal+scale*xx)
+            tension[1]=Math.max(tension[1],normal+scale*yy)
+            tension[2]=Math.max(tension[2],normal+scale*zz)
+            shear2[0]=Math.max(shear2[0],xy*xy+xz*xz)
+            shear2[1]=Math.max(shear2[1],xy*xy+yz*yz)
+            shear2[2]=Math.max(shear2[2],xz*xz+yz*yz)
+          }
           xx-=mean; yy-=mean; zz-=mean
           const norm2=xx*xx+yy*yy+zz*zz+2*(xy*xy+xz*xz+yz*yz)
           peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
@@ -219,6 +231,10 @@ class GridFields {
       }
       stress[e]=peakStress
       strain[e]=peakStrain*1e6
+    }
+    if(out) {
+      out.tensionMPa=tension
+      out.shearMPa=shear2.map(value=>2*this.mu*Math.sqrt(value))
     }
     return {energy,stress,strain}
   }
@@ -286,7 +302,7 @@ class Elasticity extends BlockSolver {
   }
 
   energies(u) { return this.cells.energies(u) }
-  fields(solutions,fill,work) { return this.cells.fields(solutions,fill,work) }
+  fields(solutions,fill,work,out) { return this.cells.fields(solutions,fill,work,out) }
 
   // Pack the occupied blocks in place. Assembly always starts from the full grid layout.
   compact() {

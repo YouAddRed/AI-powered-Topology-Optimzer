@@ -34,9 +34,7 @@ function solveMeasured(model,config,m,progress,method) {
     solutions.push(u)
     const e=cells.energies(u)
     for(let i=0;i<work.length;i++) work[i]+=e[i]*fill[i]
-    const motions=k ? [solved.compliance/(m.loads[0].magnitude*config.secondary)] :
-      m.loads.map(load=>patchMotion(load,u))
-    return {...solved,motions,deflection:Math.max(...motions.map(Math.abs))}
+    return solvedCase(m,k,solved,u)
   })
   const fields=cells.fields(solutions,fill,work)
   const movement=Math.max(...cases.map(c=>c.deflection))
@@ -56,6 +54,24 @@ function solveMeasured(model,config,m,progress,method) {
     throw Error('Internal energy and external work disagree. Try a finer design grid.')
   if(config.goal==='movement') summary.limitMet=movement<=config.limit
   return {summary,fields,plan}
+}
+
+function analyzeTrim(model,config,mesh,volume,original,progress=()=>{}) {
+  const fill=meshFill(model,mesh,volume,true)
+  const contacts=traceContacts(model,fill)
+  // Keep the original load weights and constraints. Expanded ribs can leave
+  // material in cells outside the imported part's center-sampled mask.
+  const active=Uint8Array.from(fill,v=>Number(v>0))
+  const measured={...model,active,fill,total:contacts.cells}
+  const {summary}=solveMeasured(model,config,measured,progress,'design')
+  const removedMM3=Math.max(0,original.volume-volume)
+  const density=config.build?.filament?.densityGPerCM3
+  const trim={...summary,contacts,originalMovement:original.movement,removedMM3}
+  if(density) {
+    trim.massG=volume*density/1000
+    trim.removedG=removedMM3*density/1000
+  }
+  return trim
 }
 
 function inspectAlternative(model,config,design,score,progress=()=>{}) {

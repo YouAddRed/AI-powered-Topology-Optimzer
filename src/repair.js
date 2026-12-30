@@ -52,7 +52,7 @@ function repairSetup(c,stl,resolutions,preview=false) {
   if(blocked.field==='resolution') {
     blocked.error=stl
       ? 'No grid could represent this STL as one connected solid. Check its closed surfaces and narrow connections.'
-      : 'No grid fits this shape. Check the dimensions. The thinnest side needs three cells within the 160,000-cell budget.'
+      : 'No grid fits this shape. The thinnest side needs three cells within the selected grid budget.'
   }
   return blocked
 }

@@ -147,6 +147,13 @@
                   <option value="96">96 cells · slow</option>
                 </select></label
               >
+              <div id="gridBudget" hidden>
+                <label class="row">Grid budget<select id="largeGrid">
+                  <option value="off">160,000 cells</option>
+                  <option value="on">262,144 · desktop</option>
+                </select></label>
+                <p class="note">Large solves can take several minutes and use gigabytes of memory. Start smaller on phones.</p>
+              </div>
             </div>
             <section id="forceEditor" class="group">
               <div class="row"><h3>Applied forces</h3>
@@ -234,6 +241,11 @@
                   <option value="Auto">Auto · six sides</option>
                 </select></label>
                 <label class="row">Overhang limit (°)<input id="angle" type="number" min="1" max="75" step="any" required /></label>
+                <label class="row">Layer support<select id="layerFilter" aria-describedby="layerHint">
+                  <option value="off">Check after solving</option>
+                  <option value="on">Shape each layer</option>
+                </select></label>
+                <p id="layerHint" class="note"></p>
                 <label class="row">Wall target<select id="wallMode">
                   <option value="manual">Millimeters</option>
                   <option value="lines">Filament lines</option>
@@ -257,6 +269,7 @@
                 <label class="row">Wall samples<select id="wallRule">
                     <option value="prefer">Prefer passing</option>
                     <option value="require">Require all to pass</option>
+                    <option value="robust">Test three shapes</option>
                   </select></label>
                 <p class="note">The solver assumes solid material. Sparse infill and weak layer bonds can change how far your print bends and where it breaks.</p>
                 <p class="note" id="wallHint">Auto can move material toward thin spots. The scan can miss small features. Check the layers in your slicer.</p>
@@ -288,6 +301,17 @@
                 <div id="contactInfo" hidden></div>
                 <label class="row" for="patch">Point diameter<output id="patchOut"></output></label>
                 <input type="range" id="patch" min="5" max="90" />
+                <label class="row">Apply forces<select id="loadMode">
+                  <option value="together">All at once</option>
+                  <option value="separate">One at a time</option>
+                </select></label>
+                <label class="row">Vary F1 direction<select id="sweep">
+                  <option value="0">Off</option>
+                  <option value="5">±5°</option>
+                  <option value="10">±10°</option>
+                  <option value="15">±15°</option>
+                </select></label>
+                <p id="loadCaseHint" class="note" hidden></p>
                 <label class="row"
                   ><span id="secondLabel">Side case</span
                   ><select id="secondary">
@@ -327,6 +351,9 @@
                 /></label>
                 <label class="row">Yield strength (MPa)<input id="yieldStrength" type="number" min="0.001" step="any" placeholder="Optional" /></label>
                 <p class="note">For a ductile, isotropic solid, enter the yield strength of your grade to estimate a factor against first yield. Leave blank for layered prints.</p>
+                <label class="row">Layer tension (MPa)<input id="layerTensionMPa" type="number" min="0.001" step="any" placeholder="Optional" /></label>
+                <label class="row">Layer shear (MPa)<input id="layerShearMPa" type="number" min="0.001" step="any" placeholder="Optional" /></label>
+                <p class="note">Enter measured bond strengths from your print process to compare X, Y and Z in the report. The stiffness model stays isotropic.</p>
               </div>
             </details>
             <details id="solverSettings">
@@ -343,6 +370,11 @@
                   <option value="Auto">Auto · five curves</option>
                 </select></label>
                 <label class="row">Iterations<input type="number" min="5" max="300" step="1" id="iterations" required /></label>
+                <label class="row">Start grid<select id="coarseStart">
+                  <option value="off">Full resolution</option>
+                  <option value="on">Coarse, then refine</option>
+                </select></label>
+                <p class="note" id="coarseHint" hidden>Run the first half of the search on larger cells. This can change fine details. Final checks use the full grid.</p>
                 <label class="row">Stop when stable<select id="settle">
                   <option value="off">Run every step</option>
                   <option value="on">Stop early</option>
@@ -570,9 +602,10 @@
       <h2 id="repairTitle">Check the STL</h2>
       <p id="repairNote" role="status"></p>
       <div id="repairPlot"><div class="sectionPlot"><canvas id="repairPreview" aria-label="Rotate the mesh to see affected triangles in red"></canvas></div>
-        <p class="note">Red marks the affected triangles. Drag to rotate.</p>
+        <p class="note" id="repairLegend"></p>
       </div>
-      <div class="row"><button id="cancelRepair">Cancel</button><button id="orientFaces">Correct winding &amp; import</button></div>
+      <div class="row"><button id="cancelRepair">Cancel</button><button id="orientFaces">Correct winding &amp; import</button>
+        <button id="fillFace" hidden>Add triangle &amp; import</button></div>
     </dialog>
     <dialog id="exportDialog" aria-labelledby="exportTitle">
       <div class="resultHead">

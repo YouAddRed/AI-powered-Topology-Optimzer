@@ -117,7 +117,7 @@ function trimIslands(g,forced,sx,plane) {
   return trimmed
 }
 
-function surface(m,density,curve,fraction,trimmed=false) {
+function surface(m,density,curve,fraction,trimmed=false,projection) {
   const {nx,ny,nz,active,pitch}=m
   const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
   const field=interpolate(m,density,curve)
@@ -198,7 +198,8 @@ function surface(m,density,curve,fraction,trimmed=false) {
   // Leave room for Float32 vertex rounding below the material limit.
   const tolerance=target*5e-6, goal=target-2*tolerance
   let low={level:-.05},high={level:1.1}
-  for(let iter=0;iter<32;iter++){
+  if(projection!==undefined) high.level=projection
+  for(let iter=0;projection===undefined && iter<32;iter++){
     // Alternate interpolation with bisection so a nearly flat field still converges.
     let t=.5
     if(iter%2 && low.volume!==undefined && high.volume!==undefined)
@@ -215,10 +216,10 @@ function surface(m,density,curve,fraction,trimmed=false) {
     }
   }
   contourLevel(field,bounds,high.level,g)
-  if(m.pads?.length && trimIslands(g,bounds.forced,sx,plane) && !trimmed)
+  if(projection===undefined && m.pads?.length && trimIslands(g,bounds.forced,sx,plane) && !trimmed)
     return surface(m,density,curve,fraction,true)
   const actual=integrate(true)
-  if(!faces.length || !fitsVolume(actual,target))
+  if(!faces.length || (projection===undefined && !fitsVolume(actual,target)))
     throw Error('This surface missed the target volume. Try a finer grid or another curve.')
   const mesh={positions:new Float32Array(points),indices:new Uint32Array(faces)}
   return {mesh,fill,level:high.level,trimmed}
@@ -355,6 +356,41 @@ function windingRepairs(p,opposite,id) {
   return flips
 }
 
+function missingSTLFace(p,id,boundary) {
+  const [a,b,c]=boundary
+  const third=id[nextCorner(a)]===id[b] ? c : b
+  const face=[nextCorner(a),a,third]
+  const z=[0,1,2].find(k=>face.every(i=>p[3*i+k]===p[3*a+k]))
+  if(z===undefined) return
+  const x=(z+1)%3, y=(z+2)%3, plane=p[3*a+z]
+  const turn=(i,j,k)=>(p[3*j+x]-p[3*i+x])*(p[3*k+y]-p[3*i+y])-
+    (p[3*j+y]-p[3*i+y])*(p[3*k+x]-p[3*i+x])
+  const area=turn(...face), sign=Math.sign(area)
+  if(!area || !Number.isFinite(area)) return
+
+  // Only continue a flat exterior face. Bound the patch by a coplanar neighbor.
+  if(!boundary.some(i=>p[3*nextCorner(nextCorner(i))+z]===plane &&
+    sign*turn(i,nextCorner(i),nextCorner(nextCorner(i)))>=Math.abs(area))) return
+
+  // An edge of either polygon must separate them, except at shared corners.
+  const separates=(poly,other)=>poly.some((i,k)=>{
+    const j=poly[(k+1)%poly.length]
+    return other.every(v=>id[v]===id[i] || id[v]===id[j] || sign*turn(i,j,v)<0)
+  })
+  for(let i=0;i<p.length/3;i+=3) {
+    const onPlane=[]
+    for(let j=i;j<i+3;j++) {
+      const h=p[3*j+z]-plane
+      if(h*sign>0) return
+      if(!h) onPlane.push(j)
+    }
+    if(!onPlane.length) continue
+    if(onPlane.length===3 && !(turn(...onPlane)*sign>0)) return
+    if(!separates(face,onPlane) && !separates(onPlane,face)) return
+  }
+  return face
+}
+
 function checkSTLEdges(p,inspect=false) {
   const n=p.length/3
   const order=Uint32Array.from({length:n},(_,i)=>i)
@@ -374,12 +410,14 @@ function checkSTLEdges(p,inspect=false) {
     edges[i]=2*(Math.min(a,b)*n+Math.max(a,b))+Number(a>b)
   }
   order.sort((a,b)=>edges[a]-edges[b])
-  const bad=new Set()
-  let reversed=false
+  const bad=new Set(), boundary=[]
+  let reversed=false, nonmanifold=false
   for(let i=0;i<n;) {
     let end=i+1
     while(end<n && Math.floor(edges[order[i]]/2)===Math.floor(edges[order[end]]/2)) end++
     if(end-i!==2) {
+      if(end-i>2) nonmanifold=true
+      else if(boundary.length<4) boundary.push(order[i])
       for(let j=i;j<end;j++) bad.add(Math.floor(order[j]/3))
     } else {
       const a=order[i],b=order[i+1]
@@ -389,7 +427,13 @@ function checkSTLEdges(p,inspect=false) {
     }
     i=end
   }
-  if(bad.size) throw Object.assign(Error('Open or non-manifold STL. Check for gaps, holes or duplicate faces.'),{bad:[...bad]})
+  if(bad.size) {
+    const error=Error('Open or non-manifold STL. Check for gaps, holes or duplicate faces.')
+    error.bad=[...bad]
+    if(inspect && !reversed && !nonmanifold && boundary.length===3 && bad.size===3)
+      error.face=missingSTLFace(p,id,boundary)
+    throw error
+  }
   if(reversed || inspect) {
     const flips=windingRepairs(p,next,id)
     if(flips.length) throw Object.assign(Error('The STL has reversed triangles. You can correct their orientation without moving any vertices.'),{bad:flips,canOrient:true})
@@ -425,30 +469,50 @@ function readSTL(bytes,inspect=false) {
   return sourceTriangles(p,inspect)
 }
 
-function sourceTriangles(p,inspect) {
-  if(!p.length || p.length%9) throw Error('Choose a binary or ASCII STL with complete triangles.')
+function stlBounds(p) {
   const min=[Infinity,Infinity,Infinity], max=min.map(x=>-x)
   for(let i=0;i<p.length;i++){
     const k=i%3
     min[k]=Math.min(min[k],p[i]); max[k]=Math.max(max[k],p[i])
   }
   const dims=max.map((v,i)=>v-min[i])
-  if(!dims.every(v=>Number.isFinite(v)&&v>0)) throw Error('STL needs a finite 3D volume.')
-  const data={p,min,dims}
+  return {p,min,dims}
+}
+
+function sourceTriangles(p,inspect) {
+  if(!p.length || p.length%9) throw Error('Choose a binary or ASCII STL with complete triangles.')
+  const data=stlBounds(p)
+  if(!data.dims.every(v=>Number.isFinite(v)&&v>0)) throw Error('STL needs a finite 3D volume.')
   try {
     data.shells=checkSTLEdges(p,inspect)
   } catch(error) {
     if(error.bad) error.part=data
+    if(error.face) {
+      const copy=new p.constructor(p.length+9)
+      copy.set(p)
+      error.face.forEach((v,i)=>copy.set(p.subarray(3*v,3*v+3),p.length+3*i))
+      try {
+        if(!checkSTLEdges(copy,true)) error.patched={...data,p:copy,shells:null}
+      } catch {
+        // Keep the original diagnosis if the patch fails the closed-shell checks.
+      }
+    }
     throw error
   }
   return data
 }
 
-function voxelize({p,min,dims,shells},resolution){
+function checkDesignSize(cells,largeGrid) {
+  if(cells>262144) throw Error('This grid exceeds 262,144 cells. Choose a coarser grid.')
+  if(cells>160000 && largeGrid!==true)
+    throw Error('This grid exceeds 160,000 cells. Choose a coarser grid or enable the larger desktop grid.')
+}
+
+function voxelize({p,min,dims,shells},resolution,largeGrid){
   const pitch=Math.max(...dims)/resolution
   const [nx,ny,nz]=dims.map(v=>Math.round(v/pitch))
   if(Math.min(nx,ny,nz)<3) throw Error('This part is too thin for the grid. Try more cells or a thicker solid.')
-  if(nx*ny*nz>160000) throw Error('This grid has more than 160,000 cells. Choose a coarser grid.')
+  checkDesignSize(nx*ny*nz,largeGrid)
   const rows=Array.from({length:ny*nz},()=>[]), active=new Uint8Array(nx*ny*nz)
   const bodies=shells && components(shells.count)
   const v=new Float64Array(9)

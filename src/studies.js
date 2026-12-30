@@ -68,14 +68,26 @@ function loadStudyData(data) {
     check('yieldStrength',c.yieldMPa)
   }
   if (c.settle!==undefined && typeof c.settle!=='boolean') invalid('Invalid stop rule.')
+  if (c.coarseStart!==undefined && typeof c.coarseStart!=='boolean') invalid('Invalid starting grid.')
   if (!Number.isSafeInteger(Math.round(c.patch*100)) || Math.abs(c.patch*100-Math.round(c.patch*100))>1e-8) invalid('Check the contact diameter.')
   check('patch',Math.round(c.patch*100))
   const build = c.build ?? {...buildDefaults}
+  if ((c.separate!==undefined && typeof c.separate!=='boolean') ||
+      (c.sweep!==undefined && ![0,5,10,15].includes(c.sweep))) invalid('Check the load cases.')
+  for (const id of layerStrengths) if (c[id]!==undefined) {
+    if (!Number.isFinite(c[id])) invalid('Check the layer bond strengths.')
+    check(id,c[id])
+  }
+  if (c.largeGrid!==undefined && typeof c.largeGrid!=='boolean') invalid('Check the grid budget.')
   check('angle',build.angle)
   check('buildAxis',build.direction)
+  if (build.layerFilter!==undefined && (typeof build.layerFilter!=='boolean' || (build.layerFilter && build.direction==='Auto')))
+    invalid('Choose a print direction for layer support.')
   check('wall',build.wall)
   if (![build.angle,build.wall].every(Number.isFinite) || typeof build.stand!=='boolean') invalid('Check print settings.')
   const filament = build.filament
+  if ((build.robust!==undefined && typeof build.robust!=='boolean') || (build.robust && build.requireWalls!==true))
+    invalid('Check the wall sampling rule.')
   if (filament) {
     for (const [id,value] of Object.entries({nozzle:filament.nozzleMM,lineWidth:filament.lineWidthMM,
       wallLines:filament.wallLines,printLayer:filament.layerHeightMM,filamentDensity:filament.densityGPerCM3})) {
@@ -181,10 +193,12 @@ function restoreStudy(study) {
   $('material').value = Object.keys(materials).find(k=>materials[k][0]===c.E && materials[k][1]===c.nu) || 'Custom'
   if (study.material==='Custom') $('material').value = 'Custom'
   $('buildAxis').value = build.direction
+  $('largeGrid').value = c.largeGrid ? 'on' : 'off'
   $('angle').value = build.angle
+  $('layerFilter').value = build.layerFilter ? 'on' : 'off'
   $('wall').value = build.wall
   $('standing').value = build.stand ? 'free' : 'mounted'
-  $('wallRule').value = build.requireWalls ? 'require' : 'prefer'
+  $('wallRule').value = build.robust ? 'robust' : build.requireWalls ? 'require' : 'prefer'
   if (build.filament) {
     const f=build.filament
     $('wallMode').value='lines'

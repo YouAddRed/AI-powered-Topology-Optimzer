@@ -36,25 +36,21 @@ function scaleImport() {
 }
 
 function reviewSTL(error,name) {
-  const {part,bad,canOrient} = error
+  const {patched,bad,canOrient} = error
   const dialog = $('repairDialog')
-  $('repairNote').textContent = name + ' · ' + bad.length + ' affected triangles. ' + error.message
+  const note = patched ? 'Open STL. One triangle can close this gap in a copy. Cancel if the opening is intentional.' :
+    error.message + (canOrient ? '' : ' Only a single missing triangle on a flat, axis-aligned outer face can be filled. Repair other gaps in your modeler.')
+  $('repairNote').textContent = name + ' · ' + bad.length + ' affected triangles. ' + note
   $('orientFaces').hidden = !canOrient
-  $('repairPlot').hidden = part.p.length/9>200000
+  $('fillFace').hidden = !patched
   dialog.showModal()
-  if (!$('repairPlot').hidden) {
-    const n = part.p.length
-    const positions = new Float32Array(n+bad.length*9)
-    positions.set(localPositions(part))
-    const marks = new Uint8Array(positions.length/9)
-    for (const [i,face] of bad.entries()) {
-      const j = face*9
-      marks[face] = marks[n/9+i] = 4
-      for (let k=0;k<9;k++) positions[n+9*i+k] = positions[j+(k<3 ? k+3 : k<6 ? k-3 : k)]
-    }
-    const [nx,ny,nz] = part.dims
-    repairView.reset()
-    repairView.set({nx,ny,nz,pitch:1},{},{positions,indices:Uint32Array.from({length:positions.length/3},(_,i)=>i),marks,flat:true})
+  const part = error.part
+  previewRepair(part,bad,patched)
+  $('fillFace').onclick = () => {
+    if (!patched) return
+    dialog.close()
+    importSTL(patched,name)
+    if (model && !model.issue) message('Added one triangle in this copy. The source file is unchanged.')
   }
   $('orientFaces').onclick = () => {
     if (!canOrient) return
@@ -77,6 +73,35 @@ function reviewSTL(error,name) {
   dialog.onclose = () => {
     if (dialog.open) return
     repairView.mesh = repairView.solid = null
-    $('orientFaces').onclick = null
+    $('orientFaces').onclick = $('fillFace').onclick = null
   }
+}
+
+function previewRepair(part,bad,patched) {
+  let legend = 'Red marks the affected triangles.'
+  if (part.p.length/9>200000) {
+    const shown = bad.slice(0,100000)
+    const p = new Float64Array(shown.length*9)
+    shown.forEach((face,i)=>p.set(part.p.subarray(face*9,face*9+9),i*9))
+    part = stlBounds(p)
+    legend = 'Large mesh. Showing only ' + shown.length + ' of ' + bad.length + ' affected triangles in red.'
+    bad = shown.map((_,i)=>i)
+  } else if (patched) {
+    part = patched
+    bad = [part.p.length/9-1]
+    legend = 'Red shows the proposed triangle.'
+  }
+  $('repairLegend').textContent = legend + ' Drag to rotate.'
+  const n = part.p.length
+  const positions = new Float32Array(n+bad.length*9)
+  positions.set(localPositions(part))
+  const marks = new Uint8Array(positions.length/9)
+  for (const [i,face] of bad.entries()) {
+    const j = face*9
+    marks[face] = marks[n/9+i] = 4
+    for (let k=0;k<9;k++) positions[n+9*i+k] = positions[j+(k<3 ? k+3 : k<6 ? k-3 : k)]
+  }
+  const [nx,ny,nz] = part.dims
+  repairView.reset()
+  repairView.set({nx,ny,nz,pitch:1},{},{positions,indices:Uint32Array.from({length:positions.length/3},(_,i)=>i),marks,flat:true})
 }

@@ -4,11 +4,11 @@ const defaults={resolution:48, dimensions:[144,36,66], support:'wall', face:'+X'
   force:200, direction:'-Z', secondary:0, E:69000, nu:.33, fraction:.23, radius:1.55,
   iterations:45, curve:'Auto', patch:.26}
 
-function rectangular(dimensions,resolution){
+function rectangular(dimensions,resolution,largeGrid){
   const pitch=Math.max(...dimensions)/resolution
   const [nx,ny,nz]=dimensions.map(x=>Math.round(x/pitch))
   if(Math.min(nx,ny,nz)<3) throw Error('The grid needs at least three cells across the thinnest side. Choose a finer grid.')
-  if(nx*ny*nz>160000) throw Error('This grid has more than 160,000 cells. Choose a coarser grid.')
+  checkDesignSize(nx*ny*nz,largeGrid)
   return {nx,ny,nz,pitch,active:new Uint8Array(nx*ny*nz).fill(1)}
 }
 
@@ -59,7 +59,7 @@ function traceContacts(m,fill) {
 }
 
 function designGrid(c,stl) {
-  const grid=stl?voxelize(stl,c.resolution):rectangular(c.dimensions,c.resolution)
+  const grid=stl?voxelize(stl,c.resolution,c.largeGrid):rectangular(c.dimensions,c.resolution,c.largeGrid)
   grid.total=checkConnected(grid)
   return grid
 }
@@ -244,8 +244,10 @@ function applyContacts(grid,c,sourcePads) {
     for(const {i,pos} of patchCells(grid,{cell,face},c.patch,center,reachSquared))
       addFace(i,pos,axis,positive,load)
   }
-  const forces=[new Float64Array(3*nodes)]
-  const sums=loads.length>1 ? new Float64Array(3*nodes) : null
+  const separate=c.separate===true
+  if(separate && loads.length>8) throw Error('Test up to eight forces separately or switch to simultaneous forces.')
+  const forces=Array.from({length:separate ? Math.max(1,loads.length) : 1},()=>new Float64Array(3*nodes))
+  const sums=!separate && loads.length>1 ? new Float64Array(3*nodes) : null
   let issue,side
   function distribute({weights,count},vector,f,absolute) {
     for(const [node,weight] of weights) {
@@ -268,7 +270,7 @@ function applyContacts(grid,c,sourcePads) {
       (target.paint!==undefined?'Paint':'Place')+' F'+(index+1)+' on an exposed face.'
     else {
       for(let d=0;d<3;d++) load.center[d]/=load.count
-      distribute(load,load.vector,forces[0],sums)
+      distribute(load,load.vector,forces[separate?index:0],sums)
     }
     if(!validForce(load.vector))
       issue='Set F'+(index+1)+' between 0.01 and 100,000,000 N.'
@@ -298,15 +300,33 @@ function applyContacts(grid,c,sourcePads) {
   if(!sourcePads && !issue && !searchMaterial(c) && (c.fraction*100<minPercent-1e-8 || c.fraction>maxPercent/100 ||
      !Number.isFinite(c.fraction) || Math.abs(c.fraction*100-Math.round(c.fraction*100))>1e-8))
     goalIssue='Enter a whole percentage from '+minPercent+' to '+maxPercent+'. Reserved cells need enough material to stay solid.'
-  if(c.secondary>0 && loads.length) {
+  const extraCases=[]
+  if((c.secondary>0 || c.sweep) && loads.length) {
     const [x,y,z]=loads[0].vector.map(Math.abs)
     side=y>Math.max(x,z)?0:1
-    const lateral=[0,0,0]
-    lateral[side]=loads[0].magnitude*c.secondary
-    forces.push(new Float64Array(3*nodes))
-    distribute(loads[0],lateral,forces[1])
+    const {vector,magnitude}=loads[0]
+    function extra(label,v) {
+      const f=new Float64Array(3*nodes)
+      distribute(loads[0],v,f)
+      forces.push(f)
+      extraCases.push({label,vector:v,magnitude:Math.hypot(...v)})
+    }
+    if(c.secondary>0) {
+      const lateral=[0,0,0]
+      lateral[side]=magnitude*c.secondary
+      extra('Separate side load',lateral)
+    }
+    if(c.sweep && validForce(vector)) {
+      if(![5,10,15].includes(c.sweep)) throw Error('Choose a valid F1 direction change.')
+      const radians=c.sweep*Math.PI/180
+      const unit=vector.map(v=>v/magnitude)
+      const tangent=unit.map((v,i)=>Number(i===side)-unit[side]*v)
+      const scale=magnitude*Math.sin(radians)/Math.hypot(...tangent)
+      for(const sign of [-1,1]) extra('F1 '+c.sweep+(sign>0?'° toward +':'° away from +')+'XYZ'[side],
+        vector.map((v,i)=>v*Math.cos(radians)+sign*tangent[i]*scale))
+    }
   }
-  return {...grid,...space,element:c.element,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,E:c.E,nu:c.nu}
+  return {...grid,...space,element:c.element,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,separate,extraCases,E:c.E,nu:c.nu}
 }
 
 function searchMaterial(c) {
@@ -337,6 +357,15 @@ function patchMotion(load,u) {
   return motion/(4*load.count*load.magnitude)
 }
 
+function solvedCase(m,k,solved,u) {
+  const extra=m.extraCases?.[k-(m.separate ? m.loads.length : 1)]
+  const motions=extra ? [solved.compliance/extra.magnitude] :
+    m.separate ? [patchMotion(m.loads[k],u)] : m.loads.map(load=>patchMotion(load,u))
+  const result={...solved,motions,deflection:Math.max(...motions.map(Math.abs))}
+  if(extra) Object.assign(result,{label:extra.label,vector:extra.vector})
+  return result
+}
+
 function filterTable(m,radius) {
   const {nx,ny,nz,active,keep}=m, n=active.length
   const offsets=[], r=Math.ceil(radius)-1
@@ -364,18 +393,29 @@ function filterTable(m,radius) {
 }
 
 // Sensitivity filtering and a move-limited optimality criteria update at fixed volume.
-function update(m,filter,rho,energy,target) {
+function update(m,filter,rho,energy,target,layers,printed) {
   const {rows,col,val}=filter, {active,keep}=m
   const next=new Float64Array(rho.length), factor=new Float64Array(rho.length)
+  const work=layers && layers.backward(rho,printed,Float64Array.from(energy,(e,i)=>printed[i]**2*e))
+  const volume=layers && layers.backward(rho,printed,new Float64Array(rho.length).fill(1))
+  const trial=layers && new Float64Array(rho.length)
   let high=0
   for(let i=0;i<rho.length;i++) if(active[i] && !keep[i]){
-    let sum=0
+    let sum=0, mass=layers ? 0 : 1
     for(let k=rows[i];k<rows[i+1];k++) {
       const j=col[k]
-      sum+=val[k]*rho[j]**3*energy[j]
+      if(layers) {
+        sum+=val[k]*rho[j]*work[j]
+        mass+=val[k]*volume[j]
+      } else sum+=val[k]*rho[j]**3*energy[j]
     }
-    factor[i]=Math.sqrt(Math.max(0,sum*rho[i]))
+    factor[i]=mass ? Math.sqrt(Math.max(0,sum*rho[i]/mass)) : 0
     high=Math.max(high,factor[i])
+  }
+  if(layers) {
+    // A capped cell can have zero gradient now but become useful when its support grows.
+    high=high || 1
+    for(let i=0;i<factor.length;i++) factor[i]=Math.max(factor[i],high*1e-9)
   }
   let low=0
   high*=1001
@@ -386,6 +426,7 @@ function update(m,filter,rho,energy,target) {
       next[i]=keep[i]?1:clamp(factor[i]/lambda,Math.max(.01,rho[i]-.18),Math.min(1,rho[i]+.18))
       sum+=next[i]
     }
+    if(layers) sum=layers.project(next,trial).reduce((a,b)=>a+b,0)
     if(Math.abs(sum-target)<1e-8*target) break
     if(sum>target) low=lambda
     else high=lambda
@@ -393,38 +434,10 @@ function update(m,filter,rho,energy,target) {
   return next
 }
 
-const buildDefaults={direction:'Auto',angle:45,wall:1.2,stand:false}
+const buildDefaults={direction:'Auto',angle:45,wall:1.2,stand:false,layerFilter:false}
 
 function supportTrial(m,density,direction,angle) {
-  const [k,sign]=buildAxes[direction],u=(k+1)%3,v=(k+2)%3
-  const size=[m.nx,m.ny,m.nz],stride=[1,m.nx,m.nx*m.ny]
-  const reach=Math.tan(angle*Math.PI/180),range=Math.floor(reach+1e-9)
-  const offsets=[]
-  for(let j=-range;j<=range;j++) for(let i=-range;i<=range;i++)
-    if(i*i+j*j<=reach*reach+1e-9) offsets.push([i,j,i*stride[u]+j*stride[v]-sign*stride[k]])
-  const adjusted=density.slice()
-  // An imported mesh can leave empty grid slices below its first occupied layer.
-  let started=false
-  for(let level=0;level<size[k];level++){
-    const z=sign>0?level:size[k]-1-level
-    let occupied=false
-    for(let y=0;y<size[v];y++) for(let x=0;x<size[u];x++){
-      const cell=z*stride[k]+x*stride[u]+y*stride[v]
-      if(!m.active[cell]) continue
-      occupied=true
-      if(!started || m.keep[cell]) continue
-      let support=0
-      for(const [i,j,shift] of offsets){
-        if(x+i<0 || x+i>=size[u] || y+j<0 || y+j>=size[v]) continue
-        support=Math.max(support,adjusted[cell+shift])
-        if(support>=density[cell]) break
-      }
-      // A partial step leaves room for bridges. The new contour must pass a fresh solve.
-      adjusted[cell]-=.3*Math.max(0,density[cell]-support)
-    }
-    started ||= occupied
-  }
-  return adjusted
+  return layerFilter(m,{direction,angle}).project(density,density.slice(),true)
 }
 
 function wallReinforcement(m,mesh,wall,{rows,col,val}) {
@@ -462,7 +475,7 @@ function printOrder(a,b) {
 
 // A mirror is usable only when the material, constraints and every load case agree.
 // Even cell counts put the symmetry plane on a layer of nodes.
-function mirrorRegion(m) {
+function mirrorRegion(m,buildAxis) {
   const size=[m.nx,m.ny,m.nz], nodes=size.map(n=>n+1)
   const fixed=new Uint8Array(nodes[0]*nodes[1]*nodes[2])
   for(const i of m.fixed) fixed[i]=1
@@ -484,7 +497,7 @@ function mirrorRegion(m) {
     }
     return true
   }
-  const axes=[0,1,2].filter(symmetric)
+  const axes=[0,1,2].filter(d=>d!==buildAxis && symmetric(d))
   if(!axes.length) return null
   const copies=2**axes.length, half=size.slice()
   for(const d of axes) half[d]/=2
@@ -519,11 +532,23 @@ function mirrorRegion(m) {
   return {fe,source,fold,forces,copies,u:forces.map(f=>new Float64Array(f.length))}
 }
 
+function requiredWalls(mesh,wall) {
+  const sample=wallCheck(mesh,wall)
+  if(!sample.tested || sample.thin) return sample
+  const faces=inspectExport(mesh,wall)
+  if(faces.thin) {
+    sample.thin=faces.thin
+    sample.tested+=faces.probes
+    sample.minimum=Math.min(sample.minimum,faces.minimum)
+  }
+  return sample
+}
+
 function findPassingWallThickness(mesh,sample) {
   for(let scan=0;scan<3 && sample.tested && sample.thin;scan++) {
     const wall=Math.floor(sample.minimum*100)/100
     if(!(wall>=.01 && wall<sample.wall)) return
-    sample=wallCheck(mesh,wall)
+    sample=requiredWalls(mesh,wall)
     if(sample.tested && !sample.thin) return wall
   }
 }
@@ -535,15 +560,40 @@ function optimize(m,c,report=()=>{},offer=false) {
     if(!(Number.isFinite(angle) && angle>=1 && angle<=75 && wall>0 && Number.isFinite(wall) &&
         (direction==='Auto' || Object.hasOwn(buildAxes,direction))))
       throw Error('Check the print direction, overhang angle and wall target.')
+    if(c.build.layerFilter===true && direction==='Auto')
+      throw Error('Choose a print direction to use the layer filter.')
   }
   const targets=materialTargets(m,c), seed=targets[0]
-  let fe=new Elasticity(m,m.fixed)
   const n=m.active.length, target=seed*m.total
+  const history=[],frames=[]
+  const checkpoints=new Set([2])
+  for(let i=0;i<=12;i++) checkpoints.add(1+Math.round((c.iterations-1)*(i/12)**2))
+  let start,coarseSteps=0,coarseReason
+  if(c.coarseStart) {
+    try {
+      start=coarseSearch(m,c,target,Math.floor(c.iterations/2),(step,expand)=>{
+        history.push(step.compliance)
+        if(checkpoints.has(step.iter)) frames.push({iter:step.iter,values:Uint8Array.from(expand(),d=>Math.round(d*255))})
+        report(step)
+      })
+      coarseSteps=history.length
+    } catch(error) {
+      if(error instanceof TypeError || error instanceof ReferenceError) throw error
+      history.length=frames.length=0
+      coarseReason=error.message
+      report({stage:'restart',reason:coarseReason})
+    }
+  }
+  let fe=new Elasticity(m,m.fixed)
   const filter=filterTable(m,c.radius)
   const u=m.forces.map(f=>new Float64Array(f.length))
   const stiffness=new Float64Array(n),energy=new Float64Array(n)
-  let rho=Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*(target-m.pinned)/((m.available ?? m.total)-m.pinned))
-  const region=c.resolution>=48 ? mirrorRegion(m) : null
+  const layers=c.build?.layerFilter===true ? layerFilter(m,c.build) : null
+  const reachable=layers ? layers.project(m.active).reduce((a,b)=>a+b,0) : m.available ?? m.total
+  const initial=Math.min(1,(target-m.pinned)/(reachable-m.pinned))
+  const region=c.resolution>=48 ? mirrorRegion(m,layers?.axis) : null
+  let blueprint=start ? fitSeed(m,start,target,layers,region) : Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*initial)
+  let rho=layers ? layers.project(blueprint) : blueprint
   const searchCells=(m.available ?? m.total)/(region?.copies ?? 1)
   const capacity=Math.max(1,c.resolution/48)
   function evaluate(frac,final,phase){
@@ -572,30 +622,27 @@ function optimize(m,c,report=()=>{},offer=false) {
       const e=solver.energies(displacement)
       for(let i=0;i<n;i++) energy[i]+=e[part ? part.fold[i] : i]
       if(final) {
-        const motions=k?[solved.compliance/(m.loads[0].magnitude*c.secondary)]:m.loads.map(load=>patchMotion(load,u[k]))
-        cases.push({...solved,motions,deflection:Math.max(...motions.map(Math.abs))})
+        cases.push(solvedCase(m,k,solved,u[k]))
       }
     }
     return {compliance,residual,cases}
   }
-  function redistribute(density,work,amount) {
-    const next=update(m,filter,density,work,amount)
+  function redistribute(raw,density,work,amount) {
+    const next=update(m,filter,raw,work,amount,layers,density)
     // Mirrored filter rows sum in opposite orders. Keep the two sides identical.
     if(region) for(let i=0;i<n;i++) next[i]=next[region.source[region.fold[i]]]
     return next
   }
-  const history=[],frames=[]
   let stable=0
-  const checkpoints=new Set([2])
-  for(let i=0;i<=12;i++) checkpoints.add(1+Math.round((c.iterations-1)*(i/12)**2))
-  for(let iter=1;iter<=c.iterations;iter++){
+  for(let iter=coarseSteps+1;iter<=c.iterations;iter++){
     const {compliance,residual}=evaluate(rho,false,'Iteration '+iter)
     history.push(compliance)
     if(checkpoints.has(iter)) frames.push({iter,values:Uint8Array.from(rho,d=>Math.round(d*255))})
     report({stage:'density',iter,compliance,residual,searchCells,volume:rho.reduce((a,b)=>a+b)/m.total})
     if(iter===c.iterations) break
-    const next=redistribute(rho,energy,target)
-    if(c.settle && iter>1) {
+    const raw=redistribute(blueprint,rho,energy,target)
+    const next=layers ? layers.project(raw) : raw
+    if(c.settle && iter>coarseSteps+1) {
       let change=0
       for(let i=0;i<rho.length;i++) change=Math.max(change,Math.abs(next[i]-rho[i]))
       stable=change<.005 && Math.abs(compliance-history[iter-2])<.001*compliance ? stable+1 : 0
@@ -604,15 +651,35 @@ function optimize(m,c,report=()=>{},offer=false) {
         break
       }
     }
+    blueprint=raw
     rho=next
   }
-  rho=Float32Array.from(rho)
+  const seedDensity=Float32Array.from(rho)
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
   function noShape(message) {
     const reasons=[...new Set(results.map(row=>row.error).filter(Boolean))]
     return Object.assign(Error(message),{recovery:{kind:'shape',reasons}})
   }
   const seedEnergy=targets.length>1 ? energy.slice() : null
+  function checkProjection(name,space,density,curve,fraction,level) {
+    try {
+      const {mesh,fill}=surface(space,density,curve,fraction,false,level)
+      const {volume}=validateMesh(mesh)
+      traceContacts(space,fill)
+      const walls=requiredWalls(mesh,c.build.wall)
+      if(!walls.tested || walls.thin) throw Error('Wall samples did not pass.')
+      if(c.build.stand) {
+        const {upright}=buildCheck(mesh,c.build)
+        if(!(upright.margin>0 && upright.contact>0)) throw Error('The base lost balance.')
+      }
+      const {compliance,residual,cases}=evaluate(fill,true,name)
+      const movement=Math.max(...cases.map(item=>item.deflection))
+      if(c.goal==='movement' && movement>c.limit) throw Error('Movement exceeds the limit.')
+      return {level,volume,movement,compliance,residual,walls}
+    } catch(error) {
+      throw Error(name+' shape failed. '+error.message)
+    }
+  }
   function candidate(curve,density,fraction,base,rib) {
     const space=rib?.expand ? ribDomain(m,density) : m
     const {mesh,fill,level,trimmed}=surface(space,density,curve,fraction)
@@ -625,7 +692,13 @@ function optimize(m,c,report=()=>{},offer=false) {
     const build=c.build && buildCheck(mesh,c.build)
     if(c.build?.stand && !(build.upright.margin>0 && build.upright.contact>0))
       throw Error('The upright part has no balanced flat base. Try a finer grid or a wider footprint.')
-    const score={curve,target:fraction,...stats,volumeFraction,build,paths,...evaluate(fill,true,curve)}
+    if(c.build?.robust) {
+      const eroded=checkProjection('Eroded',space,density,curve,fraction,level+.05)
+      const dilated=checkProjection('Dilated',space,density,curve,fraction,level-.05)
+      build.projections={eroded,dilated}
+    }
+    const nominal=evaluate(fill,true,curve)
+    const score={curve,target:fraction,...stats,volumeFraction,build,paths,...nominal}
     if(rib) score.outsideMM3=fill.reduce((v,w,i)=>m.active[i]?v:v+w,0)*m.pitch**3
     score.movement=Math.max(...score.cases.map(item=>item.deflection))
     return {score,mesh,density,fraction,level,fill}
@@ -634,7 +707,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     const work=Float32Array.from(energy,(e,i)=>e*item.fill[i])
     return {...item,work,fill:Float32Array.from(item.fill),solutions:u.map(v=>v.slice())}
   }
-  const requireWalls=c.build?.requireWalls
+  const requireWalls=c.build?.requireWalls || c.build?.robust
   let movementLimit=c.limit
   function cost(score) {
     if(requireWalls && wallFraction(score)>0) return Infinity
@@ -648,10 +721,14 @@ function optimize(m,c,report=()=>{},offer=false) {
   function testShape(curve,density,fraction,base,trial) {
     const target=base?.target ?? fraction
     try {
+      if(layers && trial) {
+        const cap=trial.rib?.expand ? layerFilter(ribDomain(m,density),c.build) : layers
+        density=cap.project(density)
+      }
       const item=candidate(curve,density,fraction,base,trial?.rib)
       const score=item.score
       if(trial) Object.assign(score,{target,...trial})
-      if(requireWalls) score.build.walls=wallCheck(item.mesh,c.build.wall)
+      if(requireWalls) score.build.walls=requiredWalls(item.mesh,c.build.wall)
       const rank=cost(score), current=best && cost(best.score)
       // The leading cost only decreases. A shape outside this band cannot win later.
       if(c.build && !requireWalls && Number.isFinite(rank) && (!best || rank<=current*(1+allowance)))
@@ -669,19 +746,22 @@ function optimize(m,c,report=()=>{},offer=false) {
     } catch(error) {results.push({curve,target,...trial,error:error.message})}
   }
   function testTarget(fraction,progress) {
-    let density=rho
+    let density=layers ? rho : seedDensity,raw=layers ? blueprint : seedDensity
     const steps=Math.floor(Math.abs(fraction-seed)/.12)
     try {
+      if(layers && fraction*m.total>reachable+1e-8)
+        throw Error('Too little material has support in this print direction. Try another axis or a lower volume.')
       for(let j=1;j<=steps;j++) {
         if(j>1) evaluate(density,false,'Redistributing material')
         const amount=seed+(fraction-seed)*j/(steps+1)
-        density=redistribute(density,j===1?seedEnergy:energy,amount*m.total)
+        raw=redistribute(raw,density,j===1?seedEnergy:energy,amount*m.total)
+        density=layers ? layers.project(raw) : raw
       }
     } catch(error) {
       results.push({target:fraction,error:error.message})
       return
     }
-    if(steps) density=Float32Array.from(density)
+    density=steps ? Float32Array.from(density) : seedDensity
     for(const curve of choices) {
       if(progress) report({...progress,curve,fraction})
       else report({stage:'curve',curve,fraction,index:index++,count})
@@ -702,7 +782,10 @@ function optimize(m,c,report=()=>{},offer=false) {
       else low=mid
     }
   }
-  if(!best && !c.ribs) throw noShape('No connected shape passed the checks. '+results[0].error)
+  if(!best && !c.ribs) {
+    const failed=results.find(row=>/^(Eroded|Dilated) shape failed/.test(row.error))
+    throw noShape('No connected shape passed the checks. '+(failed || results[0]).error)
+  }
   const leader=best?.score
   if(leader && c.curve==='Auto') {
     for(const variant of ['energy','smooth']) {
@@ -728,7 +811,7 @@ function optimize(m,c,report=()=>{},offer=false) {
       testShape(score.curve,half,fraction,score,{variant,scale:.5})
     }
   }
-  if(leader && c.build && c.curve==='Auto') {
+  if(leader && c.build && !layers && c.curve==='Auto') {
     const {score,density}=best
     const directions=[score.build.print]
     if(c.build.direction==='Auto'){
@@ -782,7 +865,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     const baseline=best && Number.isFinite(cost(best.score)) ? preferred() : best
     reference=baseline?.score
     const patches=supportReactions(m,baseline?.fill || m.active,baseline?.solutions || [])
-    const start=baseline || {density:rho,score:{target:seed}}
+    const start=baseline || {density:seedDensity,score:{target:seed}}
     const {trials,protectedCells}=ribTrials(m,c.ribs,start,patches)
     if(c.ribs.expand && trials.length) {
       const active=m.active.slice()
@@ -824,7 +907,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     const error=Error('No tested shape passed the '+c.build.wall+' mm wall samples. Try more material, a finer grid or a different print setup.')
     error.recovery={kind:'walls',wallMM:c.build.wall,thin,tested}
     if(tested && Number.isFinite(minimum)) error.recovery.minimumMM=minimum
-    if(offer && !c.build.filament && (c.goal!=='movement' || best.score.movement<=c.limit))
+    if(offer && !c.build.robust && !c.build.filament && (c.goal!=='movement' || best.score.movement<=c.limit))
       error.recovery.nextWallMM=findPassingWallThickness(best.mesh,best.score.build.walls)
     throw error
   }
@@ -887,7 +970,8 @@ function optimize(m,c,report=()=>{},offer=false) {
       s.normalVariation<best.score.normalVariation ? cost(s) : Infinity)
   }
   const {score,solutions,work,...geometry}=best
-  const fields=fe.fields(solutions,best.fill,work)
+  if(c.layerTensionMPa || c.layerShearMPa) geometry.layerStress={}
+  const fields=fe.fields(solutions,best.fill,work,geometry.layerStress)
   const domain=score.rib?.expand ? ribDomain(m,best.density) : m
   const reactions=supportReactions(domain,best.fill,solutions)
   report({stage:'original'})
@@ -900,6 +984,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     geometry.originalError=error.message
   }
   const solved={...score,...geometry,fields,results,history,refinement,choice,frames,searchCells,alternatives,reactions,ribStudy}
+  if(c.coarseStart) solved.coarse={steps:coarseSteps,reason:coarseReason}
   if(missed) {
     missed.recovery.solved=solved
     throw missed

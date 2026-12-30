@@ -3,6 +3,64 @@
 // Axis and sign of the part direction that points up from the build plate.
 const buildAxes={'+Z':[2,1],'-Z':[2,-1],'+Y':[1,1],'-Y':[1,-1],'+X':[0,1],'-X':[0,-1]}
 
+// Langelaar (2017), equations 1–2, doi:10.1007/s00158-016-1522-2.
+// Store the previous-layer neighbors in bed-to-top order for repeated OC trials.
+function layerFilter(m,{direction,angle}) {
+  const [k,sign]=buildAxes[direction],u=(k+1)%3,v=(k+2)%3
+  const size=[m.nx,m.ny,m.nz],stride=[1,m.nx,m.nx*m.ny]
+  const reach=Math.tan(angle*Math.PI/180),range=Math.floor(reach+1e-9)
+  const offsets=[]
+  for(let j=-range;j<=range;j++) for(let i=-range;i<=range;i++)
+    if(i*i+j*j<=reach*reach+1e-9) offsets.push([i,j,i*stride[u]+j*stride[v]-sign*stride[k]])
+  const n=m.active.length, cells=new Int32Array(n), rows=new Int32Array(n+1), below=new Int32Array(n*offsets.length)
+  let count=0,t=0,started=false
+  for(let level=0;level<size[k];level++){
+    const z=sign>0?level:size[k]-1-level
+    let occupied=false
+    for(let y=0;y<size[v];y++) for(let x=0;x<size[u];x++){
+      const cell=z*stride[k]+x*stride[u]+y*stride[v]
+      if(!m.active[cell]) continue
+      occupied=true
+      if(!started || m.keep[cell]) continue
+      cells[count]=cell
+      for(const [i,j,shift] of offsets){
+        if(x+i<0 || x+i>=size[u] || y+j<0 || y+j>=size[v]) continue
+        if(m.active[cell+shift]) below[t++]=cell+shift
+      }
+      rows[++count]=t
+    }
+    started ||= occupied
+  }
+  function support(printed,row) {
+    let max=0
+    for(let j=rows[row];j<rows[row+1];j++) max=Math.max(max,printed[below[j]])
+    return max
+  }
+  function project(density,printed=density.slice(),partial=false) {
+    for(let i=0;i<n;i++) printed[i]=!m.active[i]?0:m.keep[i]?1:density[i]
+    for(let r=0;r<count;r++){
+      const i=cells[r], limit=support(printed,r)
+      if(printed[i]>limit) printed[i]=partial ? printed[i]-.3*(printed[i]-limit) : limit
+    }
+    return printed
+  }
+  // Exact min/max. At ties split the adjoint equally between the active branches.
+  function backward(density,printed,gradient) {
+    for(let r=count-1;r>=0;r--){
+      const i=cells[r], limit=support(printed,r)
+      if(density[i]<limit) continue
+      const passed=gradient[i]*(density[i]===limit ? .5 : 1)
+      gradient[i]-=passed
+      let ties=0
+      for(let j=rows[r];j<rows[r+1];j++) if(printed[below[j]]===limit) ties++
+      for(let j=rows[r];j<rows[r+1];j++) if(printed[below[j]]===limit) gradient[below[j]]+=passed/ties
+    }
+    for(let i=0;i<n;i++) if(!m.active[i] || m.keep[i]) gradient[i]=0
+    return gradient
+  }
+  return {axis:k,project,backward}
+}
+
 function buildBounds(p){
   const min=[Infinity,Infinity,Infinity],max=min.map(x=>-x)
   for(let i=0;i<p.length;i++){
