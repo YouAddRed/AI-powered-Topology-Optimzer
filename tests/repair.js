@@ -1,6 +1,6 @@
 (() => {
   const check=(test,reason)=>{ if(!test) throw Error(reason) }
-  const grids=[16,24,32,48,64,96]
+  const grids=[16,24,32,48,54,64,80,96]
   const load=presetForce(defaults)
   const c={...defaults,dimensions:[80,40,40],resolution:16,goal:'volume',fraction:.4,patch:.2,
     loads:[load],points:{supports:[]},build:buildDefaults}
@@ -23,7 +23,7 @@
   const large={...c,dimensions:[80,80,80],resolution:96,fraction:.93,
     loads:[{...load,face:'-X'},{...load,face:'+Y',vector:[20,10,70]}]}
   const fixed=verified(large).config
-  check(fixed.resolution===48 && fixed.fraction===.8,'Missed nearest grid or material cap')
+  check(fixed.resolution===54 && fixed.fraction===.8,'Missed nearest grid or material cap')
   check(fixed.loads[0].face==='+X' && same(fixed.loads[1],large.loads[1]),'Moved a valid force')
   check(same(verified(fixed).config,fixed),'A second repair made more edits')
   const edge=verified({...c,loads:[{...load,face:'+Z',u:0,v:.33}]}).config
@@ -49,7 +49,7 @@
   const painted={...c,dimensions:part.dims,resolution:96,support:'points',points:{supports:[support]},loads:[marked],
     ribs:{extra:0,expand:true,allowHoles:false,guide:[[0,0,0],[170,0,0]]}}
   const restored=verified(painted,part).config
-  check(restored.resolution===64 && same(restored.loads,[marked]) && same(restored.points,painted.points),'Lost a painted patch or pick')
+  check(restored.resolution===80 && same(restored.loads,[marked]) && same(restored.points,painted.points),'Lost a painted patch or pick')
   check(!restored.ribs.guide && restored.ribs.expand && !restored.ribs.allowHoles,'Rib restrictions changed')
   const onWall={...near,face:'-X',cell:[0,3,4],anchorMM:[0,17.5,22.5]}
   for (const input of [

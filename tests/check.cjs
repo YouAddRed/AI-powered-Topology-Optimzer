@@ -7,11 +7,16 @@ globalThis.exampleSTL=()=>{
   return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength)
 }
 const load = path => vm.runInThisContext(fs.readFileSync(path, 'utf8'), {filename:path})
+const tests=process.argv.slice(2)
+if(tests[0]==='--wasm') {
+  tests.shift()
+  globalThis.blockWasm=fs.readFileSync('src/block.wasm').toString('base64')
+}
 for(const name of ['solid','geometry','build','reactions','ribs','regions','optimize','refined','adaptive','refinement','verify','paint','repair']) {
   const path='src/'+name+'.js'
   if(fs.existsSync(path)) load(path)
 }
-const tests=process.argv.slice(2)
 for(const name of tests.length?tests:['solid','bending','symmetry','geometry','refined','adaptive','verify','contacts','reactions','paint','inputs','paths','settle','fields','optimize','goals','selection','build','walls','printing','ribs','voids','clearance','guides','regions','repair','recovery']) {
   console.log(name, load('tests/'+name+'.js'))
+  if(globalThis.blockWasm && blockModule===null) throw Error('The WebAssembly kernel fell back to JavaScript.')
 }
