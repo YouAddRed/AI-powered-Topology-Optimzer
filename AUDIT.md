@@ -2,11 +2,11 @@
 
 ## Current status
 
-The table tracks the original requests. “Available” includes optional features and software checks. No part has been physically tested. The older findings below are retained for comparison.
+Of the 23 requests, 17 are available, 3 have limits worth checking before use, 2 are partial and 1 is experimental. The tests below use simulated loads and a slicer. No physical part was tested.
 
 | # | Status | What to check |
 |---|---|---|
-| 1 | Partial | Desktop mode fits 64³ cells. A 100 mm cube still has 1.5625 mm cells, larger than a typical extrusion width. |
+| 1 | Partial | The smoothing table on a 64³ cube now takes 26.25 MiB instead of 187 MiB. The grid cap is unchanged. A 100 mm cube still has 1.5625 mm cells. |
 | 2 | Available | Change resolution and confirm that forces and supports stay anchored in millimeters. |
 | 3 | Available | Each load and support needs a face-connected path. The solver removes floating material and flags edge or corner contacts. |
 | 4 | Available | Studies keeps four recent results in this tab. |
@@ -16,14 +16,14 @@ The table tracks the original requests. “Available” includes optional featur
 | 8 | Available | The GitHub repository uses forma-topology. The site and product name stay the same. |
 | 9 | Available | Static HTML and a separate plain-text robots.txt ship together. |
 | 10 | Available | Reserve solid and empty regions, pads and bore clearances on the grid. |
-| 11 | Partial | Intersect with the input STL and re-solve the cut mesh. This trims excess material. It cannot restore an undersized face. |
+| 11 | Available within limits | Pick planar mating faces on the original STL. Export restores backing inside the source, checks the covered area and solves the cut part. Curved faces have no equivalent guarantee. |
 | 12 | Available | Bending-enhanced bricks use nine incompatible modes. See the beam test below. |
 | 13 | Partial | Millimeter and extrusion-line targets plus a three-surface sensitivity check. No continuous minimum wall guarantee. |
 | 14 | Available | Pick an axis and angle to cap the search density layer by layer. Check the smoothed result separately. |
-| 15 | Partial | The report compares traction on each layer plane with supplied strengths. Stiffness stays isotropic. |
+| 15 | Available | Use measured layer and through-thickness stiffness, then solve the same design along X, Y and Z. Opening and shear checks are separate. |
 | 16 | Available | Setup and report warn about sparse infill. |
 | 17 | Available | Movement in mm, peak stress and first-yield ratio with supplied ductile yield strength. |
-| 18 | Partial | Up to eight independent forces, simultaneous loads, a side case and two F1 variations. Distributed torque, pressure, gravity and user-specified symmetry remain open. |
+| 18 | Available | Up to eight force patches, simultaneous or separate loads, side and off-angle checks, pressure, torque, self-weight and a mirror plane. The last three load types run independently. |
 | 19 | Available within limits | STL and 3MF downloads check shell, winding, edge and vertex topology, crossings between faces without shared vertices, and thin spots. Local thinning can fall between probes. |
 | 20 | Experiment | Two-level preconditioning reduced iterations but cost more with setup. The production solver stays unchanged. |
 | 21 | Available | Optional coarse start followed by full-grid optimization and verification. |
@@ -31,6 +31,18 @@ The table tracks the original requests. “Available” includes optional featur
 | 23 | Available | The example and guide explain the metrics and limitations. |
 
 ### Evidence for this release
+
+The [mating-face test](tests/mating.py) selects the four walls of a square 44 mm opening. Each wall kept 3,520 mm². The cut part moved 0.004714 mm under load, up from 0.004471 mm before trimming. Peak von Mises stress reached 1.956 MPa. STL and 3MF contained the same 11,814 triangles. Blender found no intersections between non-adjacent faces. Bambu Studio reported no repairs and no slicing warnings on the A1 profile with a 0.4 mm nozzle, 15% infill and two walls. The analysis assumes solid material.
+
+In the [directional test](tests/engineering.py), the same grid moved 0.4321 mm with layers normal to X, 0.1680 mm along Y and 0.2104 mm along Z. The test uses synthetic material constants and checks agreement with the original Z solve. Use measured [engineering constants](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMATRefMap/simamat-c-linearelastic.htm) for your own material. The strength checks do not account for combined failure.
+
+[Pressure and torque](tests/surface-loads.js) are checked against net force and moment. [Self-weight](tests/weight.js) changes with density. Its gradient includes the load change, checked by finite differences at four cells. See [Bruyneel and Duysinx on design-dependent loads](https://giref.ulaval.ca/~deteix/bois/documents_references/duysinx.pdf). The [mirror test](tests/mirror.js) checks asymmetric loading, grid occupancy and surface vertices on all three axes.
+
+The [smoothing test](tests/filter.js) compares each row with an exhaustive distance calculation. On a full 64³ grid with a radius of 3 cells the table uses 27,525,868 bytes, down from 196,083,716. Four paired runs produced byte-identical updated densities. These sizes cover the smoothing table alone.
+
+The [browser benchmark](tests/solver-speed.py) alternated five complete beam solves in each build at resolution 64, 10 iterations, Cubic B-spline and 40% volume. All ten result and STL digests matched. Median worker time fell from 15.816 to 13.789 seconds (12.8%). The ranges overlapped (12.769–18.630 s and 12.958–19.130 s), other tests ran during the first pairs and three pairs were slower. Treat the memory saving as the repeatable gain. This beam has 64 cells along its longest side. It is smaller than the full 64³ cube used for the memory test.
+
+### Earlier print checks
 
 The bore fixture lost 6,766 mm³ when trimmed. Movement rose from 0.003720 to 0.003819 mm. The cut part reached 1.604 MPa peak von Mises stress. Bambu Studio imported both 14,334-triangle exports without reporting a repair. This is one slicer fixture.
 

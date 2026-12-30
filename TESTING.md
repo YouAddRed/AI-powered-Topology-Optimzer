@@ -30,6 +30,12 @@ Each solver stores its matrix and working vectors in its own memory. The worker 
 
 See the [browser comparison](tests/SOLVER-SPEED.md) for the paired benchmark, test inputs and limits.
 
+## Mating faces, loads and material directions
+
+Run `node tests/check.cjs --wasm transverse surface-loads weight mirror filter` and repeat without `--wasm`. Run `node tests/clip.cjs` to check backing, overlap, holes and the source boundary.
+
+After building, run `python tests/mating.py` to pick all four walls of the example opening, save and restore the selections and check matching STL and 3MF exports. Repeat with `python tests/mating.py --combined` to apply all three extra loads, directional stiffness and a mirror plane to the same part. Run `python tests/engineering.py` for pressure, torque, self-weight, material inputs, cancellation, print-axis comparisons, symmetry and study reload.
+
 ## Run numerical checks
 
 ```text

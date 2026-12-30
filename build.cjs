@@ -9,11 +9,11 @@ const files={
     "const manifoldWasm='"+fs.readFileSync('src/manifold.wasm').toString('base64')+"'",
     '/*\n'+read('MANIFOLD-LICENSE.txt')+'*/'].join('\n'),
   STYLE:css+'\n/*\n'+read('FONTS.txt')+'*/',SAMPLE:read('sample.json'),
-  ENGINE:['solid','geometry','source','build','reactions','ribs','regions','inspect','coarse','optimize','refined','adaptive','refinement','verify']
+  ENGINE:['solid','geometry','source','build','reactions','ribs','regions','inspect','weight','coarse','optimize','refined','adaptive','refinement','verify']
     .map(name=>read(name+'.js')).concat("const blockWasm='"+fs.readFileSync('src/block.wasm').toString('base64')+"'").join('\n'),
   CONTACTS:read('paint.js')+'\n'+read('repair.js'),
   VIEWER:read('viewer.js')+'\n'+read('replay.js'),
-  APP:['filament','bracing','region-editor','import','export','studies','fix','app','compare'].map(name=>read(name+'.js')).join('\n')
+  APP:['filament','bracing','region-editor','mating','import','export','studies','fix','app','compare'].map(name=>read(name+'.js')).join('\n')
 }
 const page=read('index.html').replace(/\/\* (\w+) \*\//g,(_,key)=>files[key])
 fs.writeFileSync('Forma3D.html',page)

@@ -1,12 +1,18 @@
 # Forma release checkpoint
 
-## After the print checks
+## After the mating-face and load checks
 
-Start with the [current 23-item audit](AUDIT.md). The next geometry task is to preserve selected mating faces before rounding. Intersection only removes stock. For #13, check the smallest printed features against toolpaths and calibrate actual offsets in millimeters. For #15, compare against direction-dependent coupon data. Next load types for #18 are distributed pressure, torque and self-weight.
+Start with the [current 23-item audit](AUDIT.md). The new options cover planar mating faces (#11), direction-dependent stiffness (#15) and pressure, torque, self-weight and mirror symmetry (#18). For #11, curved seats still need a separate check. For #15, compare with measured coupon data before trusting a material profile.
+
+For #13, calibrate the thinner and thicker test surfaces in millimeters. Measure sections and slicer toolpaths on narrow ribs, curved walls and tapers before treating a sampled wall check as a bound.
 
 For #1 and #20, measure peak memory on smaller devices before changing the default grid budget. The [two-level test](tests/twogrid.cjs) cut the iteration count from 96 to 32 on one small solid beam. Its dense coarse solve cost more overall. Test a sparse hierarchy and include setup time before changing the production solver.
 
-## Faster uniform-grid solves
+## Earlier checkpoints
+
+The notes below describe previous versions. Use the table in AUDIT.md for current coverage.
+
+### Faster uniform-grid solves
 
 The [browser benchmark](tests/SOLVER-SPEED.md) compares the 64-cell cantilever, a 54-cell cube and an 80-cell block with a through-hole against 1b2d581. The repeated cantilever test took 39.1% less time at the median. Both new grid choices stay inside the existing budget. Auto Fix can propose them when 64 or 96 would exceed the limit. The [kernel tests](TESTING.md#rebuild-the-optional-solver-kernel) cover exact agreement and fallback.
 
@@ -48,7 +54,7 @@ The live site is [Forma 3D](https://forma-topology.pages.dev/). Preserve the [de
 5. **Curved ribs** compares generated or imported paths with the unbraced study. Saved four-point guides retain contact cells. **Bridge open gaps** protects detected bores. The [bracket study](TESTING.md#bracket-study) checks the improvement on two finer grids.
 6. **Best stiffness per volume** with Auto probes nearby material amounts. The wall estimator now accounts for curvature. Run the [comparison](TESTING.md#efficiency-search-comparison) before changing search quality.
 
-## Next work in priority order
+## Earlier priorities
 
 1. **7 and 11** · Test partial face weights for round contacts and measure paint loss on coarser grids. Re-solve a trimmed output and compare its contact paths, mass and movement with the design before cutting. Test the 44 mm bore in [the export check](AUDIT.md#export-check).
 2. **1, 20 and 21** · Measure peak worker memory on mobile hardware before raising the 160,000-cell cap. Compare multigrid and a coarse-to-fine search separately against the accelerated solver. Record solver steps, residuals, movement and elapsed time. Recheck the winning volume, contacts and smallest wall.

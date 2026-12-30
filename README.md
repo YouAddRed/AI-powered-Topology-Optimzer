@@ -9,7 +9,7 @@ Where can you take material out of a part, and how much more will it move? Place
 - **Start grid → Coarse, then refine** uses larger cells for the first half of the search. Final surfaces still solve at the selected resolution. Keep the full search for comparisons where a small change in stiffness matters.
 - **Print & balance → Layer support** becomes available when you pick a print direction. **Shape each layer** limits material above unsupported cells. Check the final overhangs too. Rounding and protected contacts can leave areas that need support.
 - **Wall samples → Test three shapes** solves thinner and thicker versions as well as the design you save. All three must pass the sampled wall, connectivity and movement checks. The threshold change is dimensionless. It does not predict a specific printer error.
-- **Material** accepts measured layer strengths. The report compares opening and shear stress for each build axis under the same isotropic stiffness assumption. For a ductile solid, entering its yield strength gives an estimated safety factor against first yield. These checks cannot certify a part.
+- **Material → Stiffness → By print direction** uses measured stiffness along and across layers. Supply the through-thickness modulus, shear modulus and Poisson’s ratio, then choose a print direction. After solving, **Compare print axes** recalculates movement and layer stresses for X, Y and Z on the same shape. Opening and shear strengths are optional. For an isotropic ductile solid you can instead enter a yield strength.
 
 See the [23-item audit](AUDIT.md) for evidence and remaining gaps.
 
@@ -25,6 +25,8 @@ Open **Keep solid or empty → Add region**. Draw a rectangle on a slice or type
 
 A solid region protects existing material. A clearance also blocks new ribs. A cell that intersects the bore is left empty, so a coarse grid can enlarge a hole. These are whole-cell constraints. Inspect the exported part for rounded corners and measure critical dimensions separately.
 
+For a flat surface that must meet another part, import its STL and choose **Keep solid or empty → Pick mating faces**. Click each face and set how much material to keep behind it. Try all four walls of the square opening in [Bore.stl](examples/Bore.stl). At export, Forma restores that backing inside the source and checks the contact area. Curved seats still need a dimensional check.
+
 ## Choose where a force acts
 
 [Open the beam in Cells mode](https://forma-topology.pages.dev/#cells). Click one exposed face or drag from corner to corner across a flat surface. Start on a selected face to remove a rectangle. Repeat to add separate patches. Each selected face carries an equal share of the force.
@@ -36,6 +38,12 @@ A solid region protects existing material. A clearance also blocks new ribs. A c
 A 200 N force still totals 200 N if you paint a wider strip. Each covered grid face gets a share proportional to the area you painted. Going over the same spot twice has no extra effect. For another force with its own direction and magnitude, choose **Done**, then **+ Force** and drag again.
 
 ![Two painted forces on the front and top of the beam](Force-paint.png)
+
+### Test a twist, pressure or the part’s own weight
+
+Under **Supports & contacts**, pick a flat patch for F1. Enter pressure in MPa to push inward or torque in N·mm to twist around the patch center. Positive torque follows the right-hand rule about the outward normal. Under **Print & balance**, enter solid density and choose the axis that points down for **Self-weight**. Each of these loads runs as a separate case. A single case does not predict their combined effect.
+
+For matching left and right halves, choose **Solver settings → Mirror material** and select the axis across the part. The stock and clearances must match on the grid. The loads stay in place. Check the final dimensions after trimming to an asymmetric STL.
 
 ## Try a rib between a support and a load
 
@@ -141,7 +149,7 @@ The analysis assumes solid, uniform material. A slicer with 15% infill puts a sh
 
 For a slender beam, try **Solver settings → Element → Bending enhanced**. Compare movement on two grids. **Stop when stable** can shorten the density search. The time estimate covers that phase only. Forma still checks the final shapes and solves them under load.
 
-For an imported part, **Export → Boundary → Intersect with STL** cuts away material outside the source, including material in holes and any external ribs. Review the preview and removed volume. It cannot add missing stock back to a flat face. The solved maps describe the untrimmed design. Export rechecks the cut solid under the original loads at the design resolution. Review the new movement and peak stress. Missing contact cells, disconnected parts and a failed movement limit block the download. Sub-cell details can still be missed.
+For an imported part, **Export → Boundary → Intersect with STL** removes material outside the source, including stock in holes and external ribs. Only selected planar mating faces get backing restored. The maps show the design before trimming. Export rechecks the cut shape under the original loads at the design resolution. Review the updated movement and peak stress. Missing contacts, disconnected parts and a failed movement limit block the download. Features smaller than a cell can still be missed.
 
 See the [23-item review](AUDIT.md) for the beam and slicer results and the [checkpoint](CHECKPOINT.md) for remaining work.
 

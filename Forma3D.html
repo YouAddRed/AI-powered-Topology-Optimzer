@@ -1296,6 +1296,11 @@ dialog {
   font-size: 14px;
   line-height: 1.5;
 }
+#layerConstants:not([hidden]), #matingPanel:not([hidden]), #matingList:not(:empty) { display:grid; gap:9px; min-width:0 }
+#matingPanel { padding-bottom:15px; border-bottom:1px solid var(--line) }
+#matingList:empty { display:none }
+#matingList button { justify-content:space-between; height:auto; padding:8px; text-align:left; font-size:12px; gap:4px }
+#pickMating[aria-pressed="true"] { color:white; background:#087769 }
 #regionList:not(:empty), #regionForm { display:grid; gap:12px }
 #regionList:empty { display:none }
 #regionList button { height:auto; min-height:34px; text-align:left; justify-content:start; padding:8px }
@@ -2219,6 +2224,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <details id="reserved">
               <summary><svg><use href="#box"/></svg>Keep solid or empty<small id="regionCount">Off</small><svg><use href="#chevron"/></svg></summary>
               <div class="more">
+                <div id="matingPanel" hidden>
+                  <h3>Mating faces</h3>
+                  <p class="note">Pick a flat STL face to keep its outline and the material behind it. Click again to remove it.</p>
+                  <label class="row">Backing (mm)<input id="backingDepth" type="number" step="any" min="0.01" placeholder="Wall target" /></label>
+                  <button type="button" id="pickMating" aria-pressed="false">Pick mating faces</button>
+                  <div id="matingList"></div>
+                  <p class="note" id="matingStatus" role="status" hidden></p>
+                </div>
                 <p class="note">Protect a mounting pad, leave a gap or cut a through hole. Distances start at the grid’s lower corner.</p>
                 <div id="regionList"></div>
                 <button id="addRegion" type="button">Add region</button>
@@ -2283,7 +2296,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   <output id="lineTarget" for="nozzle lineWidth wallLines"></output>
                   <p class="note" id="widthHint">Use your slicer’s line width. Leave it blank to estimate with the nozzle diameter.</p>
                   <label class="row">Layer height (mm)<input id="printLayer" type="number" min="0.01" max="10" step="any" value="0.2" required /></label>
-                  <label class="row">Solid density (g/cm³)<input id="filamentDensity" type="number" min="0.001" max="100" step="any" placeholder="Optional" /></label>
                   <p class="note" id="setupHint"></p>
                   <div class="setupActions">
                     <button id="saveSetup" type="button">Save setup</button>
@@ -2291,6 +2303,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   </div>
                   <p class="note" id="setupMessage" role="status" hidden></p>
                 </fieldset>
+                <label class="row">Solid density (g/cm³)<input id="filamentDensity" type="number" min="0.001" max="100" step="any" placeholder="Optional" /></label>
+                <label class="row">Self-weight<select id="gravity"><option value="">Off</option></select></label>
+                <p class="note" id="gravityHint" hidden>Gravity acts alone along the selected model axis. Enter solid density above. The weight changes as material is removed.</p>
                 <label class="row">Wall samples<select id="wallRule">
                     <option value="prefer">Prefer passing</option>
                     <option value="require">Require all to pass</option>
@@ -2337,6 +2352,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   <option value="15">±15°</option>
                 </select></label>
                 <p id="loadCaseHint" class="note" hidden></p>
+                <label class="row">Pressure (MPa)<input id="pressureMPa" type="number" min="0" step="any" placeholder="Optional" /></label>
+                <label class="row">Torque (N·mm)<input id="torqueNmm" type="number" step="any" placeholder="Optional" /></label>
+                <p class="note">Each acts alone on the flat patch under F1. Pressure pushes inward. Positive torque follows the right-hand rule about the outward normal.</p>
                 <label class="row"
                   ><span id="secondLabel">Side case</span
                   ><select id="secondary">
@@ -2363,7 +2381,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   </select></label
                 >
                 <label class="row"
-                  >Modulus (MPa)<input
+                  ><span id="modulusLabel">Modulus (MPa)</span><input
                     type="number"
                     min=".01"
                     max="2000000"
@@ -2372,13 +2390,24 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                     required
                 /></label>
                 <label class="row"
-                  >Poisson’s ratio<input type="number" min="0" max=".48" step="any" id="nu" required
+                  ><span id="poissonLabel">Poisson’s ratio</span><input type="number" min="0" max=".48" step="any" id="nu" required
                 /></label>
-                <label class="row">Yield strength (MPa)<input id="yieldStrength" type="number" min="0.001" step="any" placeholder="Optional" /></label>
-                <p class="note">For a ductile, isotropic solid, enter the yield strength of your grade to estimate a factor against first yield. Leave blank for layered prints.</p>
+                <label class="row">Stiffness<select id="elasticModel">
+                  <option value="solid">Same in all directions</option>
+                  <option value="layers">By print direction</option>
+                </select></label>
+                <fieldset id="layerConstants" disabled hidden>
+                  <label class="row">Print direction<select id="materialDirection"></select></label>
+                  <label class="row">Across layers (MPa)<input id="E3" type="number" min="0.01" max="2000000" step="any" required /></label>
+                  <label class="row">Layer shear G₁₃ (MPa)<input id="G13" type="number" min="0.001" max="2000000" step="any" required /></label>
+                  <label class="row">Poisson’s ratio ν₁₃<input id="nu13" type="number" step="any" required /></label>
+                  <p class="note">Use measured values. The two fields above Stiffness describe a single layer. The print direction is axis 3. For ν₁₃, divide thickness contraction strain by the stretch strain along a layer.</p>
+                </fieldset>
+                <label class="row" id="yieldRow">Yield strength (MPa)<input id="yieldStrength" type="number" min="0.001" step="any" placeholder="Optional" /></label>
+                <p class="note" id="yieldHint">For a ductile, isotropic solid, enter the yield strength of your grade to estimate a factor against first yield. Leave blank for layered prints.</p>
                 <label class="row">Layer tension (MPa)<input id="layerTensionMPa" type="number" min="0.001" step="any" placeholder="Optional" /></label>
                 <label class="row">Layer shear (MPa)<input id="layerShearMPa" type="number" min="0.001" step="any" placeholder="Optional" /></label>
-                <p class="note">Enter measured bond strengths from your print process to compare X, Y and Z in the report. The stiffness model stays isotropic.</p>
+                <p class="note">Enter measured bond strengths to compare them with the stresses across your layers. These strengths are separate from the stiffness values.</p>
               </div>
             </details>
             <details id="solverSettings">
@@ -2394,6 +2423,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 <label class="row">Surface<select id="curve">
                   <option value="Auto">Auto · five curves</option>
                 </select></label>
+                <label class="row">Mirror material<select id="symmetry">
+                  <option value="">Off</option><option value="X">Across X</option>
+                  <option value="Y">Across Y</option><option value="Z">Across Z</option>
+                </select></label>
+                <p class="note">Both halves of the grid must match, including clearances. Loads stay where you place them. Trimming to the STL can change the symmetry.</p>
                 <label class="row">Iterations<input type="number" min="5" max="300" step="1" id="iterations" required /></label>
                 <label class="row">Start grid<select id="coarseStart">
                   <option value="off">Full resolution</option>
@@ -2829,16 +2863,87 @@ function write3MF({positions:p,indices:f}) {
 </script>
     <script id="clipCode" type="text/plain">'use strict'
 
-async function clipToSource(mesh,stl){
-  const {Mesh,Mesh64,Manifold}=await loadManifold()
-  const {positions:xyz,indices}=sourceSTL(stl)
+function addBacking({Manifold,Mesh64},mesh,{triangles,normal,depthMM},joints,solids){
+  const positions=[],indices=[],vertices=new Map(),edges=new Map()
+  const inward=p=>p.map((v,k)=>v-normal[k]*depthMM)
+  function vertex(p){
+    const key=p.join(',')
+    if(!vertices.has(key)){
+      vertices.set(key,positions.length/3)
+      positions.push(...p,...inward(p))
+    }
+    return vertices.get(key)
+  }
+  function edge(a,b,c){
+    const key=sourceEdge(a,b)
+    if(!edges.delete(key)) edges.set(key,{a,b,c})
+  }
+  for(const id of triangles){
+    const {a,b,c}=sourceTriangle(mesh,id)
+    const i=vertex(a),j=vertex(b),k=vertex(c)
+    indices.push(i,j,k,i+1,k+1,j+1)
+    edge(a,b,c)
+    edge(b,c,a)
+    edge(c,a,b)
+  }
+  for(const [key,{a,b,c}] of edges){
+    const i=vertex(a),j=vertex(b)
+    indices.push(j,i,i+1,j,i+1,j+1)
+    const other=joints.get(key)
+    if(!other) joints.set(key,{a,normal,inward})
+    else if(planeGap(other,c)>0)
+      solids.push(Manifold.hull([a,b,inward(a),inward(b),other.inward(a),other.inward(b)].map(p=>[...p])))
+  }
+  solids.push(new Manifold(new Mesh64({
+    numProp:3,vertProperties:new Float64Array(positions),triVerts:new Uint32Array(indices)
+  })))
+}
+
+function checkInterface(CrossSection,mesh,output,{triangle,triangles,areaMM2,depthMM},tolerance){
+  const seed=sourceTriangle(mesh,triangle)
+  const {axis,normal}=seed
+  const i=(axis+1)%3,j=(axis+2)%3
+  const project=({a,b,c})=>[a,b,c].map(v=>[v[i],v[j]])
+  const expected=triangles.map(id=>project(sourceTriangle(mesh,id)))
+  const actual=[]
+  for(const id of trianglesOnPlane(output,seed,tolerance)){
+    const tri=sourceTriangle(output,id)
+    if(tri.normal[axis]*normal[axis]>0) actual.push(project(tri))
+  }
+  let target,contact,overlap
+  try {
+    target=CrossSection.nonZero(expected)
+    contact=CrossSection.nonZero(actual)
+    overlap=target.intersect(contact)
+    const keptMM2=overlap.area()/Math.abs(normal[axis])
+    if(!(Math.abs(keptMM2-areaMM2)<=areaMM2*1e-6))
+      throw Error('A mating face lost contact area. Check the source STL and backing depth.')
+    return {areaMM2,keptMM2,depthMM}
+  } finally {
+    overlap?.delete()
+    contact?.delete()
+    target?.delete()
+  }
+}
+
+async function clipToSource(mesh,stl,plan){
+  const lib=await loadManifold()
+  const {Mesh,Mesh64,Manifold}=lib
+  const original=sourceSTL(stl)
+  const {positions:xyz,indices}=original
   const source=new Mesh64({numProp:3,vertProperties:xyz,triVerts:indices}).merge()
   const design=new Mesh({numProp:3,vertProperties:mesh.positions,triVerts:mesh.indices})
-  let body,part,cut,rounded,clean
+  const backing=[]
+  let body,part,combined,cut,rounded,clean
   try {
     body=new Manifold(source)
     part=new Manifold(design)
-    cut=part.intersect(body)
+    if(plan?.patches.length){
+      const joints=new Map()
+      for(const patch of plan.patches) addBacking(lib,original,patch,joints,backing)
+      combined=Manifold.union([part,...backing])
+    }
+    cut=(combined || part).intersect(body)
     const status=cut.status()
     if(status!=='NoError') throw Error('STL intersection failed ('+status+').')
     if(cut.isEmpty()) throw Error('The design and source STL have no common volume.')
@@ -2846,11 +2951,17 @@ async function clipToSource(mesh,stl){
     clean=rounded.removeDegenerates()
     const clipped=clipMesh32(clean.getMesh())
     validateMesh(clipped)
+    if(combined){
+      const tolerance=xyz.reduce((s,v)=>Math.max(s,v),0)*2e-7
+      clipped.interfaces=plan.patches.map(p=>checkInterface(lib.CrossSection,original,clipped,p,tolerance))
+    }
     return clipped
   } finally {
     clean?.delete()
     rounded?.delete()
     cut?.delete()
+    combined?.delete()
+    for(const solid of backing) solid.delete()
     part?.delete()
     body?.delete()
   }
@@ -3411,7 +3522,8 @@ function repairSetup(c,stl,resolutions,preview=false) {
       if(!blocked || (field!=='resolution' && blocked.field==='resolution')) blocked={field,error:error.message}
     }
   }
-  if(blocked.field==='resolution') {
+  if(blocked.field==='resolution' && c.interfaces?.length) blocked.field='pickMating'
+  else if(blocked.field==='resolution') {
     blocked.error=stl
       ? 'No grid could represent this STL as one connected solid. Check its closed surfaces and narrow connections.'
       : 'No grid fits this shape. The thinnest side needs three cells within the selected grid budget.'
@@ -3510,9 +3622,35 @@ function repairContacts(next,grid,points,contacts) {
     <script id="engine">
       'use strict'
 
+function validateTransverse(E,nu,transverse) {
+  if(transverse!=null) transverseLaw(E,nu,transverse)
+  return transverse
+}
+
+function transverseLaw(E,nu,{axis,E3,nu13,G13}) {
+  if(![0,1,2].includes(axis)) throw Error('Choose an X, Y or Z print axis for the material.')
+  if(![E,nu,E3,nu13,G13].every(Number.isFinite) || E<=0 || E3<=0 || G13<=0)
+    throw Error('Enter finite material values and positive elastic and shear moduli.')
+  const nu31=nu13*(E3/E), d=1-nu-2*nu13*nu31
+  const G12=E/(2*(1+nu)), C11=E/(2*d)+G12, C12=E/(2*d)-G12
+  const C13=nu31*E/d, C33=(1-nu)*E3/d
+  if(!(nu>-1 && d>0 && C11>Math.abs(C12) && C33>0 && C11+C12>2*C13*(C13/C33)
+    && [C11,C13,C33].every(Number.isFinite)))
+    throw Error('Unstable material. Check the Poisson ratios and the through-layer modulus.')
+  const C=[[C11,C12,C12],[C12,C11,C12],[C12,C12,C11]]
+  const G=[[0,G12,G12],[G12,0,G12],[G12,G12,0]]
+  C[axis][axis]=C33
+  for(let i=0;i<3;i++) if(i!==axis) {
+    C[i][axis]=C[axis][i]=C13
+    G[i][axis]=G[axis][i]=G13
+  }
+  return {C,G}
+}
+
 // Corner bits select x, y and z. Coordinates are mm, forces N and E in N/mm².
-function brickMatrix(h, E, nu, element) {
-  const mu=E/(2*(1+nu)), lambda=2*mu*nu/(1-2*nu)
+function brickMatrix(h, E, nu, element, transverse) {
+  const law=transverse==null ? null : transverseLaw(E,nu,transverse)
+  const mu=E/(2*(1+nu)), lambda=law ? 0 : 2*mu*nu/(1-2*nu)
   const size=element==='incompatible'?33:24
   const stiffness=new Float64Array(size*size)
   const sign=(i,d)=>((i>>d)&1)*2-1
@@ -3531,11 +3669,18 @@ function brickMatrix(h, E, nu, element) {
     gradients.push(grad)
     for(let a=0;a<size;a++) for(let b=0;b<size;b++){
       const u=grad[(a/3)|0], v=grad[(b/3)|0], i=a%3, j=b%3
+      if(law) {
+        const {C,G}=law
+        let shear=G[i][j]*u[j]*v[i]
+        if(i===j) for(let d=0;d<3;d++) shear+=G[i][d]*u[d]*v[d]
+        stiffness[a*size+b]+=h**3/8*(C[i][j]*u[i]*v[j]+shear)
+        continue
+      }
       const dot=u[0]*v[0]+u[1]*v[1]+u[2]*v[2]
       stiffness[a*size+b]+=h**3/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot:0)))
     }
   }
-  if(size===24) return {K:stiffness,gradients,mu,lambda}
+  if(size===24) return {K:stiffness,gradients,mu,lambda,law}
   const modes=[]
   for(let i=24;i<size;i++) {
     const row=stiffness.subarray(i*size,i*size+24)
@@ -3547,7 +3692,7 @@ function brickMatrix(h, E, nu, element) {
     for(let i=0;i<modes.length;i++) value+=stiffness[a*size+24+i]*modes[i][b]
     K[a*24+b]=K[b*24+a]=value
   }
-  return {K,gradients,mu,lambda,modes}
+  return {K,gradients,mu,lambda,modes,law}
 }
 
 function dot(a,b) {
@@ -3671,9 +3816,10 @@ class BlockSolver {
 
 // Recover energy and peak fields on the measurement grid from expanded displacements.
 class GridFields {
-  constructor({nx,ny,nz,pitch,E,nu,active,element},fixed) {
+  constructor({nx,ny,nz,pitch,E,nu,active,element,transverse},fixed) {
     const sy=nx+1, sz=sy*(ny+1)
-    const {K,gradients,mu,lambda,modes}=brickMatrix(pitch,E,nu,element)
+    const {K,gradients,mu,lambda,modes,law}=brickMatrix(pitch,E,nu,element,transverse)
+    this.law=law
     this.modes=modes
     this.local=K
     this.gradients=gradients
@@ -3699,6 +3845,14 @@ class GridFields {
 
   fields(solutions,fill,work,out) {
     const tension=out && [0,0,0], shear2=out && [0,0,0]
+    function traction(sx,sy,sz,xy2,xz2,yz2) {
+      tension[0]=Math.max(tension[0],sx)
+      tension[1]=Math.max(tension[1],sy)
+      tension[2]=Math.max(tension[2],sz)
+      shear2[0]=Math.max(shear2[0],xy2+xz2)
+      shear2[1]=Math.max(shear2[1],xy2+yz2)
+      shear2[2]=Math.max(shear2[2],xz2+yz2)
+    }
     const stress=new Float32Array(fill.length), strain=new Float32Array(fill.length)
     const energy=Float32Array.from(work,v=>Math.max(0,.5*v))
     const v=new Float64Array(3*this.gradients[0].length)
@@ -3717,19 +3871,22 @@ class GridFields {
             yz+=(y*g[2]+z*g[1])*.5
           }
           const mean=(xx+yy+zz)/3
-          if(out) {
-            // Each column of the stress tensor is the traction on one coordinate plane.
+          if(this.law) {
+            const {C,G}=this.law
+            const sx=C[0][0]*xx+C[0][1]*yy+C[0][2]*zz
+            const sy=C[1][0]*xx+C[1][1]*yy+C[1][2]*zz
+            const sz=C[2][0]*xx+C[2][1]*yy+C[2][2]*zz
+            const txy2=(2*G[0][1]*xy)**2,txz2=(2*G[0][2]*xz)**2,tyz2=(2*G[1][2]*yz)**2
+            const mises2=((sx-sy)**2+(sy-sz)**2+(sz-sx)**2)/2+3*(txy2+txz2+tyz2)
+            peakStress=Math.max(peakStress,Math.sqrt(mises2))
+            if(out) traction(sx,sy,sz,txy2,txz2,tyz2)
+          } else if(out) {
             const normal=3*this.lambda*mean, scale=2*this.mu
-            tension[0]=Math.max(tension[0],normal+scale*xx)
-            tension[1]=Math.max(tension[1],normal+scale*yy)
-            tension[2]=Math.max(tension[2],normal+scale*zz)
-            shear2[0]=Math.max(shear2[0],xy*xy+xz*xz)
-            shear2[1]=Math.max(shear2[1],xy*xy+yz*yz)
-            shear2[2]=Math.max(shear2[2],xz*xz+yz*yz)
+            traction(normal+scale*xx,normal+scale*yy,normal+scale*zz,xy*xy,xz*xz,yz*yz)
           }
           xx-=mean; yy-=mean; zz-=mean
           const norm2=xx*xx+yy*yy+zz*zz+2*(xy*xy+xz*xz+yz*yz)
-          peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
+          if(!this.law) peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
           // Extreme eigenvalues of the symmetric strain tensor, shifted by its mean.
           const p=Math.sqrt(norm2/6)
           const det=xx*yy*zz+2*xy*xz*yz-xx*yz*yz-yy*xz*xz-zz*xy*xy
@@ -3744,7 +3901,7 @@ class GridFields {
     }
     if(out) {
       out.tensionMPa=tension
-      out.shearMPa=shear2.map(value=>2*this.mu*Math.sqrt(value))
+      out.shearMPa=this.law ? shear2.map(Math.sqrt) : shear2.map(value=>2*this.mu*Math.sqrt(value))
     }
     return {energy,stress,strain}
   }
@@ -3959,7 +4116,7 @@ function fitsVolume(actual,target) {
   return actual<=target && target-actual<=target*.0002
 }
 
-function trimIslands(g,forced,sx,plane) {
+function trimIslands(g,forced,sx,plane,mirror) {
   const reached=new Uint8Array(g.length), queue=new Uint32Array(g.length)
   let count=0
   function visit(i) {
@@ -3969,11 +4126,19 @@ function trimIslands(g,forced,sx,plane) {
     }
   }
   for(let i=0;i<g.length;i++) if(forced[i]) visit(i)
-  const edges=[1,sx,plane,1+sx,1+plane,sx+plane,1+sx+plane]
+  const edges=[1,sx,1+sx,plane,1+plane,sx+plane,1+sx+plane]
+  const opposite=mirror && edges.map((v,k)=>v-(((k+1)&mirror.bit) ? 2*mirror.stride : 0))
   for(let i=0;i<count;i++) {
-    for(const edge of edges) {
-      visit(queue[i]-edge)
-      visit(queue[i]+edge)
+    const at=queue[i]
+    const side=mirror ? Math.floor(at/mirror.stride)%mirror.size-mirror.mid : -1
+    if(side===0) {
+      for(let k=0;k<edges.length;k++) {
+        visit(at-edges[k])
+        visit(at+(edges[k]===opposite[k] ? edges[k] : -opposite[k]))
+      }
+    } else for(const edge of side>0 ? opposite : edges) {
+      visit(at-edge)
+      visit(at+edge)
     }
   }
   let trimmed=false
@@ -3988,6 +4153,16 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
   const {nx,ny,nz,active,pitch}=m
   const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
   const field=interpolate(m,density,curve)
+  let mirror
+  if(m.mirror) {
+    const {axis}=m.mirror, mid=[nx,ny,nz][axis], bit=1<<axis
+    const stride=[1,sx,plane][axis], size=mid*2+1
+    mirror={mid,stride,size,bit,corners:tetrahedra.map(i=>i^bit)}
+    for(let i=0;i<field.length;i++) {
+      const d=Math.floor(i/stride)%size
+      if(d>mid) field[i]=field[i-2*(d-mid)*stride]
+    }
+  }
   const g=new Float64Array(field.length)
   const offsets=[0,1,sx,sx+1,plane,plane+1,plane+sx,plane+sx+1]
   const corners=new Int32Array(8), ids=new Int32Array(4)
@@ -4028,11 +4203,12 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
         if(g[corners[i]]>0) num++
       }
       if(!num) continue
+      const order=mirror && (mirror.bit===1 ? x : mirror.bit===2 ? y : z)>=mirror.mid ? mirror.corners : tetrahedra
       if(num===8) volume=6
       else for(let k=0;k<24;k+=4){
         let mask=0
         for(let d=0;d<4;d++){
-          ids[d]=corners[tetrahedra[k+d]]
+          ids[d]=corners[order[k+d]]
           if(g[ids[d]]>0) mask|=1<<d
         }
         if(!mask) continue
@@ -4074,7 +4250,7 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
     const level=low.level+t*(high.level-low.level)
     if(level===low.level || level===high.level) break
     contourLevel(field,bounds,level,g)
-    if(trimmed) trimIslands(g,bounds.forced,sx,plane)
+    if(trimmed) trimIslands(g,bounds.forced,sx,plane,mirror)
     const sample={level,volume:integrate(false)}
     if(sample.volume>goal+tolerance) low=sample
     else {
@@ -4083,7 +4259,7 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
     }
   }
   contourLevel(field,bounds,high.level,g)
-  if(projection===undefined && m.pads?.length && trimIslands(g,bounds.forced,sx,plane) && !trimmed)
+  if(projection===undefined && m.pads?.length && trimIslands(g,bounds.forced,sx,plane,mirror) && !trimmed)
     return surface(m,density,curve,fraction,true)
   const actual=integrate(true)
   if(!faces.length || (projection===undefined && !fitsVolume(actual,target)))
@@ -4453,7 +4629,117 @@ function sourceTriangle({positions,indices},triangle) {
   const largest=Math.max(...normal.map(Math.abs))
   const axis=normal.findIndex(n=>Math.abs(n)>=largest-1e-12)
   const face=(normal[axis]>0 ? '+' : '-')+'XYZ'[axis]
-  return {a,b,c,offsets,normal,axis,face}
+  return {a,b,c,offsets,normal,axis,face,areaMM2:length/2}
+}
+
+// STL corners are unshared. Only complete edges connect a planar contact.
+function sourceEdge(a,b){
+  const u=a.join(','),v=b.join(',')
+  return u<v ? u+'|'+v : v+'|'+u
+}
+
+function planeGap({a,normal:n},p,i=0){
+  return (p[i]-a[0])*n[0]+(p[i+1]-a[1])*n[1]+(p[i+2]-a[2])*n[2]
+}
+
+function* trianglesOnPlane({positions:p,indices:f},seed,tolerance){
+  for(let i=0;i<f.length;i+=3)
+    if(Math.abs(planeGap(seed,p,3*f[i]))<=tolerance &&
+       Math.abs(planeGap(seed,p,3*f[i+1]))<=tolerance &&
+       Math.abs(planeGap(seed,p,3*f[i+2]))<=tolerance) yield i/3
+}
+
+function planarPatch(mesh,triangle,tolerance){
+  const seed=sourceTriangle(mesh,triangle)
+  const group=components(mesh.indices.length/3), edges=new Map(), candidates=new Map()
+  for(const id of trianglesOnPlane(mesh,seed,tolerance)){
+    const {a,b,c,normal,areaMM2}=sourceTriangle(mesh,id)
+    if(!normal.every((x,k)=>Math.abs(x-seed.normal[k])<1e-5)) continue
+    if(candidates.size>=50000) throw Error('Too many coplanar triangles. Simplify the STL first.')
+    candidates.set(id,areaMM2)
+    for(const key of [sourceEdge(a,b),sourceEdge(b,c),sourceEdge(c,a)]){
+      if(edges.has(key)) group.join(id,edges.get(key))
+      else edges.set(key,id)
+    }
+  }
+  const triangles=[]
+  let areaMM2=0
+  for(const [id,area] of candidates) if(group.root(id)===group.root(triangle)){
+    triangles.push(id)
+    areaMM2+=area
+  }
+  if(!(areaMM2>0)) throw Error('Select a planar STL face with positive area.')
+  return {triangle,triangles,areaMM2,normal:seed.normal,face:seed.face}
+}
+
+function pinBacking({nx,ny,nz,active,pitch},mask,{a,b,c},normal,depthMM){
+  // A center-sampled grid can miss the first half cell of a thin backing.
+  const step=normal.map(v=>-v*Math.max(depthMM,pitch/2))
+  const lower=[0,1,2].map(k=>Math.max(0,Math.floor((Math.min(a[k],b[k],c[k])+Math.min(0,step[k]))/pitch)))
+  const upper=[nx,ny,nz].map((n,k)=>Math.min(n,Math.ceil((Math.max(a[k],b[k],c[k])+Math.max(0,step[k]))/pitch)))
+  const axes=[]
+  const dot=(p,n)=>p[0]*n[0]+p[1]*n[1]+p[2]*n[2]
+  function axis(n){
+    const r=pitch/2*(Math.abs(n[0])+Math.abs(n[1])+Math.abs(n[2]))
+    if(!r) return
+    const u=dot(a,n),v=dot(b,n),w=dot(c,n),d=dot(step,n)
+    axes.push([...n,Math.min(u,v,w)+Math.min(0,d)-r,Math.max(u,v,w)+Math.max(0,d)+r])
+  }
+  axis(normal)
+  const edges=[[a,b],[b,c],[c,a]].map(([p,q])=>q.map((v,k)=>v-p[k]))
+  for(const [x,y,z] of [...edges,step]){
+    axis([0,z,-y])
+    axis([-z,0,x])
+    axis([y,-x,0])
+  }
+  for(const [x,y,z] of edges)
+    axis([y*step[2]-z*step[1],z*step[0]-x*step[2],x*step[1]-y*step[0]])
+  let hit=false
+  for(let z=lower[2];z<upper[2];z++) for(let y=lower[1];y<upper[1];y++)
+    for(let x=lower[0];x<upper[0];x++){
+      const i=x+nx*(y+ny*z)
+      if(!active[i]) continue
+      if(axes.every(([u,v,w,lo,hi])=>{
+        const t=pitch*(u*(x+.5)+v*(y+.5)+w*(z+.5))
+        return lo<t && t<hi
+      })){
+        mask[i]=1
+        hit=true
+      }
+    }
+  const tested=upper.reduce((n,v,k)=>n*Math.max(0,v-lower[k]),1)
+  return {hit,tested}
+}
+
+function interfacePlan(mesh,grid,selections){
+  if(!Array.isArray(selections) || selections.length>32) throw Error('Choose up to 32 mating faces.')
+  const mask=new Uint8Array(grid.active.length),patches=[]
+  if(!selections.length) return {mask,patches}
+  const max=[0,0,0]
+  for(let i=0;i<mesh.positions.length;i++) max[i%3]=Math.max(max[i%3],mesh.positions[i])
+  const diagonal=Math.hypot(...max), claimed=new Set()
+  let checks=0
+  for(const selection of selections){
+    const {triangle,depthMM}=selection || {}
+    if(!Number.isInteger(triangle) || triangle<0 || triangle>=mesh.indices.length/3)
+      throw Error('Select a triangle on the imported STL.')
+    if(!Number.isFinite(depthMM) || depthMM<=0 || depthMM>diagonal)
+      throw Error('Mating depth must be positive and no larger than the part diagonal.')
+    if(claimed.has(triangle)) throw Error('This mating face is already selected.')
+    const patch=planarPatch(mesh,triangle,diagonal*1e-7)
+    let hit=false
+    for(const id of patch.triangles){
+      if(claimed.has(id)) throw Error('Mating faces overlap. Choose separate faces.')
+      claimed.add(id)
+      const cells=pinBacking(grid,mask,sourceTriangle(mesh,id),patch.normal,depthMM)
+      checks+=cells.tested
+      if(checks>32000000) throw Error('Too many mating cells to test. Simplify the STL or use a coarser grid.')
+      if(cells.hit) hit=true
+    }
+    if(!hit) throw Error('The grid missed a mating face. Try more cells or more backing depth.')
+    patches.push({...patch,depthMM})
+  }
+  return {mask,patches}
 }
 
 function triangleWeights(a,b,c,x,y,i=0,j=1) {
@@ -4817,7 +5103,7 @@ function supportReactions(m,fill,solutions) {
   const {nx,ny,nz,pitch,E,nu,active,element}=m
   const {patches,owner}=fixedPatches(m,solutions.length)
   const sy=nx+1,sz=sy*(ny+1)
-  const {K}=brickMatrix(pitch,E,nu,element)
+  const {K}=brickMatrix(pitch,E,nu,element,m.transverse)
   const shift=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
   const dof=Int32Array.from({length:24},(_,i)=>3*shift[Math.floor(i/3)]+i%3)
   let total=0
@@ -4831,6 +5117,12 @@ function supportReactions(m,fill,solutions) {
         if(i<0 || i>=nx || j<0 || j>=ny || l<0 || l>=nz) continue
         const cell=i+nx*(j+ny*l)
         if(!active[cell] || !fill[cell]) continue
+        if(m.weight && k===solutions.length-1) {
+          const share=fill[cell]*m.weight.perCellN/8
+          if(m.weight.axis===0) fx-=share
+          if(m.weight.axis===1) fy-=share
+          if(m.weight.axis===2) fz-=share
+        }
         const base=3*(node-shift[a])
         for(let b=0;b<24;b++) {
           const v=fill[cell]*u[base+dof[b]],row=72*a+b
@@ -5091,6 +5383,7 @@ function reserveRegions(grid,keep,regions) {
   const reserved={solid:0,empty:0,cut:0}
   for(let i=0;i<stock.length;i++) {
     if(empty[i]) {
+      if(grid.interfaces?.mask[i]) throw Error('An empty region cuts into a mating face. Adjust its backing or the empty region.')
       if(solid[i]) throw Error('Keep solid and keep empty overlap on this grid. Adjust the regions or use a finer grid.')
       if(keep[i]) throw Error('An empty region cuts into a contact or the fixed base. Move it away from the support or load.')
       reserved.empty++
@@ -5278,6 +5571,62 @@ function inspectExport({positions:p,indices:f},wall) {
 
 'use strict'
 
+function solidDensity(c) {
+  return c.build?.filament?.densityGPerCM3 ?? c.densityGPerCM3
+}
+
+function cellWeight(c,pitch) {
+  const density=solidDensity(c)
+  if(!Object.hasOwn(buildAxes,c.gravity) || !Number.isFinite(density) || !(density>0))
+    throw Error('Choose a gravity direction and enter the solid density for self-weight.')
+  const [axis,sign]=buildAxes[c.gravity]
+  return {axis,perCellN:sign*density*1e-6*pitch**3*9.80665}
+}
+
+function gravityNodes(m,fill,visit) {
+  const {nx,ny,weight}=m
+  const sy=nx+1,sz=sy*(ny+1)
+  const offsets=[0,3,3*sy,3*sy+3,3*sz,3*sz+3,3*(sy+sz),3*(sy+sz)+3]
+  for(let i=0;i<fill.length;i++) if(fill[i]>0) {
+    const n=i%nx+sy*(Math.floor(i/nx)%ny)+sz*Math.floor(i/(nx*ny))
+    visit(i,3*n+weight.axis,offsets)
+  }
+}
+
+function caseForces(m,fill) {
+  if(!m.weight) return m.forces
+  const forces=m.forces.slice()
+  const f=new Float64Array(forces[0].length)
+  const {perCellN,axis}=m.weight
+  gravityNodes(m,fill,(i,n,offsets)=>{
+    const share=fill[i]*perCellN/8
+    for(const offset of offsets) f[n+offset]+=share
+  })
+  for(const node of m.fixed) f[3*node+axis]=0
+  forces[forces.length-1]=f
+  return forces
+}
+
+// dC = 2 uᵀ df − uᵀ dK u. The density update multiplies by the SIMP derivative.
+function weightSensitivity(m,rho,u,energy) {
+  gravityNodes(m,rho,(i,n,offsets)=>{
+    let displacement=0
+    for(const offset of offsets) displacement+=u[n+offset]
+    energy[i]-=2*m.weight.perCellN*(displacement/8)/(3*.9999*rho[i]**2)
+  })
+}
+
+function weightResult(m,fill,solved,u,extra) {
+  const {axis,perCellN}=m.weight, vector=[0,0,0]
+  vector[axis]=perCellN*fill.reduce((a,b)=>a+b,0)
+  let peak2=0
+  for(let i=0;i<u.length;i+=3) peak2=Math.max(peak2,u[i]**2+u[i+1]**2+u[i+2]**2)
+  const deflection=Math.sqrt(peak2)
+  return {...solved,...extra,weightN:Math.abs(vector[axis]),vector,deflection,motions:[deflection]}
+}
+
+'use strict'
+
 function coarseModel(m) {
   const [nx,ny,nz]=[m.nx,m.ny,m.nz].map(n=>Math.ceil(n/2))
   if(Math.min(nx,ny,nz)<3) throw Error('The coarse grid would be under three cells thick.')
@@ -5297,8 +5646,9 @@ function coarseModel(m) {
     const [x,y,z]=point(i).map(v=>Math.round(v/2))
     locked.add(x+sy*y+sz*z)
   }
-  const forces=m.forces.map(f=>{
+  const forces=m.forces.map((f,k)=>{
     const out=new Float64Array(3*count)
+    if(m.weight && k===m.forces.length-1) return out
     for(let i=0;i<f.length/3;i++) {
       if(!(f[3*i] || f[3*i+1] || f[3*i+2])) continue
       const [x,y,z]=point(i)
@@ -5314,7 +5664,9 @@ function coarseModel(m) {
     return out
   })
   const total=active.reduce((a,b)=>a+b,0),pinned=keep.reduce((a,b)=>a+b,0)
-  return {nx,ny,nz,active,keep,parent,forces,total,pinned,fixed:[...locked],pitch:2*m.pitch,E:m.E,nu:m.nu,element:m.element}
+  const weight=m.weight && {...m.weight,perCellN:8*m.weight.perCellN}
+  return {nx,ny,nz,active,keep,parent,forces,total,pinned,fixed:[...locked],weight,
+    pitch:2*m.pitch,E:m.E,nu:m.nu,element:m.element,transverse:m.transverse}
 }
 
 function coarseSearch(fine,c,target,steps,progress) {
@@ -5336,9 +5688,11 @@ function coarseSearch(fine,c,target,steps,progress) {
     fe.assemble(stiffness)
     energy.fill(0)
     let compliance=0,residual=0
-    for(const [k,f] of m.forces.entries()) {
+    const forces=m.weight ? caseForces(m,rho) : m.forces
+    for(const [k,f] of forces.entries()) {
       const solved=fe.solve(f,u[k],5e-4,1600)
       const work=fe.energies(u[k])
+      if(m.weight && k===forces.length-1) weightSensitivity(m,rho,u[k],work)
       for(let i=0;i<energy.length;i++) energy[i]+=work[i]
       compliance+=solved.compliance
       residual=Math.max(residual,solved.residual)
@@ -5428,6 +5782,11 @@ function traceContacts(m,fill) {
 function designGrid(c,stl) {
   const grid=stl?voxelize(stl,c.resolution,c.largeGrid):rectangular(c.dimensions,c.resolution,c.largeGrid)
   grid.total=checkConnected(grid)
+  if(c.interfaces!==undefined) {
+    if(!stl || !Array.isArray(c.interfaces) || !c.interfaces.length)
+      throw Error('Select mating faces on an imported STL.')
+    grid.interfaces=interfacePlan(stl.mesh ??= sourceSTL(stl),grid,c.interfaces)
+  }
   return grid
 }
 
@@ -5474,19 +5833,29 @@ function presetForce(c) {
   return {face:c.face,u:c.u,v:c.v,vector,...c.points?.load}
 }
 
-function paintWeights({lo,hi},quarter) {
-  // A full face has unit weight at each corner. Each covered square contributes 4/64.
-  const w=[0,0,0,0]
+function* faceSquares(paint,quarter) {
+  if(!paint) {
+    yield [.5,.5,1]
+    return
+  }
+  const {lo,hi}=paint
   for(let t=0;t<64;t++) {
     const bits=t<32?lo:hi
     if(!(bits & (1<<(t%32)))) continue
-    let u=((t&7)+.5)/8, v=((t>>3)+.5)/8, area=1/16
+    let u=((t&7)+.5)/8, v=((t>>3)+.5)/8
     if(quarter!==undefined) {
       u=2*u-(quarter&1)
       v=2*v-(quarter>>1)
       if(u<0 || v<0 || u>1 || v>1) continue
-      area*=4
     }
+    yield [u,v,quarter===undefined?1/8:1/4]
+  }
+}
+
+function paintWeights(paint,quarter) {
+  const w=[0,0,0,0]
+  for(const [u,v,width] of faceSquares(paint,quarter)) {
+    const area=4*width*width
     w[0]+=(1-u)*(1-v)*area
     w[1]+=u*(1-v)*area
     w[2]+=(1-u)*v*area
@@ -5495,18 +5864,74 @@ function paintWeights({lo,hi},quarter) {
   return w
 }
 
+function torqueForces({nx,ny,nz,pitch},faces,center,d,moment) {
+  const a=(d+1)%3,b=(d+2)%3, stride=[1,nx+1,(nx+1)*(ny+1)]
+  const f=new Float64Array(3*stride[2]*(nz+1))
+  let polar=0
+  const gauss=[-1/Math.sqrt(12),1/Math.sqrt(12)]
+  for(const {pos,high,paint,quarter} of faces) {
+    const base=pos[0]+pos[1]*stride[1]+pos[2]*stride[2]+high*stride[d]
+    for(const [x,y,width] of faceSquares(paint,quarter))
+      for(const i of gauss) for(const j of gauss) {
+        const u=x+i*width,v=y+j*width,area=width*width/4
+        const ra=pos[a]-center[a]+u,rb=pos[b]-center[b]+v
+        polar+=area*(ra*ra+rb*rb)
+        for(let k=0;k<4;k++) {
+          const node=base+(k&1)*stride[a]+(k>>1)*stride[b]
+          const weight=area*(k&1?u:1-u)*(k>>1?v:1-v)
+          f[3*node+a]-=rb*weight
+          f[3*node+b]+=ra*weight
+        }
+      }
+  }
+  const scale=moment/(pitch*polar)
+  if(!Number.isFinite(scale) || !scale) return
+  for(let k=0;k<f.length;k++) f[k]*=scale
+  return f
+}
+
+function mirrorCells(grid,space,keep,axis) {
+  const {nx,ny,nz}=grid, active=space?.active ?? grid.active
+  const count=[nx,ny,nz][axis], stride=[1,nx,nx*ny][axis]
+  const pairs=new Int32Array(active.length)
+  for(let i=0;i<active.length;i++) {
+    const j=i+stride*(count-1-2*(Math.floor(i/stride)%count))
+    if(active[i]!==active[j] || space?.empty[i]!==space?.empty[j])
+      throw Error('The stock and clearances must be symmetric about this plane. Check the original part and keep-empty regions.')
+    if(keep[i]) keep[j]=1
+    pairs[i]=j
+  }
+  return {axis,pairs}
+}
+
+function matchDensity(values,{pairs}) {
+  for(let i=0;i<values.length;i++) if(i<pairs[i])
+    values[i]=values[pairs[i]]=(values[i]+values[pairs[i]])/2
+  return values
+}
+
 function applyContacts(grid,c,sourcePads) {
+  if(c.transverse) {
+    validateTransverse(c.E,c.nu,c.transverse)
+    if(!Object.hasOwn(buildAxes,c.build?.direction) || axisOf(c.build.direction)!==c.transverse.axis)
+      throw Error('Choose the print direction that matches your layer properties.')
+  }
   const {nx,ny,nz,active,total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
   const keep=new Uint8Array(active.length), fixed=new Set(), pads=[]
   const sy=nx+1,sz=sy*(ny+1), nodes=sz*(nz+1)
   const supports=c.points?.supports||[]
+  if(!sourcePads && grid.interfaces) keep.set(grid.interfaces.mask)
   const targets=c.loads||[presetForce(c)]
   const loads=targets.map(({vector},index)=>({
     index,vector, magnitude:Math.hypot(...vector), weights:new Map(),center:[0,0,0],count:0
   }))
 
-  function addFace(i,pos,d,high,load,paint,corners=paint && paintWeights(paint)){
+  const {pressureMPa=0,torqueNmm=0}=c
+  const surfaceFaces=pressureMPa!==0 || torqueNmm!==0 ? [] : null
+  function addFace(i,pos,d,high,load,paint,corners=paint && paintWeights(paint),quarter){
     const a=(d+1)%3,b=(d+2)%3
+    if(surfaceFaces && load?.index===0)
+      surfaceFaces.push({pos,d,high:Number(high),paint,quarter})
     for(let j=0;j<4;j++){
       const r=pos.slice()
       r[d]+=high?1:0
@@ -5522,7 +5947,7 @@ function applyContacts(grid,c,sourcePads) {
     }
     const center=pos.map((v,k)=>v+(k===d?Number(high):.5))
     const pad={center,d,clamped:!load,code:6*i+2*d+Number(high)}
-    if(load) Object.assign(pad,{loadIndex:load.index},paint)
+    if(load) Object.assign(pad,{loadIndex:load.index},sourcePads?undefined:paint)
     pads.push(pad)
     keep[i]=1
   }
@@ -5568,7 +5993,7 @@ function applyContacts(grid,c,sourcePads) {
       const i=pos[0]+nx*(pos[1]+ny*pos[2]), step=high?1:-1
       if(!active[i] || (pos[d]+step>=0 && pos[d]+step<dims[d] && active[i+step*stride[d]]))
         throw Error('A contact is missing on the finer grid. Check the supports and forces.')
-      addFace(i,pos,d,high,loads[loadIndex],undefined,corners)
+      addFace(i,pos,d,high,loads[loadIndex],corners && pad,corners,q)
     }
   } else for(const point of supports) addPatch(point)
   let left=0,right=nx-1,front=0,back=ny-1,base=0
@@ -5654,6 +6079,17 @@ function applyContacts(grid,c,sourcePads) {
     try {space=reserveRegions(grid,keep,c.regions)}
     catch(error) {issue=error.message}
   }
+  let mirror
+  if(c.symmetry && !sourcePads && !issue) {
+    const axis=['X','Y','Z'].indexOf(c.symmetry)
+    if(axis<0) issue='Choose X, Y or Z for symmetry.'
+    else if(c.build?.layerFilter && axis===axisOf(c.build.direction))
+      issue='The layer filter works in one direction. Choose a different symmetry axis or turn off layer shaping.'
+    else {
+      try {mirror=mirrorCells(grid,space,keep,axis)}
+      catch(error) {issue=error.message}
+    }
+  }
   const maxPercent=space?.maxPercent ?? 80
   const pinned=keep.reduce((a,b)=>a+b)
   if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
@@ -5693,7 +6129,48 @@ function applyContacts(grid,c,sourcePads) {
         vector.map((v,i)=>v*Math.cos(radians)+sign*tangent[i]*scale))
     }
   }
-  return {...grid,...space,element:c.element,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,separate,extraCases,E:c.E,nu:c.nu}
+  if(!issue && surfaceFaces) {
+    const {d,pos,high}=surfaceFaces[0],sign=high?1:-1
+    const axis=value=>(value<0?'-':'+')+'XYZ'[d]
+    const areaMM2=loads[0].count*grid.pitch**2
+    if(!Number.isFinite(pressureMPa) || pressureMPa<0 || !Number.isFinite(torqueNmm))
+      issue='Enter a nonnegative pressure in MPa and a signed torque in N·mm.'
+    else if(surfaceFaces.some(p=>p.d!==d || p.high!==high || p.pos[d]!==pos[d]))
+      issue='Pressure and torque need a flat F1 patch. Select exposed faces on one plane facing the same direction.'
+    else if(!(areaMM2>0 && Number.isFinite(areaMM2)))
+      issue='Pressure and torque need a nonzero contact area on F1.'
+    if(!issue && pressureMPa) {
+      const vector=[0,0,0],magnitude=pressureMPa*areaMM2
+      vector[d]=-sign*magnitude
+      if(!(magnitude>0 && Number.isFinite(magnitude))) issue='Check the pressure and F1 area.'
+      else {
+        const f=new Float64Array(3*nodes)
+        distribute(loads[0],vector,f)
+        forces.push(f)
+        extraCases.push({label:'Pressure '+pressureMPa+' MPa '+axis(-sign),pressureMPa,areaMM2,vector,magnitude})
+      }
+    }
+    if(!issue && torqueNmm) {
+      const momentNmm=[0,0,0]
+      momentNmm[d]=sign*torqueNmm
+      const f=torqueForces(grid,surfaceFaces,loads[0].center,d,momentNmm[d])
+      if(!f) issue='Check the torque and the size of the F1 patch.'
+      else {
+        forces.push(f)
+        extraCases.push({label:'Torque '+Math.abs(torqueNmm)+' N·mm about '+axis(momentNmm[d]),
+          torqueNmm,areaMM2,vector:[0,0,0],momentNmm})
+      }
+    }
+  }
+  const weight=c.gravity ? cellWeight(c,grid.pitch) : undefined
+  if(weight) {
+    extraCases.push({label:'Self-weight '+c.gravity,gravity:c.gravity})
+    forces.push(new Float64Array(3*nodes))
+  }
+  const model={...grid,...space,element:c.element,transverse:c.transverse,issue:issue || goalIssue,goalIssue,
+    keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,separate,extraCases,weight,mirror,E:c.E,nu:c.nu}
+  if(weight) model.forces=caseForces(model,model.fill || model.active)
+  return model
 }
 
 function searchMaterial(c) {
@@ -5724,8 +6201,17 @@ function patchMotion(load,u) {
   return motion/(4*load.count*load.magnitude)
 }
 
-function solvedCase(m,k,solved,u) {
+function solvedCase(m,k,solved,u,fill) {
   const extra=m.extraCases?.[k-(m.separate ? m.loads.length : 1)]
+  if(extra?.gravity) return weightResult(m,fill,solved,u,extra)
+  if(extra?.pressureMPa || extra?.torqueNmm) {
+    let deflection=0
+    for(const node of m.loads[0].weights.keys())
+      deflection=Math.max(deflection,Math.hypot(u[3*node],u[3*node+1],u[3*node+2]))
+    const result={...solved,...extra,motions:[deflection],deflection}
+    if(extra.torqueNmm) result.rotationRad=solved.compliance/extra.torqueNmm
+    return result
+  }
   const motions=extra ? [solved.compliance/extra.magnitude] :
     m.separate ? [patchMotion(m.loads[k],u)] : m.loads.map(load=>patchMotion(load,u))
   const result={...solved,motions,deflection:Math.max(...motions.map(Math.abs))}
@@ -5740,46 +6226,52 @@ function filterTable(m,radius) {
     const w=radius-Math.hypot(x,y,z)
     if(w>0) offsets.push([x,y,z,w])
   }
-  const rows=new Int32Array(n+1),col=new Int32Array(n*offsets.length),val=new Float32Array(col.length)
+  const shift=Int32Array.from(offsets,([x,y,z])=>x+nx*(y+ny*z))
+  const weights=Float32Array.from(offsets,o=>o[3])
+  const rows=new Int32Array(n+1), sums=new Float64Array(n)
+  const Index=offsets.length<=256 ? Uint8Array : Uint16Array
+  const neighbors=new Index(n*offsets.length)
   let t=0
   for(let i=0;i<n;i++){
     rows[i]=t
     if(!active[i] || keep[i]) continue
     const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
     let sum=0
-    for(const [a,b,c,w] of offsets) {
+    for(let k=0;k<offsets.length;k++) {
+      const [a,b,c,w]=offsets[k]
       if(x+a<0||x+a>=nx||y+b<0||y+b>=ny||z+c<0||z+c>=nz) continue
-      const j=i+a+nx*(b+ny*c)
-      if(!active[j]) continue
-      col[t]=j;val[t++]=w;sum+=w
+      if(!active[i+shift[k]]) continue
+      neighbors[t++]=k
+      sum+=w
     }
-    for(let k=rows[i];k<t;k++) val[k]/=sum
+    sums[i]=sum
   }
   rows[n]=t
-  return {rows,col,val}
+  return {rows,neighbors,shift,weights,sums}
 }
 
 // Sensitivity filtering and a move-limited optimality criteria update at fixed volume.
 function update(m,filter,rho,energy,target,layers,printed) {
-  const {rows,col,val}=filter, {active,keep}=m
+  const {rows,neighbors,shift,weights,sums}=filter, {active,keep}=m
   const next=new Float64Array(rho.length), factor=new Float64Array(rho.length)
   const work=layers && layers.backward(rho,printed,Float64Array.from(energy,(e,i)=>printed[i]**2*e))
   const volume=layers && layers.backward(rho,printed,new Float64Array(rho.length).fill(1))
   const trial=layers && new Float64Array(rho.length)
+  const cube=layers ? null : Float64Array.from(rho,v=>v**3)
   let high=0
   for(let i=0;i<rho.length;i++) if(active[i] && !keep[i]){
     let sum=0, mass=layers ? 0 : 1
     for(let k=rows[i];k<rows[i+1];k++) {
-      const j=col[k]
+      const offset=neighbors[k],j=i+shift[offset],w=Math.fround(weights[offset]/sums[i])
       if(layers) {
-        sum+=val[k]*rho[j]*work[j]
-        mass+=val[k]*volume[j]
-      } else sum+=val[k]*rho[j]**3*energy[j]
+        sum+=w*rho[j]*work[j]
+        mass+=w*volume[j]
+      } else sum+=w*cube[j]*energy[j]
     }
     factor[i]=mass ? Math.sqrt(Math.max(0,sum*rho[i]/mass)) : 0
     high=Math.max(high,factor[i])
   }
-  if(layers) {
+  if(layers || m.weight) {
     // A capped cell can have zero gradient now but become useful when its support grows.
     high=high || 1
     for(let i=0;i<factor.length;i++) factor[i]=Math.max(factor[i],high*1e-9)
@@ -5807,7 +6299,7 @@ function supportTrial(m,density,direction,angle) {
   return layerFilter(m,{direction,angle}).project(density,density.slice(),true)
 }
 
-function wallReinforcement(m,mesh,wall,{rows,col,val}) {
+function wallReinforcement(m,mesh,wall,{rows,neighbors,shift,weights,sums}) {
   const {indices,positions}=mesh, {nx,ny,pitch}=m
   const marks=new Uint8Array(indices.length/3)
   wallCheck(mesh,wall,marks)
@@ -5821,7 +6313,10 @@ function wallReinforcement(m,mesh,wall,{rows,col,val}) {
   const weight=new Float32Array(thin.length)
   for(let i=0;i<weight.length;i++) {
     let sum=0
-    for(let j=rows[i];j<rows[i+1];j++) sum+=val[j]*thin[col[j]]
+    for(let j=rows[i];j<rows[i+1];j++) {
+      const offset=neighbors[j]
+      sum+=Math.fround(weights[offset]/sums[i])*thin[i+shift[offset]]
+    }
     weight[i]=Math.sqrt(sum)
   }
   return weight
@@ -5940,7 +6435,11 @@ function optimize(m,c,report=()=>{},offer=false) {
     try {
       start=coarseSearch(m,c,target,Math.floor(c.iterations/2),(step,expand)=>{
         history.push(step.compliance)
-        if(checkpoints.has(step.iter)) frames.push({iter:step.iter,values:Uint8Array.from(expand(),d=>Math.round(d*255))})
+        if(checkpoints.has(step.iter)) {
+          const frame=expand()
+          if(m.mirror) matchDensity(frame,m.mirror)
+          frames.push({iter:step.iter,values:Uint8Array.from(frame,d=>Math.round(d*255))})
+        }
         report(step)
       })
       coarseSteps=history.length
@@ -5958,7 +6457,8 @@ function optimize(m,c,report=()=>{},offer=false) {
   const layers=c.build?.layerFilter===true ? layerFilter(m,c.build) : null
   const reachable=layers ? layers.project(m.active).reduce((a,b)=>a+b,0) : m.available ?? m.total
   const initial=Math.min(1,(target-m.pinned)/(reachable-m.pinned))
-  const region=c.resolution>=48 ? mirrorRegion(m,layers?.axis) : null
+  const region=c.resolution>=48 && !m.weight ? mirrorRegion(m,layers?.axis) : null
+  if(start && m.mirror) matchDensity(start,m.mirror)
   let blueprint=start ? fitSeed(m,start,target,layers,region) : Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*initial)
   let rho=layers ? layers.project(blueprint) : blueprint
   const searchCells=(m.available ?? m.total)/(region?.copies ?? 1)
@@ -5966,7 +6466,7 @@ function optimize(m,c,report=()=>{},offer=false) {
   function evaluate(frac,final,phase){
     // A small stiffness floor keeps the search connected. Remove it for the reconstructed solids.
     const part=final ? null : region
-    const solver=part ? part.fe : fe, forces=part ? part.forces : m.forces
+    const solver=part ? part.fe : fe, forces=part ? part.forces : m.weight ? caseForces(m,frac) : m.forces
     const copies=part ? part.copies : 1
     const values=part ? stiffness.subarray(0,part.source.length) : stiffness
     for(let i=0;i<values.length;i++) {
@@ -5987,18 +6487,20 @@ function optimize(m,c,report=()=>{},offer=false) {
       compliance+=solved.compliance*copies
       residual=Math.max(residual,solved.residual*Math.sqrt(copies))
       const e=solver.energies(displacement)
+      if(m.weight && !final && k===forces.length-1) weightSensitivity(m,frac,displacement,e)
       for(let i=0;i<n;i++) energy[i]+=e[part ? part.fold[i] : i]
       if(final) {
-        cases.push(solvedCase(m,k,solved,u[k]))
+        cases.push(solvedCase(m,k,solved,u[k],frac))
       }
     }
     return {compliance,residual,cases}
   }
   function redistribute(raw,density,work,amount) {
+    if(m.mirror) matchDensity(work,m.mirror)
     const next=update(m,filter,raw,work,amount,layers,density)
     // Mirrored filter rows sum in opposite orders. Keep the two sides identical.
     if(region) for(let i=0;i<n;i++) next[i]=next[region.source[region.fold[i]]]
-    return next
+    return m.mirror ? matchDensity(next,m.mirror) : next
   }
   let stable=0
   for(let iter=coarseSteps+1;iter<=c.iterations;iter++){
@@ -6088,6 +6590,7 @@ function optimize(m,c,report=()=>{},offer=false) {
   function testShape(curve,density,fraction,base,trial) {
     const target=base?.target ?? fraction
     try {
+      if(m.mirror && trial) density=matchDensity(density.slice(),m.mirror)
       if(layers && trial) {
         const cap=trial.rib?.expand ? layerFilter(ribDomain(m,density),c.build) : layers
         density=cap.project(density)
@@ -6159,15 +6662,15 @@ function optimize(m,c,report=()=>{},offer=false) {
       report({stage:'refine',variant})
       const {score,work,fill,density}=best
       const mean=score.compliance/(score.volumeFraction*m.total)
-      const {rows,col,val}=filter
+      const {rows,neighbors,shift,weights,sums}=filter
       const adjusted=density.slice()
       for(let i=0;i<n;i++) if(m.active[i] && !m.keep[i]){
         let sum=0, mass=0, average=0
         for(let j=rows[i];j<rows[i+1];j++){
-          const k=col[j]
-          sum+=val[j]*work[k]
-          mass+=val[j]*fill[k]
-          average+=val[j]*density[k]
+          const offset=neighbors[j],k=i+shift[offset],w=Math.fround(weights[offset]/sums[i])
+          sum+=w*work[k]
+          mass+=w*fill[k]
+          average+=w*density[k]
         }
         if(variant==='smooth') adjusted[i]=.7*density[i]+.3*average
         else if(mass>0) adjusted[i]=clamp(density[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)
@@ -6463,7 +6966,7 @@ function meshFill({nx,ny,nz,pitch},{positions:p,indices:f},volume,split=false) {
 
 // Every occupied half-pitch brick contributes its measured stiffness. A coarse
 // parent ties its midpoints to its eight corners, even on a refined neighbor.
-function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element},split) {
+function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},split) {
   const sy=nx+1,sz=sy*(ny+1),count=sz*(nz+1)
   if(nx%2 || ny%2 || nz%2 || fill.length!==nx*ny*nz || split.length*8!==fill.length)
     throw Error('Invalid adaptive grid. Choose a coarser design grid.')
@@ -6516,7 +7019,7 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element},split) {
   }
 
   // Project the local brick once per distinct arrangement of hanging nodes.
-  const {K}=brickMatrix(pitch,E,nu,element),cache=new Map()
+  const {K}=brickMatrix(pitch,E,nu,element,transverse),cache=new Map()
   function project(n) {
     let key=0
     for(const d of corners) key=(key<<4)|type[n+d]
@@ -6597,8 +7100,7 @@ function refinementError(grid,split,cells,progress) {
     for(let i=0;i<fill.length;i++) if(fill[i]) {
       for(let a=0;a<8;a++){
         const n=elements[i*8+a]
-        // Cubic isotropic bricks have equal diagonal entries in all directions.
-        if(n>=0) diag[n/3]+=fill[i]*local[0]
+        if(n>=0) diag[n/3]+=fill[i]
         for(let k=0;k<3;k++) v[a*3+k]=n<0?0:u[n+k]
       }
       for(let a=0;a<8;a++){
@@ -6613,7 +7115,7 @@ function refinementError(grid,split,cells,progress) {
     }
     for(let n=0;n<error.length;n++) if(diag[n]) {
       const i=3*n
-      error[n]+=(r[i]*r[i]+r[i+1]*r[i+1]+r[i+2]*r[i+2])/diag[n]
+      error[n]+=(r[i]**2/local[0]+r[i+1]**2/local[25]+r[i+2]**2/local[50])/diag[n]
     }
   }
   const score=new Float64Array(split.length)
@@ -6684,9 +7186,23 @@ function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') 
   return verifyOnGrid(model,config,grid,energy,progress,method)
 }
 
+function compareLayerAxes(model,config,fill,progress=()=>{}) {
+  const active=Uint8Array.from(fill,v=>Number(v>0))
+  const total=checkConnected({...model,active})
+  return [...'XYZ'].map((name,axis)=>{
+    const m={...model,active,fill,total,transverse:{...model.transverse,axis}}
+    progress({name})
+    const {summary}=solveMeasured(model,config,m,p=>progress({name,...p}),'design')
+    const {movement,limitMet,compliance,residual,layerStress,maxVonMisesMPa}=summary
+    return {axis:name,movement,limitMet,compliance,residual,maxVonMisesMPa,
+      tensionMPa:layerStress.tensionMPa[axis],shearMPa:layerStress.shearMPa[axis]}
+  })
+}
+
 function solveMeasured(model,config,m,progress,method) {
   const adaptive=method==='adaptive'
   const {nx,ny,nz,pitch,fill}=m
+  if(m.weight) m={...m,forces:caseForces(m,fill)}
   const recovery=adaptive && new GridFields(m,m.fixed)
   const plan=adaptive && refinementPlan(model,m,recovery,progress)
   const matrix=adaptive && adaptiveMatrix(m,plan.split)
@@ -6704,9 +7220,10 @@ function solveMeasured(model,config,m,progress,method) {
     solutions.push(u)
     const e=cells.energies(u)
     for(let i=0;i<work.length;i++) work[i]+=e[i]*fill[i]
-    return solvedCase(m,k,solved,u)
+    return solvedCase(m,k,solved,u,fill)
   })
-  const fields=cells.fields(solutions,fill,work)
+  const layerStress=m.transverse ? {} : undefined
+  const fields=cells.fields(solutions,fill,work,layerStress)
   const movement=Math.max(...cases.map(c=>c.deflection))
   const summary={
     method,grid:[nx,ny,nz],cellSizeMM:pitch,activeCells:m.total,
@@ -6720,6 +7237,7 @@ function solveMeasured(model,config,m,progress,method) {
     summary.refinedParents=plan.refined
     summary.coarseParents=plan.coarse
   }
+  if(layerStress) summary.layerStress=layerStress
   if(!(Math.abs(2*summary.energyNmm/summary.compliance-1)<1e-4))
     throw Error('Internal energy and external work disagree. Try a finer design grid.')
   if(config.goal==='movement') summary.limitMet=movement<=config.limit
@@ -6728,6 +7246,14 @@ function solveMeasured(model,config,m,progress,method) {
 
 function analyzeTrim(model,config,mesh,volume,original,progress=()=>{}) {
   const fill=meshFill(model,mesh,volume,true)
+  if (model.interfaces) {
+    if (mesh.interfaces?.length!==model.interfaces.patches.length)
+      throw Error('The mating face check is incomplete.')
+    if (model.empty && fill.some((v,i)=>model.empty[i] && v>1e-7))
+      throw Error('Restoring a mating face would fill a reserved clearance.')
+    if (config.goal==='volume' && volume>config.fraction*model.total*model.pitch**3*(1+1e-6))
+      throw Error('Restoring the mating faces would exceed your material budget. Try a finer grid or more material.')
+  }
   const contacts=traceContacts(model,fill)
   // Keep the original load weights and constraints. Expanded ribs can leave
   // material in cells outside the imported part's center-sampled mask.
@@ -6735,8 +7261,12 @@ function analyzeTrim(model,config,mesh,volume,original,progress=()=>{}) {
   const measured={...model,active,fill,total:contacts.cells}
   const {summary}=solveMeasured(model,config,measured,progress,'design')
   const removedMM3=Math.max(0,original.volume-volume)
-  const density=config.build?.filament?.densityGPerCM3
+  const density=config.build?.filament?.densityGPerCM3 ?? config.densityGPerCM3
   const trim={...summary,contacts,originalMovement:original.movement,removedMM3}
+  if(mesh.interfaces) {
+    trim.interfaces=mesh.interfaces
+    trim.addedMM3=Math.max(0,volume-original.volume)
+  }
   if(density) {
     trim.massG=volume*density/1000
     trim.removedG=removedMM3*density/1000
@@ -6984,7 +7514,7 @@ function orbitMesh(mesh, normals, colors, pitch) {
   }
 }
 
-const printTints = [null, [250, 130, 45], [56, 159, 202], [213, 66, 130], [196, 48, 32]]
+const printTints = [null, [250, 130, 45], [56, 159, 202], [213, 66, 130], [196, 48, 32], [20, 181, 151]]
 
 function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, hit) {
   const { positions: p, indices: f } = mesh
@@ -7432,11 +7962,12 @@ class Viewer {
       (0.675 * H) / (0.95 * sz + 0.16 * sx + 0.27 * sy),
       (0.92 * W) / Math.max(...dims)
     )
-    const centerY = H * 0.5 + (W < 600 && !mesh.marks ? 28 : 9)
+    const printMarks = mesh.marks && !mesh.source
+    const centerY = H * 0.5 + (W < 600 && !printMarks ? 28 : 9)
     if (this.fitPending) {
       const width = Math.abs(co) * sx + Math.abs(si) * sy
       const height = Math.abs(si * s) * sx + Math.abs(co * s) * sy + Math.abs(t) * sz
-      const fit = mesh.marks ? 1.72 : 1.5
+    const fit = printMarks ? 1.72 : 1.5
       this.zoom = Math.min(0.8 * W / width, fit * (H - centerY) / height) / baseScale
       this.fitPending = false
     }
@@ -7658,16 +8189,24 @@ function replayGeometry(m,result) {
 
 const setupKey = 'forma.filament.v1'
 const setupFields = ['nozzle','lineWidth','wallLines','printLayer','filamentDensity','angle','material','E','nu']
+const directionalFields = ['E3','nu13','G13','buildAxis']
+
+function profileFields(layered) {
+  return layered ? setupFields.concat(directionalFields) : setupFields
+}
 
 function savedSetup() {
   try {
     const saved = JSON.parse(localStorage.getItem(setupKey))
     if (!saved) return
-    for (const id of setupFields) {
+    for (const id of profileFields(saved.E3!==undefined).concat(layerStrengths.filter(id=>saved[id]!==undefined))) {
       const input = $(id).cloneNode(true)
+      input.disabled = false
       input.value = saved[id]
       if (input.value !== saved[id] || (id === 'material' && !input.value) || !input.validity.valid) return
     }
+    if (saved.E3!==undefined) validateTransverse(+saved.E,+saved.nu,
+      {axis:axisOf(saved.buildAxis),E3:+saved.E3,nu13:+saved.nu13,G13:+saved.G13})
     return saved
   } catch {
     // Browsers can deny storage for files opened from disk.
@@ -7702,7 +8241,7 @@ function updateFilament() {
   $('lineTarget').textContent = ['nozzle','lineWidth','wallLines'].every(valid)
     ? setup.wallLines + ' × ' + setup.lineWidthMM + ' mm = ' + lineThickness(setup) + ' mm wall target'
     : 'Check the nozzle, line width and wall count.'
-  $('saveSetup').disabled = !setupFields.every(valid)
+  $('saveSetup').disabled = !profileFields($('elasticModel').value==='layers').concat(layerStrengths).every(valid)
   $('loadSetup').hidden = !savedSetup()
   const material = $('material').value === 'Custom' ? 'Custom material' : $('material').value
   $('setupHint').textContent = material + ' · ' + pretty(+$('E').value) +
@@ -7710,7 +8249,16 @@ function updateFilament() {
 }
 
 function saveFilament() {
-  const values = Object.fromEntries(setupFields.map(id => [id,$(id).value]))
+  const values = Object.fromEntries(profileFields($('elasticModel').value==='layers').concat(layerStrengths.filter(id=>$(id).value)).map(id => [id,$(id).value]))
+  if (values.E3!==undefined) {
+    try {
+      validateTransverse(+values.E,+values.nu,{axis:axisOf(values.buildAxis),E3:+values.E3,nu13:+values.nu13,G13:+values.G13})
+    } catch(error) {
+      $('setupMessage').textContent = error.message
+      $('setupMessage').hidden = false
+      return
+    }
+  }
   try {
     localStorage.setItem(setupKey,JSON.stringify(values))
     $('loadSetup').hidden = false
@@ -7723,7 +8271,9 @@ function saveFilament() {
 function loadFilament() {
   const saved = savedSetup()
   if (!saved) return updateFilament()
-  for (const id of setupFields) $(id).value = saved[id]
+  $('elasticModel').value = saved.E3===undefined ? 'solid' : 'layers'
+  for (const id of profileFields(saved.E3!==undefined)) $(id).value = saved[id]
+  for (const id of layerStrengths) $(id).value = saved[id] ?? ''
   $('wallMode').dispatchEvent(new Event('input',{bubbles:true}))
   $('setupMessage').textContent = 'Applied the saved setup and material.'
   $('setupMessage').hidden = false
@@ -7900,7 +8450,8 @@ function regionReport() {
 }
 
 function updateRegions() {
-  $('regionCount').textContent = regions.length || 'Off'
+  showMating()
+  $('regionCount').textContent = regions.length + matingFaces.length || 'Off'
   $('addRegion').disabled = !grid || !config
   $('regionList').replaceChildren(...regions.map((r,i) => {
     const button = document.createElement('button')
@@ -8049,6 +8600,90 @@ function editRegion(index) {
 
 'use strict'
 
+let matingFaces = []
+
+function matingView() {
+  const mesh = imported.mesh ??= sourceSTL(imported)
+  if (!grid?.interfaces) return mesh
+  const marks = new Uint8Array(mesh.indices.length/3)
+  for (const patch of grid.interfaces.patches)
+    for (const i of patch.triangles) marks[i] = 5
+  return {...mesh,marks}
+}
+
+function matingIndex(triangle) {
+  return grid?.interfaces?.patches.findIndex(p=>p.triangles.includes(triangle)) ?? -1
+}
+
+function matingHint(point) {
+  const index = matingIndex(point?.sourceHit?.triangle)
+  $('pickHint').textContent = index>=0 ? 'Remove mating face ' + (index+1) :
+    'Pick a flat face · Drag to rotate · ' + matingFaces.length + ' kept'
+}
+
+function setMating(next) {
+  if (worker) return
+  const status = $('matingStatus')
+  try {
+    if (grid) {
+      const plan = next.length ? interfacePlan(imported.mesh ??= sourceSTL(imported),grid,next) : undefined
+      grid = {...grid,interfaces:plan}
+    }
+    matingFaces = next
+    refresh()
+  } catch (error) {
+    status.hidden = false
+    status.textContent = $('pickHint').textContent = error.message
+  }
+}
+
+function removeMating(index) {
+  setMating(matingFaces.filter((_,i)=>i!==index))
+}
+
+function pickMating(point) {
+  if (!point.sourceHit) return
+  const {triangle} = point.sourceHit
+  const index = matingIndex(triangle)
+  if (index>=0) return removeMating(index)
+  const input = $('backingDepth')
+  if (!input.reportValidity()) return
+  const depthMM = input.value ? input.valueAsNumber : config.build.wall
+  setMating([...matingFaces,{triangle,depthMM}])
+}
+
+function showMating() {
+  const custom = $('preset').value==='custom'
+  $('matingPanel').hidden = !custom
+  $('pickMating').disabled = !model
+  $('backingDepth').disabled = !custom
+  $('matingList').replaceChildren(...matingFaces.map(({depthMM},i)=>{
+    const button = document.createElement('button')
+    const patch = grid?.interfaces?.patches[i]
+    button.type = 'button'
+    const name = 'Face ' + (i+1) + (patch ? ' · ' + pretty(patch.areaMM2) + ' mm²' : '')
+    button.setAttribute('aria-label','Remove mating face ' + (i+1))
+    button.textContent = name + ' · ' + precision(depthMM) + ' mm'
+    const action = document.createElement('span')
+    action.textContent = 'Remove'
+    button.append(action)
+    button.onclick = ()=>removeMating(i)
+    return button
+  }))
+  $('matingStatus').hidden = !matingFaces.length
+  $('matingStatus').textContent = 'Green faces reserve cells during the search. Export restores the original surfaces and solves the finished part again.'
+}
+
+function matingReport() {
+  if (!model.interfaces) return ''
+  const rows = model.interfaces.patches.map((p,i)=>'<li>Face ' + (i+1) + ' · ' +
+    pretty(p.areaMM2) + ' mm² · ' + precision(p.depthMM) + ' mm backing</li>')
+  return '<h3>Mating faces</h3><ul>' + rows.join('') +
+    '</ul><p>The maps show the grid design. Open Export to check the restored surfaces and their movement.</p>'
+}
+
+'use strict'
+
 let stlSource
 const repairView = new Viewer(document.getElementById('repairPreview'))
 
@@ -8174,7 +8809,9 @@ async function prepareExport({data}) {
   try {
     const {mesh,source,format,config,model,original} = data
     const {wall,requireWalls,stand} = config.build
-    const output = source ? await clipToSource(mesh,source) : mesh
+    if (config.interfaces?.length && (!source || !model?.interfaces))
+      throw Error('Mating faces need the original STL and contact plan.')
+    const output = source ? await clipToSource(mesh,source,model?.interfaces) : mesh
     const stats = validateMesh(output)
     const probe = inspectExport(output,wall)
     const walls = wallCheck(output,wall)
@@ -8185,7 +8822,16 @@ async function prepareExport({data}) {
       if (!(upright.margin>0 && upright.contact>0))
         throw Error('The trimmed part has no balanced flat base.')
     }
-    const stl = writeSTL(output)
+    const bed = data.bed
+    const actual = bed ? bedMesh(output,bed.direction,bed.tiltX,bed.tiltY) : output
+    if (bed) {
+      validateMesh(actual)
+      const measured = inspectExport(actual,wall)
+      const samples = wallCheck(actual,wall)
+      if (requireWalls && (measured.thin || !samples.tested || samples.thin))
+        throw Error('The rotated file fails the required wall check.')
+    }
+    const stl = writeSTL(actual)
     const check = readSTL(stl)
     if (check.shells) throw Error('The file contains separate shells. Check the original mesh.')
     const trim = source && analyzeTrim(model,config,output,stats.volume,original,
@@ -8194,8 +8840,8 @@ async function prepareExport({data}) {
       self.postMessage({trim})
       return
     }
-    const file = format==='3mf' ? write3MF(output) : new Blob([stl],{type:'model/stl'})
-    self.postMessage({file,dims:check.dims,stats,walls,probe,output:source ? output : null,trim})
+    const file = format==='3mf' ? write3MF(actual) : new Blob([stl],{type:'model/stl'})
+    self.postMessage({file,dims:check.dims,stats,walls,probe,output:source && !data.quick ? output : null,trim})
   } catch(error) {
     self.postMessage({error:error.message || 'This shape could not be exported.'})
   }
@@ -8211,24 +8857,40 @@ function exportWorker(clip) {
   finally { URL.revokeObjectURL(url) }
 }
 
-function saveCheckedSTL(mesh, current, status, suffix, curve) {
+function clipInputs(clip,study) {
+  if (!clip) return {}
+  return {model,original:{volume:study.volume,movement:study.movement},
+    source:{p:imported.p,min:imported.min,shells:imported.shells}}
+}
+
+function interfaceNote(trim) {
+  if (!trim?.interfaces) return ''
+  const area = trim.interfaces.reduce((sum,p)=>sum+p.keptMM2,0)
+  return 'Mating faces verified · ' + pretty(area) + ' mm² retained. '
+}
+
+function saveCheckedSTL(mesh, current, status, suffix, curve, score=result) {
   const study = result
-  const task = exportWorker(false)
+  const clip = !!model.interfaces
+  const bed = clip && score===study ? study.printView : null
+  const task = exportWorker(clip)
   const original = status.textContent
   status.textContent = 'Checking the export surface…'
-  function finish({error,file,probe}) {
+  function finish({error,file,probe,trim,progress}) {
+    if (progress) return
     task.terminate()
     if (result!==study || mesh!==current()) return
+    if (trim?.limitMet===false) error = 'The restored part exceeds the movement limit.'
     if (error) {
       status.textContent = 'Export stopped. ' + error
       return
     }
-    status.textContent = original + (probe.thin ? ' Thin spots found on ' + pretty(probe.thin) + ' faces. Check the layers in your slicer.' : '')
+    status.textContent = interfaceNote(trim) + original + (probe.thin ? ' Thin spots found on ' + pretty(probe.thin) + ' faces. Check the layers in your slicer.' : '')
     download(file,'stl',file.type,suffix,curve)
   }
   task.onerror = () => finish({error:'Try a smaller mesh.'})
   task.onmessage = ({data}) => finish(data)
-  task.postMessage({mesh,config,format:'stl'})
+  task.postMessage({mesh:bed ? study.mesh : mesh,bed,config,format:'stl',quick:true,...clipInputs(clip,score)})
 }
 
 function openExport() {
@@ -8241,20 +8903,23 @@ function openExport() {
   const study = result
   let task, file
   $('exportSource').hidden = !custom
-  $('boundary').value = 'solved'
+  const protectedFaces = !!model.interfaces
+  $('boundary').value = protectedFaces ? 'source' : 'solved'
+  $('boundary').disabled = protectedFaces
   $('exportFormat').value = 'stl'
   dialog.showModal()
   function prepare() {
     task?.terminate()
     file = null
     save.disabled = true
-    const clip = custom && $('boundary').value==='source'
+    const clip = custom && (protectedFaces || $('boundary').value==='source')
     const format = $('exportFormat').value
     preview.mesh = null
     $('exportPreview').style.visibility = 'hidden'
     $('clipNotice').hidden = !clip
     $('clipNotice').textContent = (study.rib?.expand ? 'This can cut off added ribs. ' : '') +
-      'Intersection cannot restore faces lost to rounding. The design grid can miss details smaller than ' +
+      (protectedFaces ? 'Restoring selected faces and checking their area against the STL. ' :
+        'Intersection cannot restore faces lost to rounding. ') + 'The design grid can miss details smaller than ' +
       precision(model.pitch) + ' mm.'
     save.textContent = 'Save ' + format.toUpperCase()
     status.textContent = clip ? 'Intersecting surfaces and rechecking the original loads…' : 'Checking the mesh…'
@@ -8278,11 +8943,11 @@ function openExport() {
       const {stats,dims,walls,trim,probe} = data
       let trimNote = ''
       if (trim) {
-        trimNote = 'Movement ' + precision(trim.originalMovement) + ' to ' + precision(trim.movement) +
-          ' mm · Peak von Mises stress ' + precision(trim.maxVonMisesMPa) + ' MPa · ' + precision(trim.removedMM3) +
-          ' mm³ removed'
+        trimNote = interfaceNote(trim) + 'Movement ' + precision(trim.originalMovement) + ' to ' + precision(trim.movement) +
+          ' mm · Peak von Mises stress ' + precision(trim.maxVonMisesMPa) + ' MPa · ' +
+          (trim.addedMM3 ? precision(trim.addedMM3) + ' mm³ added' : precision(trim.removedMM3) + ' mm³ removed')
         if (trim.massG!=null)
-          trimNote += ' (' + precision(trim.removedG) + ' g) · Solid mass ' + precision(trim.massG) + ' g'
+          trimNote += (trim.addedMM3 ? '' : ' (' + precision(trim.removedG) + ' g)') + ' · Solid mass ' + precision(trim.massG) + ' g'
         trimNote += '. '
         if (trim.limitMet===false) {
           status.textContent = 'Export stopped. Trimmed movement exceeds your ' + config.limit + ' mm limit. ' + trimNote
@@ -8299,9 +8964,7 @@ function openExport() {
       file = data.file
       save.disabled = false
     }
-    task.postMessage({mesh:study.mesh,format,config,model:clip ? model : null,
-      original:{volume:study.volume,movement:study.movement},
-      source:clip ? {p:imported.p,min:imported.min,shells:imported.shells} : null})
+    task.postMessage({mesh:study.mesh,format,config,...clipInputs(clip,study)})
   }
   $('boundary').oninput = $('exportFormat').oninput = prepare
   $('closeExport').onclick = () => dialog.close()
@@ -8390,10 +9053,21 @@ function loadStudyData(data) {
     check('yieldStrength',c.yieldMPa)
   }
   if (c.settle!==undefined && typeof c.settle!=='boolean') invalid('Invalid stop rule.')
+  if (c.symmetry!==undefined && !['X','Y','Z'].includes(c.symmetry)) invalid('Invalid symmetry axis.')
   if (c.coarseStart!==undefined && typeof c.coarseStart!=='boolean') invalid('Invalid starting grid.')
   if (!Number.isSafeInteger(Math.round(c.patch*100)) || Math.abs(c.patch*100-Math.round(c.patch*100))>1e-8) invalid('Check the contact diameter.')
   check('patch',Math.round(c.patch*100))
   const build = c.build ?? {...buildDefaults}
+  for (const id of ['pressureMPa','torqueNmm']) if (c[id]!==undefined) {
+    if (!Number.isFinite(c[id])) invalid('Check pressure and torque.')
+    check(id,c[id])
+  }
+  if (c.transverse!==undefined) {
+    if (!c.transverse || c.yieldMPa!==undefined || c.transverse.axis!==axisOf(build.direction || ''))
+      invalid('Check the layer direction and material model.')
+    for (const id of ['E3','nu13','G13']) check(id,c.transverse[id])
+    validateTransverse(c.E,c.nu,c.transverse)
+  }
   if ((c.separate!==undefined && typeof c.separate!=='boolean') ||
       (c.sweep!==undefined && ![0,5,10,15].includes(c.sweep))) invalid('Check the load cases.')
   for (const id of layerStrengths) if (c[id]!==undefined) {
@@ -8408,6 +9082,12 @@ function loadStudyData(data) {
   check('wall',build.wall)
   if (![build.angle,build.wall].every(Number.isFinite) || typeof build.stand!=='boolean') invalid('Check print settings.')
   const filament = build.filament
+  if (c.densityGPerCM3!==undefined) {
+    if (filament || !Number.isFinite(c.densityGPerCM3)) invalid('Check the solid density.')
+    check('filamentDensity',c.densityGPerCM3)
+  }
+  if (c.gravity!==undefined && (!Object.hasOwn(buildAxes,c.gravity) || !solidDensity(c)))
+    invalid('Check the gravity direction and solid density.')
   if ((build.robust!==undefined && typeof build.robust!=='boolean') || (build.robust && build.requireWalls!==true))
     invalid('Check the wall sampling rule.')
   if (filament) {
@@ -8605,6 +9285,9 @@ function openStudies() {
 let fixState
 const previousInputs = new Map()
 const settingNames = {
+  E3:'Across-layer modulus',nu13:'Poisson’s ratio ν₁₃',G13:'Interlayer shear modulus',
+  pressureMPa:'Pressure',torqueNmm:'Torque',
+  backingDepth:'Face backing',pickMating:'Mating faces',
   layerTensionMPa:'Layer tension',layerShearMPa:'Layer shear',
   x:'Width X', y:'Depth Y', z:'Height Z', resolution:'Grid', patch:'Point diameter',
   fraction:'Material kept', goal:'Design goal', limit:'Movement limit', curve:'Surface',
@@ -8614,6 +9297,7 @@ const settingNames = {
   iterations:'Iterations', support:'Hold fixed', moveForce:'Contact', addRegion:'Reserved regions'
 }
 const settingUnit = {
+  pressureMPa:' MPa',torqueNmm:' N·mm',E3:' MPa',G13:' MPa',
   layerTensionMPa:' MPa',layerShearMPa:' MPa',
   x:' mm',y:' mm',z:' mm',resolution:' cells',patch:'%',fraction:'%',limit:' mm',extraVolume:'%',
   angle:'°',wall:' mm',nozzle:' mm',lineWidth:' mm',printLayer:' mm',filamentDensity:' g/cm³',
@@ -8921,7 +9605,11 @@ const dimIds = ['x', 'y', 'z']
 const pretty = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 const precision = (n) =>
   (n !== 0 && Math.abs(n) < 0.0001) || Math.abs(n) >= 10000 ? n.toExponential(2) : Number(n.toPrecision(4)).toString()
-for (const dir of Object.keys(buildAxes)) $('buildAxis').add(new Option(dir + ' up',dir))
+for (const dir of Object.keys(buildAxes)) {
+  $('buildAxis').add(new Option(dir + ' up',dir))
+  $('materialDirection').add(new Option(dir + ' up',dir))
+  $('gravity').add(new Option(dir,dir))
+}
 for (const curve of curves) $('curve').add(new Option(curve, curve))
 for (const axis of 'XYZ')
   for (const sign of ['+', '-']) $('face').add(new Option((sign === '-' ? '−' : '+') + axis, sign + axis))
@@ -8947,6 +9635,12 @@ function solveStudy({ data }) {
     ...Object.values(solved.fields),...Object.values(solved.originalFields || {}),
     ...solved.frames.map(frame=>frame.values)].map(a=>a.buffer)
   try {
+    if (data.axisFill) {
+      const axes = compareLayerAxes(data.model,data.config,data.axisFill,
+        p=>self.postMessage({stage:'axis',...p}))
+      self.postMessage({axes})
+      return
+    }
     if (data.resolutions) {
       self.postMessage(repairSetup(data.config, data.stl, data.resolutions, data.preview))
       return
@@ -8985,8 +9679,13 @@ function fields(c) {
   $('element').value = c.element || 'standard'
   $('settle').value = c.settle ? 'on' : 'off'
   $('yieldStrength').value = c.yieldMPa ?? ''
+  $('elasticModel').value = c.transverse ? 'layers' : 'solid'
+  for (const id of ['E3','nu13','G13']) $(id).value = c.transverse?.[id] ?? ''
+  for (const id of ['pressureMPa','torqueNmm']) $(id).value = c[id] ?? ''
   for (const id of layerStrengths) $(id).value = c[id] ?? ''
   regions = []
+  matingFaces = structuredClone(c.interfaces || [])
+  $('backingDepth').value = ''
   $('goal').value = 'efficient'
   $('limit').value = ''
   goalFields()
@@ -8997,11 +9696,14 @@ function fields(c) {
   $('largeGrid').value = 'off'
   $('loadMode').value = c.separate ? 'separate' : 'together'
   $('sweep').value = c.sweep || 0
+  $('symmetry').value = c.symmetry || ''
   $('coarseStart').value = c.coarseStart ? 'on' : 'off'
   $('angle').value = buildDefaults.angle
   $('layerFilter').value = 'off'
   $('wall').value = buildDefaults.wall
   $('wallMode').value = 'manual'
+  $('gravity').value = c.gravity || ''
+  $('filamentDensity').value = solidDensity(c) ?? ''
   $('layerHeight').value = '0.2'
   updateFilament()
   $('wallRule').value = 'prefer'
@@ -9028,8 +9730,19 @@ function labels() {
   $('loadCaseHint').hidden = !separate && !sweep
   $('loadCaseHint').textContent = (separate ? 'Solve up to eight forces separately. ' : '') +
     (sweep ? 'Also test F1 alone, angled toward and away from +' + (y > Math.max(x, z) ? 'X' : 'Y') + '.' : '')
-  $('materialLabel').textContent = $('material').value
+  const layered = $('elasticModel').value==='layers'
+  $('materialLabel').textContent = layered ? 'Layered · ' + $('buildAxis').value : $('material').value
+  $('layerConstants').disabled = $('layerConstants').hidden = !layered
+  $('yieldRow').hidden = $('yieldHint').hidden = $('yieldStrength').disabled = layered
+  $('modulusLabel').textContent = layered ? 'In-plane E₁ (MPa)' : 'Modulus (MPa)'
+  $('poissonLabel').textContent = layered ? 'In-plane ν₁₂' : 'Poisson’s ratio'
+  $('buildAxis').options[0].disabled = layered
+  $('materialDirection').value = $('buildAxis').value
   $('coarseHint').hidden = $('coarseStart').value !== 'on'
+  const gravity = !!$('gravity').value
+  $('gravityHint').hidden = !gravity
+  $('filamentDensity').required = gravity
+  $('filamentDensity').placeholder = gravity ? 'Required' : 'Optional'
   const auto = $('buildAxis').value === 'Auto'
   $('layerFilter').disabled = auto
   $('layerHint').hidden = !auto && $('layerFilter').value === 'off'
@@ -9066,20 +9779,26 @@ function readConfig(field = $) {
   if (field('wallMode').value === 'lines') {
     c.build.filament = filamentSetup(field)
     c.build.wall = lineThickness(c.build.filament)
-  }
+  } else if (field('filamentDensity').value) c.densityGPerCM3 = field('filamentDensity').valueAsNumber
+  if (field('gravity').value) c.gravity = field('gravity').value
   if (field('preset').value==='custom') {
     c.stlUnits = field('stlUnits').value
     c.dimensions = imported.dims
   }
   c.regions = regions
+  if (matingFaces.length) c.interfaces = matingFaces
   if (field('largeGrid').value === 'on') c.largeGrid = true
   if (field('loadMode').value === 'separate') c.separate = true
   if (+field('sweep').value) c.sweep = +field('sweep').value
+  if (field('symmetry').value) c.symmetry = field('symmetry').value
   if (field('coarseStart').value === 'on') c.coarseStart = true
   if (c.build.direction !== 'Auto' && field('layerFilter').value === 'on') c.build.layerFilter = true
   c.element = field('element').value
   c.settle = field('settle').value === 'on'
-  if (field('yieldStrength').value) c.yieldMPa = field('yieldStrength').valueAsNumber
+  if (field('elasticModel').value==='layers') {
+    c.transverse = {axis:axisOf(c.build.direction),E3:+field('E3').value,nu13:+field('nu13').value,G13:+field('G13').value}
+  } else if (field('yieldStrength').value) c.yieldMPa = field('yieldStrength').valueAsNumber
+  for (const id of ['pressureMPa','torqueNmm']) if (+field(id).value) c[id] = +field(id).value
   for (const id of layerStrengths) if (field(id).value) c[id] = field(id).valueAsNumber
   c.ribs = ribConfig(field)
   if (searchMaterial(c)) c.fraction = presets[field('preset').value].fraction
@@ -9292,7 +10011,8 @@ function placementControls() {
   $('paintForce').hidden = !!tool && !brushing
   $('cellForce').hidden = !!tool && tool !== 'cells'
   $('erase').hidden = $('brushControl').hidden = !brushing
-  $('placeForce').hidden = $('addHere').hidden = $('placeSupport').hidden = brushing || tool === 'cells'
+  $('placeForce').hidden = $('addHere').hidden = $('placeSupport').hidden = brushing || tool === 'cells' || tool === 'mating'
+  $('pickMating').setAttribute('aria-pressed',tool==='mating')
   $('brushForce').setAttribute('aria-pressed', brushing)
   brushLabels()
   $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
@@ -9333,7 +10053,7 @@ function selectTool(tool) {
     view.overlays = true
     $('fixtures').setAttribute('aria-pressed', 'true')
     if (innerWidth <= 860) $('viewport').scrollIntoView({block:'center'})
-    else if (tool !== 'support') {
+    else if (tool !== 'support' && tool !== 'mating') {
       const editor = $('forceEditor'), study = $('study')
       if (editor.offsetTop < study.scrollTop || editor.offsetTop + editor.offsetHeight > study.scrollTop + study.clientHeight)
         study.scrollTop = editor.offsetTop
@@ -9350,6 +10070,7 @@ $('erase').onclick = () => selectTool(view.tool === 'erase' ? 'paint' : 'erase')
 $('placeForce').onclick = $('moveForce').onclick = () => selectTool('load')
 $('addForce').onclick = $('addHere').onclick = () => selectTool('add')
 $('placeSupport').onclick = () => selectTool('support')
+$('pickMating').onclick = () => selectTool('mating')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return
@@ -9378,6 +10099,10 @@ function supportIndex(point, cells) {
 }
 view.showPatch = (point) => {
   if (!isBrush()) $('brushCursor').setAttribute('r',0)
+  if (view.tool === 'mating') {
+    $('patchOutline').removeAttribute('d')
+    return matingHint(point)
+  }
   if (!point) {
     $('patchOutline').removeAttribute('d')
     if (isBrush() || view.tool==='cells') return
@@ -9425,6 +10150,7 @@ view.showPatch = (point) => {
 }
 view.place = (point) => {
   if (worker || !grid) return
+  if (view.tool === 'mating') return pickMating(point)
   if (!point.cell) return view.showPatch(point)
   const current = loads[selected]
   if (view.tool === 'load' && samePoint(point, current) && point.sourceHit?.triangle===current.sourceHit?.triangle &&
@@ -9458,8 +10184,8 @@ $('undoPoint').onclick = () => {
 }
 
 function originalMesh(tool) {
-  if ($('preset').value === 'custom' && (!tool || tool === 'load' || tool === 'support'))
-    return imported.mesh ??= sourceSTL(imported)
+  if ($('preset').value === 'custom' && (!tool || ['load','support','mating'].includes(tool)))
+    return matingView()
   return domainMesh ??= voxelMesh(grid)
 }
 
@@ -9644,11 +10370,11 @@ function bondReport(axes) {
   })
   return '<h3>Stress across printed layers</h3><p>Each ratio divides your measured strength by peak stress. ' +
     'Below 1×, the estimated stress exceeds that strength. Opposite build directions share a layer plane.</p><ul>' +
-    rows.join('') + '</ul><p>These are separate checks on the same isotropic solve. They omit combined failure, infill and changes in stiffness with orientation.</p>'
+    rows.join('') + '</ul><p>These checks omit combined failure, sparse infill and print defects.</p>'
 }
 
 function studyMeasures() {
-  const density = config.build.filament?.densityGPerCM3
+  const density = solidDensity(config)
   const saved = density && (model.total * model.pitch**3 - result.volume) * density / 1000
   const stress = config.yieldMPa && fieldSummary(result.fields).maxVonMisesMPa
   const layers = result.layerStress
@@ -9658,7 +10384,7 @@ function studyMeasures() {
       tensionRatio:config.layerTensionMPa && tensionMPa>0 ? config.layerTensionMPa/tensionMPa : undefined,
       shearRatio:config.layerShearMPa && shearMPa>0 ? config.layerShearMPa/shearMPa : undefined}
   })
-  return { solidGramsSaved:saved || undefined,layerChecks,
+  return { solidGramsSaved:saved || undefined,layerChecks:config.transverse && layerChecks ? [layerChecks[config.transverse.axis]] : layerChecks,
     factorAgainstYield:stress ? config.yieldMPa/stress : undefined, iterations:result.history.length }
 }
 
@@ -9676,7 +10402,7 @@ function metrics() {
   $('deflect').textContent = result ? precision(result.movement) :
     config?.limit > 0 ? '≤ ' + precision(config.limit) : '—'
   $('deflectUnit').hidden = !result && !(config?.limit > 0)
-  $('defText').textContent = loads.length > 1 || config?.secondary ? 'Largest at any load' : 'Along the force'
+  $('defText').textContent = loads.length > 1 || model?.forces.length>1 ? 'Largest at any load' : 'Along the force'
   $('winner').textContent = result?.curve ?? (config?.curve === 'Auto' ? 'Auto' : config?.curve || '—')
   $('triangles').textContent = result ? pretty(result.triangles) + ' triangles' :
     config?.curve === 'Auto' ? 'Five curves to try' : 'One curve'
@@ -9805,6 +10531,7 @@ function loadPreset(name, sample = false) {
   refresh(sample)
 }
 $('study').oninput = (e) => {
+  if (e.target.id === 'backingDepth') return
   resetFix()
   if (player) setMode('solid')
   const id = e.target.id
@@ -9813,6 +10540,11 @@ $('study').oninput = (e) => {
     return
   }
   if (id === 'goal') goalFields()
+  if (id === 'elasticModel' && $('elasticModel').value==='layers') {
+    if ($('buildAxis').value==='Auto') $('buildAxis').value = '+Z'
+    $('yieldStrength').value = ''
+  }
+  if (id === 'materialDirection') $('buildAxis').value = $('materialDirection').value
   if (id === 'buildAxis' && $('buildAxis').value === 'Auto') $('layerFilter').value = 'off'
   if (['goal','ribMode','ribSpace'].includes(id)) ribControls()
   if (e.target.dataset.axis !== undefined) {
@@ -9855,13 +10587,14 @@ $('study').oninput = (e) => {
   if (['material','E','nu'].includes(id))
     for (const key of ['yieldStrength',...layerStrengths]) $(key).value = ''
   if (id === 'material' && materials[e.target.value]) {
+    for (const key of ['E3','G13','nu13']) $(key).value = ''
     const [E, nu] = materials[e.target.value]
     $('E').value = E
     $('nu').value = nu
   }
   if (id === 'nu' || id === 'E') $('material').value = 'Custom'
-  if (id === 'wallMode' || setupFields.includes(id)) updateFilament()
   labels()
+  if (['wallMode','elasticModel','materialDirection','gravity'].includes(id) || setupFields.includes(id) || directionalFields.includes(id) || layerStrengths.includes(id)) updateFilament()
   $('undoPoint').hidden = !actions.length
   result = null
   $('run').disabled = true
@@ -10234,6 +10967,10 @@ function showBed() {
   $('savePrint').disabled = !valid
   if (!valid) return
   const tiltX = +$('tiltX').value, tiltY = +$('tiltY').value
+  if (config.transverse && (axisOf(direction)!==config.transverse.axis || tiltX || tiltY)) {
+    $('tiltNote').classList.add('risk')
+    $('tiltNote').textContent = 'Stiffness was solved with ' + config.build.direction + ' up. The preview changes orientation only. Recheck the loads before printing.'
+  }
   const mesh = bedMesh(result.mesh, direction, tiltX, tiltY)
   const tilted = (tiltX || tiltY) ? scanBuild(mesh,config.build.angle) : null
   const item = tilted ? tilted.options[0] : options.find(o=>o.direction===direction)
@@ -10364,6 +11101,49 @@ function modal(title, body) {
   $('modal').scrollTop = 0
 }
 $('close').onclick = () => $('modal').close()
+function axisComparison() {
+  const button = $('compareAxes'), output = $('axisResults'), study = result
+  let task
+  function show() {
+    button.hidden = true
+    output.replaceChildren(...study.axisChecks.map(item=>{
+      const row = document.createElement('p')
+      row.textContent = item.axis + ' up · ' + precision(item.movement) + ' mm movement · ' +
+        precision(item.tensionMPa) + ' MPa tension · ' + precision(item.shearMPa) + ' MPa shear' +
+        (item.limitMet===false ? ' · Exceeds movement limit' : '')
+      if (item.limitMet===false) row.className = 'risk'
+      return row
+    }))
+  }
+  function stop(error) {
+    task?.terminate()
+    task = null
+    button.textContent = 'Compare print axes'
+    output.textContent = error || ''
+  }
+  if (study.axisChecks) show()
+  $('modal').addEventListener('close',()=>stop(),{once:true})
+  button.onclick = () => {
+    if (task) return stop()
+    button.textContent = 'Stop comparison'
+    output.textContent = 'Checking the same shape in three orientations…'
+    const job = task = new Worker(workerURL)
+    job.onmessage = ({data}) => {
+      if (job!==task || study!==result) return
+      if (data.stage==='axis') {
+        output.textContent = data.name + ' up' + (data.steps ? ' · Case ' + data.load + ' · Step ' + data.steps : '…')
+        return
+      }
+      stop(data.message)
+      if (data.axes) {
+        study.axisChecks = data.axes
+        show()
+      }
+    }
+    job.onerror = () => { if (task===job) stop('The comparison stopped. Try a smaller grid.') }
+    job.postMessage({model,config,axisFill:study.fill})
+  }
+}
 $('report').onclick = () => {
   if (!result) return
   if (player) setMode('solid')
@@ -10433,8 +11213,14 @@ $('report').onclick = () => {
     '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
       Number(v.toPrecision(5)) + ' mm along the force' +
       (loads[i].paint ? ' · ' + paintSummary(model.loads[i]) : '') + '</li>')
-  for (const load of result.cases.slice(config.separate ? loads.length : 1))
-    forces.push('<li>' + (load.label || 'Separate side load') + ' · ' + precision(load.deflection) + ' mm</li>')
+  for (const load of result.cases.slice(config.separate ? loads.length : 1)) {
+    let detail = ''
+    if (load.pressureMPa) detail = ' · ' + precision(load.areaMM2) + ' mm² · ' + precision(load.magnitude) + ' N'
+    if (load.torqueNmm) detail = ' · ' + precision(load.rotationRad) + ' rad'
+    if (load.gravity) detail = ' · ' + precision(load.weightN) + ' N'
+    forces.push('<li>' + (load.label || 'Separate side load') + detail + ' · ' + precision(load.deflection) +
+      (load.gravity ? ' mm peak nodal movement' : load.torqueNmm || load.pressureMPa ? ' mm peak patch movement' : ' mm') + '</li>')
+  }
   const maps = { original: result.originalFields && fieldSummary(result.originalFields), selected: fieldSummary(result.fields) }
   const post = studyMeasures()
   const yieldText = post.factorAgainstYield ? '<p>Estimated safety factor against first yield · ' +
@@ -10467,11 +11253,17 @@ $('report').onclick = () => {
     ' mm² of possible overhangs. Upright balance with +Z up is measured separately. ' + balanceText(chosen.build.upright) + '</p>' +
     (config.build.filament ? '<p>' + filamentText(config.build,result.volume) +
       (post.solidGramsSaved ? ' About ' + precision(post.solidGramsSaved) + ' g saved compared with solid starting stock on this grid.' : '') + '</p>' : '') +
-    regionReport() + search + check + '<h3>Under your loads</h3>' + pathText + '<ul>' + forces.join('') + '</ul>' +
+    regionReport() + matingReport() + search + check + '<h3>Under your loads</h3>' + pathText + '<ul>' + forces.join('') + '</ul>' +
     '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
     comparison('Total strain energy','energyNmm','N·mm') +
     comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
     comparison('Largest absolute principal strain','maxAbsolutePrincipalMicrostrain','µε') + '</ul>' +
+    (config.transverse ? '<p>The layer model uses ' + config.build.direction + ' up. In-plane modulus ' +
+      precision(config.E) + ' MPa, through-layer modulus ' + precision(config.transverse.E3) +
+      ' MPa, interlayer shear modulus ' + precision(config.transverse.G13) + ' MPa.</p>' +
+      '<p>Rotate the material axes on this grid design while keeping the loads and shape fixed.</p>' +
+      '<button id="compareAxes">Compare print axes</button><div id="axisResults" role="status"></div>' : '') +
+    (config.symmetry ? '<p>Material mirrored across the midpoint of ' + config.symmetry + '. Loads and fixtures stayed in place.</p>' : '') +
     yieldText + bondReport(post.layerChecks) + projectionReport(result.build.projections) +
     (result.coarse ? '<p>' + (result.coarse.steps ? 'The first ' + result.coarse.steps +
       ' steps used a coarser grid. All shape comparisons used your chosen resolution.' :
@@ -10487,6 +11279,7 @@ $('report').onclick = () => {
     '<button id="json">Save report (.json)</button>'
   )
   if ($('compareTrials')) $('compareTrials').onclick = openAlternatives
+  if ($('compareAxes')) axisComparison()
   ribActions()
   if (result.setupChanges?.length) {
     const heading = document.createElement('h3'), list = document.createElement('ul')
@@ -10522,7 +11315,7 @@ $('report').onclick = () => {
     const paintedAreas = loadAreas.filter((_,i)=>config.loads[i].paint)
     download(
       JSON.stringify(
-        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:'Solid, isotropic elasticity. Layer checks compare peak tractions with supplied strengths. No infill or combined failure model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, loadAreas, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
+        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:(config.transverse ? 'Transversely isotropic elasticity. ' : 'Solid, isotropic elasticity. ') + 'Layer checks compare peak tractions with supplied strengths. No infill or combined failure model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, loadAreas, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
         null,
         2
       ),
@@ -10706,7 +11499,7 @@ $('trialSplit').oninput = () => $('trialPane').style.setProperty('--split',$('tr
 $('saveTrial').onclick = () => {
   if (!shownTrial) return
   const index = +$('trialPick').value
-  saveCheckedSTL(shownTrial.mesh, () => shownTrial?.mesh, $('trialStatus'), '-trial-' + (index+1), result.results[index].curve)
+  saveCheckedSTL(shownTrial.mesh, () => shownTrial?.mesh, $('trialStatus'), '-trial-' + (index+1), result.results[index].curve, result.results[index])
 }
 $('closeTrial').onclick = () => $('trialDialog').close()
 $('trialDialog').onclose = stopTrial
