@@ -200,7 +200,7 @@ function orbitMesh(mesh, normals, colors, pitch) {
   }
 }
 
-const printTints = [null, [250, 130, 45], [56, 159, 202], [213, 66, 130], [196, 48, 32]]
+const printTints = [null, [250, 130, 45], [56, 159, 202], [213, 66, 130], [196, 48, 32], [20, 181, 151]]
 
 function renderSolid(mesh, normals, colors, project, basis, w, h, fast, scratch, hit) {
   const { positions: p, indices: f } = mesh
@@ -648,11 +648,12 @@ class Viewer {
       (0.675 * H) / (0.95 * sz + 0.16 * sx + 0.27 * sy),
       (0.92 * W) / Math.max(...dims)
     )
-    const centerY = H * 0.5 + (W < 600 && !mesh.marks ? 28 : 9)
+    const printMarks = mesh.marks && !mesh.source
+    const centerY = H * 0.5 + (W < 600 && !printMarks ? 28 : 9)
     if (this.fitPending) {
       const width = Math.abs(co) * sx + Math.abs(si) * sy
       const height = Math.abs(si * s) * sx + Math.abs(co * s) * sy + Math.abs(t) * sz
-      const fit = mesh.marks ? 1.72 : 1.5
+    const fit = printMarks ? 1.72 : 1.5
       this.zoom = Math.min(0.8 * W / width, fit * (H - centerY) / height) / baseScale
       this.fitPending = false
     }

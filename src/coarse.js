@@ -19,8 +19,9 @@ function coarseModel(m) {
     const [x,y,z]=point(i).map(v=>Math.round(v/2))
     locked.add(x+sy*y+sz*z)
   }
-  const forces=m.forces.map(f=>{
+  const forces=m.forces.map((f,k)=>{
     const out=new Float64Array(3*count)
+    if(m.weight && k===m.forces.length-1) return out
     for(let i=0;i<f.length/3;i++) {
       if(!(f[3*i] || f[3*i+1] || f[3*i+2])) continue
       const [x,y,z]=point(i)
@@ -36,7 +37,9 @@ function coarseModel(m) {
     return out
   })
   const total=active.reduce((a,b)=>a+b,0),pinned=keep.reduce((a,b)=>a+b,0)
-  return {nx,ny,nz,active,keep,parent,forces,total,pinned,fixed:[...locked],pitch:2*m.pitch,E:m.E,nu:m.nu,element:m.element}
+  const weight=m.weight && {...m.weight,perCellN:8*m.weight.perCellN}
+  return {nx,ny,nz,active,keep,parent,forces,total,pinned,fixed:[...locked],weight,
+    pitch:2*m.pitch,E:m.E,nu:m.nu,element:m.element,transverse:m.transverse}
 }
 
 function coarseSearch(fine,c,target,steps,progress) {
@@ -58,9 +61,11 @@ function coarseSearch(fine,c,target,steps,progress) {
     fe.assemble(stiffness)
     energy.fill(0)
     let compliance=0,residual=0
-    for(const [k,f] of m.forces.entries()) {
+    const forces=m.weight ? caseForces(m,rho) : m.forces
+    for(const [k,f] of forces.entries()) {
       const solved=fe.solve(f,u[k],5e-4,1600)
       const work=fe.energies(u[k])
+      if(m.weight && k===forces.length-1) weightSensitivity(m,rho,u[k],work)
       for(let i=0;i<energy.length;i++) energy[i]+=work[i]
       compliance+=solved.compliance
       residual=Math.max(residual,solved.residual)

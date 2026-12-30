@@ -18,8 +18,7 @@ function refinementError(grid,split,cells,progress) {
     for(let i=0;i<fill.length;i++) if(fill[i]) {
       for(let a=0;a<8;a++){
         const n=elements[i*8+a]
-        // Cubic isotropic bricks have equal diagonal entries in all directions.
-        if(n>=0) diag[n/3]+=fill[i]*local[0]
+        if(n>=0) diag[n/3]+=fill[i]
         for(let k=0;k<3;k++) v[a*3+k]=n<0?0:u[n+k]
       }
       for(let a=0;a<8;a++){
@@ -34,7 +33,7 @@ function refinementError(grid,split,cells,progress) {
     }
     for(let n=0;n<error.length;n++) if(diag[n]) {
       const i=3*n
-      error[n]+=(r[i]*r[i]+r[i+1]*r[i+1]+r[i+2]*r[i+2])/diag[n]
+      error[n]+=(r[i]**2/local[0]+r[i+1]**2/local[25]+r[i+2]**2/local[50])/diag[n]
     }
   }
   const score=new Float64Array(split.length)

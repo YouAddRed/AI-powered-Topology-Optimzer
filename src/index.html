@@ -194,6 +194,14 @@
             <details id="reserved">
               <summary><svg><use href="#box"/></svg>Keep solid or empty<small id="regionCount">Off</small><svg><use href="#chevron"/></svg></summary>
               <div class="more">
+                <div id="matingPanel" hidden>
+                  <h3>Mating faces</h3>
+                  <p class="note">Pick a flat STL face to keep its outline and the material behind it. Click again to remove it.</p>
+                  <label class="row">Backing (mm)<input id="backingDepth" type="number" step="any" min="0.01" placeholder="Wall target" /></label>
+                  <button type="button" id="pickMating" aria-pressed="false">Pick mating faces</button>
+                  <div id="matingList"></div>
+                  <p class="note" id="matingStatus" role="status" hidden></p>
+                </div>
                 <p class="note">Protect a mounting pad, leave a gap or cut a through hole. Distances start at the grid’s lower corner.</p>
                 <div id="regionList"></div>
                 <button id="addRegion" type="button">Add region</button>
@@ -258,7 +266,6 @@
                   <output id="lineTarget" for="nozzle lineWidth wallLines"></output>
                   <p class="note" id="widthHint">Use your slicer’s line width. Leave it blank to estimate with the nozzle diameter.</p>
                   <label class="row">Layer height (mm)<input id="printLayer" type="number" min="0.01" max="10" step="any" value="0.2" required /></label>
-                  <label class="row">Solid density (g/cm³)<input id="filamentDensity" type="number" min="0.001" max="100" step="any" placeholder="Optional" /></label>
                   <p class="note" id="setupHint"></p>
                   <div class="setupActions">
                     <button id="saveSetup" type="button">Save setup</button>
@@ -266,6 +273,9 @@
                   </div>
                   <p class="note" id="setupMessage" role="status" hidden></p>
                 </fieldset>
+                <label class="row">Solid density (g/cm³)<input id="filamentDensity" type="number" min="0.001" max="100" step="any" placeholder="Optional" /></label>
+                <label class="row">Self-weight<select id="gravity"><option value="">Off</option></select></label>
+                <p class="note" id="gravityHint" hidden>Gravity acts alone along the selected model axis. Enter solid density above. The weight changes as material is removed.</p>
                 <label class="row">Wall samples<select id="wallRule">
                     <option value="prefer">Prefer passing</option>
                     <option value="require">Require all to pass</option>
@@ -312,6 +322,9 @@
                   <option value="15">±15°</option>
                 </select></label>
                 <p id="loadCaseHint" class="note" hidden></p>
+                <label class="row">Pressure (MPa)<input id="pressureMPa" type="number" min="0" step="any" placeholder="Optional" /></label>
+                <label class="row">Torque (N·mm)<input id="torqueNmm" type="number" step="any" placeholder="Optional" /></label>
+                <p class="note">Each acts alone on the flat patch under F1. Pressure pushes inward. Positive torque follows the right-hand rule about the outward normal.</p>
                 <label class="row"
                   ><span id="secondLabel">Side case</span
                   ><select id="secondary">
@@ -338,7 +351,7 @@
                   </select></label
                 >
                 <label class="row"
-                  >Modulus (MPa)<input
+                  ><span id="modulusLabel">Modulus (MPa)</span><input
                     type="number"
                     min=".01"
                     max="2000000"
@@ -347,13 +360,24 @@
                     required
                 /></label>
                 <label class="row"
-                  >Poisson’s ratio<input type="number" min="0" max=".48" step="any" id="nu" required
+                  ><span id="poissonLabel">Poisson’s ratio</span><input type="number" min="0" max=".48" step="any" id="nu" required
                 /></label>
-                <label class="row">Yield strength (MPa)<input id="yieldStrength" type="number" min="0.001" step="any" placeholder="Optional" /></label>
-                <p class="note">For a ductile, isotropic solid, enter the yield strength of your grade to estimate a factor against first yield. Leave blank for layered prints.</p>
+                <label class="row">Stiffness<select id="elasticModel">
+                  <option value="solid">Same in all directions</option>
+                  <option value="layers">By print direction</option>
+                </select></label>
+                <fieldset id="layerConstants" disabled hidden>
+                  <label class="row">Print direction<select id="materialDirection"></select></label>
+                  <label class="row">Across layers (MPa)<input id="E3" type="number" min="0.01" max="2000000" step="any" required /></label>
+                  <label class="row">Layer shear G₁₃ (MPa)<input id="G13" type="number" min="0.001" max="2000000" step="any" required /></label>
+                  <label class="row">Poisson’s ratio ν₁₃<input id="nu13" type="number" step="any" required /></label>
+                  <p class="note">Use measured values. The two fields above Stiffness describe a single layer. The print direction is axis 3. For ν₁₃, divide thickness contraction strain by the stretch strain along a layer.</p>
+                </fieldset>
+                <label class="row" id="yieldRow">Yield strength (MPa)<input id="yieldStrength" type="number" min="0.001" step="any" placeholder="Optional" /></label>
+                <p class="note" id="yieldHint">For a ductile, isotropic solid, enter the yield strength of your grade to estimate a factor against first yield. Leave blank for layered prints.</p>
                 <label class="row">Layer tension (MPa)<input id="layerTensionMPa" type="number" min="0.001" step="any" placeholder="Optional" /></label>
                 <label class="row">Layer shear (MPa)<input id="layerShearMPa" type="number" min="0.001" step="any" placeholder="Optional" /></label>
-                <p class="note">Enter measured bond strengths from your print process to compare X, Y and Z in the report. The stiffness model stays isotropic.</p>
+                <p class="note">Enter measured bond strengths to compare them with the stresses across your layers. These strengths are separate from the stiffness values.</p>
               </div>
             </details>
             <details id="solverSettings">
@@ -369,6 +393,11 @@
                 <label class="row">Surface<select id="curve">
                   <option value="Auto">Auto · five curves</option>
                 </select></label>
+                <label class="row">Mirror material<select id="symmetry">
+                  <option value="">Off</option><option value="X">Across X</option>
+                  <option value="Y">Across Y</option><option value="Z">Across Z</option>
+                </select></label>
+                <p class="note">Both halves of the grid must match, including clearances. Loads stay where you place them. Trimming to the STL can change the symmetry.</p>
                 <label class="row">Iterations<input type="number" min="5" max="300" step="1" id="iterations" required /></label>
                 <label class="row">Start grid<select id="coarseStart">
                   <option value="off">Full resolution</option>

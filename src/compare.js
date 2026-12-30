@@ -123,7 +123,7 @@ $('trialSplit').oninput = () => $('trialPane').style.setProperty('--split',$('tr
 $('saveTrial').onclick = () => {
   if (!shownTrial) return
   const index = +$('trialPick').value
-  saveCheckedSTL(shownTrial.mesh, () => shownTrial?.mesh, $('trialStatus'), '-trial-' + (index+1), result.results[index].curve)
+  saveCheckedSTL(shownTrial.mesh, () => shownTrial?.mesh, $('trialStatus'), '-trial-' + (index+1), result.results[index].curve, result.results[index])
 }
 $('closeTrial').onclick = () => $('trialDialog').close()
 $('trialDialog').onclose = stopTrial

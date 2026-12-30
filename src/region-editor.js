@@ -20,7 +20,8 @@ function regionReport() {
 }
 
 function updateRegions() {
-  $('regionCount').textContent = regions.length || 'Off'
+  showMating()
+  $('regionCount').textContent = regions.length + matingFaces.length || 'Off'
   $('addRegion').disabled = !grid || !config
   $('regionList').replaceChildren(...regions.map((r,i) => {
     const button = document.createElement('button')

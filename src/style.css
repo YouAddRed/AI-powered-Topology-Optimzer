@@ -1284,6 +1284,11 @@ dialog {
   font-size: 14px;
   line-height: 1.5;
 }
+#layerConstants:not([hidden]), #matingPanel:not([hidden]), #matingList:not(:empty) { display:grid; gap:9px; min-width:0 }
+#matingPanel { padding-bottom:15px; border-bottom:1px solid var(--line) }
+#matingList:empty { display:none }
+#matingList button { justify-content:space-between; height:auto; padding:8px; text-align:left; font-size:12px; gap:4px }
+#pickMating[aria-pressed="true"] { color:white; background:#087769 }
 #regionList:not(:empty), #regionForm { display:grid; gap:12px }
 #regionList:empty { display:none }
 #regionList button { height:auto; min-height:34px; text-align:left; justify-content:start; padding:8px }

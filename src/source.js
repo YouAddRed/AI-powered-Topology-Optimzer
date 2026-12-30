@@ -39,7 +39,117 @@ function sourceTriangle({positions,indices},triangle) {
   const largest=Math.max(...normal.map(Math.abs))
   const axis=normal.findIndex(n=>Math.abs(n)>=largest-1e-12)
   const face=(normal[axis]>0 ? '+' : '-')+'XYZ'[axis]
-  return {a,b,c,offsets,normal,axis,face}
+  return {a,b,c,offsets,normal,axis,face,areaMM2:length/2}
+}
+
+// STL corners are unshared. Only complete edges connect a planar contact.
+function sourceEdge(a,b){
+  const u=a.join(','),v=b.join(',')
+  return u<v ? u+'|'+v : v+'|'+u
+}
+
+function planeGap({a,normal:n},p,i=0){
+  return (p[i]-a[0])*n[0]+(p[i+1]-a[1])*n[1]+(p[i+2]-a[2])*n[2]
+}
+
+function* trianglesOnPlane({positions:p,indices:f},seed,tolerance){
+  for(let i=0;i<f.length;i+=3)
+    if(Math.abs(planeGap(seed,p,3*f[i]))<=tolerance &&
+       Math.abs(planeGap(seed,p,3*f[i+1]))<=tolerance &&
+       Math.abs(planeGap(seed,p,3*f[i+2]))<=tolerance) yield i/3
+}
+
+function planarPatch(mesh,triangle,tolerance){
+  const seed=sourceTriangle(mesh,triangle)
+  const group=components(mesh.indices.length/3), edges=new Map(), candidates=new Map()
+  for(const id of trianglesOnPlane(mesh,seed,tolerance)){
+    const {a,b,c,normal,areaMM2}=sourceTriangle(mesh,id)
+    if(!normal.every((x,k)=>Math.abs(x-seed.normal[k])<1e-5)) continue
+    if(candidates.size>=50000) throw Error('Too many coplanar triangles. Simplify the STL first.')
+    candidates.set(id,areaMM2)
+    for(const key of [sourceEdge(a,b),sourceEdge(b,c),sourceEdge(c,a)]){
+      if(edges.has(key)) group.join(id,edges.get(key))
+      else edges.set(key,id)
+    }
+  }
+  const triangles=[]
+  let areaMM2=0
+  for(const [id,area] of candidates) if(group.root(id)===group.root(triangle)){
+    triangles.push(id)
+    areaMM2+=area
+  }
+  if(!(areaMM2>0)) throw Error('Select a planar STL face with positive area.')
+  return {triangle,triangles,areaMM2,normal:seed.normal,face:seed.face}
+}
+
+function pinBacking({nx,ny,nz,active,pitch},mask,{a,b,c},normal,depthMM){
+  // A center-sampled grid can miss the first half cell of a thin backing.
+  const step=normal.map(v=>-v*Math.max(depthMM,pitch/2))
+  const lower=[0,1,2].map(k=>Math.max(0,Math.floor((Math.min(a[k],b[k],c[k])+Math.min(0,step[k]))/pitch)))
+  const upper=[nx,ny,nz].map((n,k)=>Math.min(n,Math.ceil((Math.max(a[k],b[k],c[k])+Math.max(0,step[k]))/pitch)))
+  const axes=[]
+  const dot=(p,n)=>p[0]*n[0]+p[1]*n[1]+p[2]*n[2]
+  function axis(n){
+    const r=pitch/2*(Math.abs(n[0])+Math.abs(n[1])+Math.abs(n[2]))
+    if(!r) return
+    const u=dot(a,n),v=dot(b,n),w=dot(c,n),d=dot(step,n)
+    axes.push([...n,Math.min(u,v,w)+Math.min(0,d)-r,Math.max(u,v,w)+Math.max(0,d)+r])
+  }
+  axis(normal)
+  const edges=[[a,b],[b,c],[c,a]].map(([p,q])=>q.map((v,k)=>v-p[k]))
+  for(const [x,y,z] of [...edges,step]){
+    axis([0,z,-y])
+    axis([-z,0,x])
+    axis([y,-x,0])
+  }
+  for(const [x,y,z] of edges)
+    axis([y*step[2]-z*step[1],z*step[0]-x*step[2],x*step[1]-y*step[0]])
+  let hit=false
+  for(let z=lower[2];z<upper[2];z++) for(let y=lower[1];y<upper[1];y++)
+    for(let x=lower[0];x<upper[0];x++){
+      const i=x+nx*(y+ny*z)
+      if(!active[i]) continue
+      if(axes.every(([u,v,w,lo,hi])=>{
+        const t=pitch*(u*(x+.5)+v*(y+.5)+w*(z+.5))
+        return lo<t && t<hi
+      })){
+        mask[i]=1
+        hit=true
+      }
+    }
+  const tested=upper.reduce((n,v,k)=>n*Math.max(0,v-lower[k]),1)
+  return {hit,tested}
+}
+
+function interfacePlan(mesh,grid,selections){
+  if(!Array.isArray(selections) || selections.length>32) throw Error('Choose up to 32 mating faces.')
+  const mask=new Uint8Array(grid.active.length),patches=[]
+  if(!selections.length) return {mask,patches}
+  const max=[0,0,0]
+  for(let i=0;i<mesh.positions.length;i++) max[i%3]=Math.max(max[i%3],mesh.positions[i])
+  const diagonal=Math.hypot(...max), claimed=new Set()
+  let checks=0
+  for(const selection of selections){
+    const {triangle,depthMM}=selection || {}
+    if(!Number.isInteger(triangle) || triangle<0 || triangle>=mesh.indices.length/3)
+      throw Error('Select a triangle on the imported STL.')
+    if(!Number.isFinite(depthMM) || depthMM<=0 || depthMM>diagonal)
+      throw Error('Mating depth must be positive and no larger than the part diagonal.')
+    if(claimed.has(triangle)) throw Error('This mating face is already selected.')
+    const patch=planarPatch(mesh,triangle,diagonal*1e-7)
+    let hit=false
+    for(const id of patch.triangles){
+      if(claimed.has(id)) throw Error('Mating faces overlap. Choose separate faces.')
+      claimed.add(id)
+      const cells=pinBacking(grid,mask,sourceTriangle(mesh,id),patch.normal,depthMM)
+      checks+=cells.tested
+      if(checks>32000000) throw Error('Too many mating cells to test. Simplify the STL or use a coarser grid.')
+      if(cells.hit) hit=true
+    }
+    if(!hit) throw Error('The grid missed a mating face. Try more cells or more backing depth.')
+    patches.push({...patch,depthMM})
+  }
+  return {mask,patches}
 }
 
 function triangleWeights(a,b,c,x,y,i=0,j=1) {

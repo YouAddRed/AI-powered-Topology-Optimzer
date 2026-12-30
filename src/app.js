@@ -47,7 +47,11 @@ const dimIds = ['x', 'y', 'z']
 const pretty = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 const precision = (n) =>
   (n !== 0 && Math.abs(n) < 0.0001) || Math.abs(n) >= 10000 ? n.toExponential(2) : Number(n.toPrecision(4)).toString()
-for (const dir of Object.keys(buildAxes)) $('buildAxis').add(new Option(dir + ' up',dir))
+for (const dir of Object.keys(buildAxes)) {
+  $('buildAxis').add(new Option(dir + ' up',dir))
+  $('materialDirection').add(new Option(dir + ' up',dir))
+  $('gravity').add(new Option(dir,dir))
+}
 for (const curve of curves) $('curve').add(new Option(curve, curve))
 for (const axis of 'XYZ')
   for (const sign of ['+', '-']) $('face').add(new Option((sign === '-' ? '−' : '+') + axis, sign + axis))
@@ -73,6 +77,12 @@ function solveStudy({ data }) {
     ...Object.values(solved.fields),...Object.values(solved.originalFields || {}),
     ...solved.frames.map(frame=>frame.values)].map(a=>a.buffer)
   try {
+    if (data.axisFill) {
+      const axes = compareLayerAxes(data.model,data.config,data.axisFill,
+        p=>self.postMessage({stage:'axis',...p}))
+      self.postMessage({axes})
+      return
+    }
     if (data.resolutions) {
       self.postMessage(repairSetup(data.config, data.stl, data.resolutions, data.preview))
       return
@@ -111,8 +121,13 @@ function fields(c) {
   $('element').value = c.element || 'standard'
   $('settle').value = c.settle ? 'on' : 'off'
   $('yieldStrength').value = c.yieldMPa ?? ''
+  $('elasticModel').value = c.transverse ? 'layers' : 'solid'
+  for (const id of ['E3','nu13','G13']) $(id).value = c.transverse?.[id] ?? ''
+  for (const id of ['pressureMPa','torqueNmm']) $(id).value = c[id] ?? ''
   for (const id of layerStrengths) $(id).value = c[id] ?? ''
   regions = []
+  matingFaces = structuredClone(c.interfaces || [])
+  $('backingDepth').value = ''
   $('goal').value = 'efficient'
   $('limit').value = ''
   goalFields()
@@ -123,11 +138,14 @@ function fields(c) {
   $('largeGrid').value = 'off'
   $('loadMode').value = c.separate ? 'separate' : 'together'
   $('sweep').value = c.sweep || 0
+  $('symmetry').value = c.symmetry || ''
   $('coarseStart').value = c.coarseStart ? 'on' : 'off'
   $('angle').value = buildDefaults.angle
   $('layerFilter').value = 'off'
   $('wall').value = buildDefaults.wall
   $('wallMode').value = 'manual'
+  $('gravity').value = c.gravity || ''
+  $('filamentDensity').value = solidDensity(c) ?? ''
   $('layerHeight').value = '0.2'
   updateFilament()
   $('wallRule').value = 'prefer'
@@ -154,8 +172,19 @@ function labels() {
   $('loadCaseHint').hidden = !separate && !sweep
   $('loadCaseHint').textContent = (separate ? 'Solve up to eight forces separately. ' : '') +
     (sweep ? 'Also test F1 alone, angled toward and away from +' + (y > Math.max(x, z) ? 'X' : 'Y') + '.' : '')
-  $('materialLabel').textContent = $('material').value
+  const layered = $('elasticModel').value==='layers'
+  $('materialLabel').textContent = layered ? 'Layered · ' + $('buildAxis').value : $('material').value
+  $('layerConstants').disabled = $('layerConstants').hidden = !layered
+  $('yieldRow').hidden = $('yieldHint').hidden = $('yieldStrength').disabled = layered
+  $('modulusLabel').textContent = layered ? 'In-plane E₁ (MPa)' : 'Modulus (MPa)'
+  $('poissonLabel').textContent = layered ? 'In-plane ν₁₂' : 'Poisson’s ratio'
+  $('buildAxis').options[0].disabled = layered
+  $('materialDirection').value = $('buildAxis').value
   $('coarseHint').hidden = $('coarseStart').value !== 'on'
+  const gravity = !!$('gravity').value
+  $('gravityHint').hidden = !gravity
+  $('filamentDensity').required = gravity
+  $('filamentDensity').placeholder = gravity ? 'Required' : 'Optional'
   const auto = $('buildAxis').value === 'Auto'
   $('layerFilter').disabled = auto
   $('layerHint').hidden = !auto && $('layerFilter').value === 'off'
@@ -192,20 +221,26 @@ function readConfig(field = $) {
   if (field('wallMode').value === 'lines') {
     c.build.filament = filamentSetup(field)
     c.build.wall = lineThickness(c.build.filament)
-  }
+  } else if (field('filamentDensity').value) c.densityGPerCM3 = field('filamentDensity').valueAsNumber
+  if (field('gravity').value) c.gravity = field('gravity').value
   if (field('preset').value==='custom') {
     c.stlUnits = field('stlUnits').value
     c.dimensions = imported.dims
   }
   c.regions = regions
+  if (matingFaces.length) c.interfaces = matingFaces
   if (field('largeGrid').value === 'on') c.largeGrid = true
   if (field('loadMode').value === 'separate') c.separate = true
   if (+field('sweep').value) c.sweep = +field('sweep').value
+  if (field('symmetry').value) c.symmetry = field('symmetry').value
   if (field('coarseStart').value === 'on') c.coarseStart = true
   if (c.build.direction !== 'Auto' && field('layerFilter').value === 'on') c.build.layerFilter = true
   c.element = field('element').value
   c.settle = field('settle').value === 'on'
-  if (field('yieldStrength').value) c.yieldMPa = field('yieldStrength').valueAsNumber
+  if (field('elasticModel').value==='layers') {
+    c.transverse = {axis:axisOf(c.build.direction),E3:+field('E3').value,nu13:+field('nu13').value,G13:+field('G13').value}
+  } else if (field('yieldStrength').value) c.yieldMPa = field('yieldStrength').valueAsNumber
+  for (const id of ['pressureMPa','torqueNmm']) if (+field(id).value) c[id] = +field(id).value
   for (const id of layerStrengths) if (field(id).value) c[id] = field(id).valueAsNumber
   c.ribs = ribConfig(field)
   if (searchMaterial(c)) c.fraction = presets[field('preset').value].fraction
@@ -418,7 +453,8 @@ function placementControls() {
   $('paintForce').hidden = !!tool && !brushing
   $('cellForce').hidden = !!tool && tool !== 'cells'
   $('erase').hidden = $('brushControl').hidden = !brushing
-  $('placeForce').hidden = $('addHere').hidden = $('placeSupport').hidden = brushing || tool === 'cells'
+  $('placeForce').hidden = $('addHere').hidden = $('placeSupport').hidden = brushing || tool === 'cells' || tool === 'mating'
+  $('pickMating').setAttribute('aria-pressed',tool==='mating')
   $('brushForce').setAttribute('aria-pressed', brushing)
   brushLabels()
   $('vectorHint').hidden = !!tool || !!worker || !model || !view.overlays ||
@@ -459,7 +495,7 @@ function selectTool(tool) {
     view.overlays = true
     $('fixtures').setAttribute('aria-pressed', 'true')
     if (innerWidth <= 860) $('viewport').scrollIntoView({block:'center'})
-    else if (tool !== 'support') {
+    else if (tool !== 'support' && tool !== 'mating') {
       const editor = $('forceEditor'), study = $('study')
       if (editor.offsetTop < study.scrollTop || editor.offsetTop + editor.offsetHeight > study.scrollTop + study.clientHeight)
         study.scrollTop = editor.offsetTop
@@ -476,6 +512,7 @@ $('erase').onclick = () => selectTool(view.tool === 'erase' ? 'paint' : 'erase')
 $('placeForce').onclick = $('moveForce').onclick = () => selectTool('load')
 $('addForce').onclick = $('addHere').onclick = () => selectTool('add')
 $('placeSupport').onclick = () => selectTool('support')
+$('pickMating').onclick = () => selectTool('mating')
 $('done').onclick = () => selectTool(null)
 document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return
@@ -504,6 +541,10 @@ function supportIndex(point, cells) {
 }
 view.showPatch = (point) => {
   if (!isBrush()) $('brushCursor').setAttribute('r',0)
+  if (view.tool === 'mating') {
+    $('patchOutline').removeAttribute('d')
+    return matingHint(point)
+  }
   if (!point) {
     $('patchOutline').removeAttribute('d')
     if (isBrush() || view.tool==='cells') return
@@ -551,6 +592,7 @@ view.showPatch = (point) => {
 }
 view.place = (point) => {
   if (worker || !grid) return
+  if (view.tool === 'mating') return pickMating(point)
   if (!point.cell) return view.showPatch(point)
   const current = loads[selected]
   if (view.tool === 'load' && samePoint(point, current) && point.sourceHit?.triangle===current.sourceHit?.triangle &&
@@ -584,8 +626,8 @@ $('undoPoint').onclick = () => {
 }
 
 function originalMesh(tool) {
-  if ($('preset').value === 'custom' && (!tool || tool === 'load' || tool === 'support'))
-    return imported.mesh ??= sourceSTL(imported)
+  if ($('preset').value === 'custom' && (!tool || ['load','support','mating'].includes(tool)))
+    return matingView()
   return domainMesh ??= voxelMesh(grid)
 }
 
@@ -770,11 +812,11 @@ function bondReport(axes) {
   })
   return '<h3>Stress across printed layers</h3><p>Each ratio divides your measured strength by peak stress. ' +
     'Below 1×, the estimated stress exceeds that strength. Opposite build directions share a layer plane.</p><ul>' +
-    rows.join('') + '</ul><p>These are separate checks on the same isotropic solve. They omit combined failure, infill and changes in stiffness with orientation.</p>'
+    rows.join('') + '</ul><p>These checks omit combined failure, sparse infill and print defects.</p>'
 }
 
 function studyMeasures() {
-  const density = config.build.filament?.densityGPerCM3
+  const density = solidDensity(config)
   const saved = density && (model.total * model.pitch**3 - result.volume) * density / 1000
   const stress = config.yieldMPa && fieldSummary(result.fields).maxVonMisesMPa
   const layers = result.layerStress
@@ -784,7 +826,7 @@ function studyMeasures() {
       tensionRatio:config.layerTensionMPa && tensionMPa>0 ? config.layerTensionMPa/tensionMPa : undefined,
       shearRatio:config.layerShearMPa && shearMPa>0 ? config.layerShearMPa/shearMPa : undefined}
   })
-  return { solidGramsSaved:saved || undefined,layerChecks,
+  return { solidGramsSaved:saved || undefined,layerChecks:config.transverse && layerChecks ? [layerChecks[config.transverse.axis]] : layerChecks,
     factorAgainstYield:stress ? config.yieldMPa/stress : undefined, iterations:result.history.length }
 }
 
@@ -802,7 +844,7 @@ function metrics() {
   $('deflect').textContent = result ? precision(result.movement) :
     config?.limit > 0 ? '≤ ' + precision(config.limit) : '—'
   $('deflectUnit').hidden = !result && !(config?.limit > 0)
-  $('defText').textContent = loads.length > 1 || config?.secondary ? 'Largest at any load' : 'Along the force'
+  $('defText').textContent = loads.length > 1 || model?.forces.length>1 ? 'Largest at any load' : 'Along the force'
   $('winner').textContent = result?.curve ?? (config?.curve === 'Auto' ? 'Auto' : config?.curve || '—')
   $('triangles').textContent = result ? pretty(result.triangles) + ' triangles' :
     config?.curve === 'Auto' ? 'Five curves to try' : 'One curve'
@@ -931,6 +973,7 @@ function loadPreset(name, sample = false) {
   refresh(sample)
 }
 $('study').oninput = (e) => {
+  if (e.target.id === 'backingDepth') return
   resetFix()
   if (player) setMode('solid')
   const id = e.target.id
@@ -939,6 +982,11 @@ $('study').oninput = (e) => {
     return
   }
   if (id === 'goal') goalFields()
+  if (id === 'elasticModel' && $('elasticModel').value==='layers') {
+    if ($('buildAxis').value==='Auto') $('buildAxis').value = '+Z'
+    $('yieldStrength').value = ''
+  }
+  if (id === 'materialDirection') $('buildAxis').value = $('materialDirection').value
   if (id === 'buildAxis' && $('buildAxis').value === 'Auto') $('layerFilter').value = 'off'
   if (['goal','ribMode','ribSpace'].includes(id)) ribControls()
   if (e.target.dataset.axis !== undefined) {
@@ -981,13 +1029,14 @@ $('study').oninput = (e) => {
   if (['material','E','nu'].includes(id))
     for (const key of ['yieldStrength',...layerStrengths]) $(key).value = ''
   if (id === 'material' && materials[e.target.value]) {
+    for (const key of ['E3','G13','nu13']) $(key).value = ''
     const [E, nu] = materials[e.target.value]
     $('E').value = E
     $('nu').value = nu
   }
   if (id === 'nu' || id === 'E') $('material').value = 'Custom'
-  if (id === 'wallMode' || setupFields.includes(id)) updateFilament()
   labels()
+  if (['wallMode','elasticModel','materialDirection','gravity'].includes(id) || setupFields.includes(id) || directionalFields.includes(id) || layerStrengths.includes(id)) updateFilament()
   $('undoPoint').hidden = !actions.length
   result = null
   $('run').disabled = true
@@ -1360,6 +1409,10 @@ function showBed() {
   $('savePrint').disabled = !valid
   if (!valid) return
   const tiltX = +$('tiltX').value, tiltY = +$('tiltY').value
+  if (config.transverse && (axisOf(direction)!==config.transverse.axis || tiltX || tiltY)) {
+    $('tiltNote').classList.add('risk')
+    $('tiltNote').textContent = 'Stiffness was solved with ' + config.build.direction + ' up. The preview changes orientation only. Recheck the loads before printing.'
+  }
   const mesh = bedMesh(result.mesh, direction, tiltX, tiltY)
   const tilted = (tiltX || tiltY) ? scanBuild(mesh,config.build.angle) : null
   const item = tilted ? tilted.options[0] : options.find(o=>o.direction===direction)
@@ -1490,6 +1543,49 @@ function modal(title, body) {
   $('modal').scrollTop = 0
 }
 $('close').onclick = () => $('modal').close()
+function axisComparison() {
+  const button = $('compareAxes'), output = $('axisResults'), study = result
+  let task
+  function show() {
+    button.hidden = true
+    output.replaceChildren(...study.axisChecks.map(item=>{
+      const row = document.createElement('p')
+      row.textContent = item.axis + ' up · ' + precision(item.movement) + ' mm movement · ' +
+        precision(item.tensionMPa) + ' MPa tension · ' + precision(item.shearMPa) + ' MPa shear' +
+        (item.limitMet===false ? ' · Exceeds movement limit' : '')
+      if (item.limitMet===false) row.className = 'risk'
+      return row
+    }))
+  }
+  function stop(error) {
+    task?.terminate()
+    task = null
+    button.textContent = 'Compare print axes'
+    output.textContent = error || ''
+  }
+  if (study.axisChecks) show()
+  $('modal').addEventListener('close',()=>stop(),{once:true})
+  button.onclick = () => {
+    if (task) return stop()
+    button.textContent = 'Stop comparison'
+    output.textContent = 'Checking the same shape in three orientations…'
+    const job = task = new Worker(workerURL)
+    job.onmessage = ({data}) => {
+      if (job!==task || study!==result) return
+      if (data.stage==='axis') {
+        output.textContent = data.name + ' up' + (data.steps ? ' · Case ' + data.load + ' · Step ' + data.steps : '…')
+        return
+      }
+      stop(data.message)
+      if (data.axes) {
+        study.axisChecks = data.axes
+        show()
+      }
+    }
+    job.onerror = () => { if (task===job) stop('The comparison stopped. Try a smaller grid.') }
+    job.postMessage({model,config,axisFill:study.fill})
+  }
+}
 $('report').onclick = () => {
   if (!result) return
   if (player) setMode('solid')
@@ -1559,8 +1655,14 @@ $('report').onclick = () => {
     '<li>F' + (i+1) + ' · ' + pretty(Math.hypot(...loads[i].vector)) + ' N · ' +
       Number(v.toPrecision(5)) + ' mm along the force' +
       (loads[i].paint ? ' · ' + paintSummary(model.loads[i]) : '') + '</li>')
-  for (const load of result.cases.slice(config.separate ? loads.length : 1))
-    forces.push('<li>' + (load.label || 'Separate side load') + ' · ' + precision(load.deflection) + ' mm</li>')
+  for (const load of result.cases.slice(config.separate ? loads.length : 1)) {
+    let detail = ''
+    if (load.pressureMPa) detail = ' · ' + precision(load.areaMM2) + ' mm² · ' + precision(load.magnitude) + ' N'
+    if (load.torqueNmm) detail = ' · ' + precision(load.rotationRad) + ' rad'
+    if (load.gravity) detail = ' · ' + precision(load.weightN) + ' N'
+    forces.push('<li>' + (load.label || 'Separate side load') + detail + ' · ' + precision(load.deflection) +
+      (load.gravity ? ' mm peak nodal movement' : load.torqueNmm || load.pressureMPa ? ' mm peak patch movement' : ' mm') + '</li>')
+  }
   const maps = { original: result.originalFields && fieldSummary(result.originalFields), selected: fieldSummary(result.fields) }
   const post = studyMeasures()
   const yieldText = post.factorAgainstYield ? '<p>Estimated safety factor against first yield · ' +
@@ -1593,11 +1695,17 @@ $('report').onclick = () => {
     ' mm² of possible overhangs. Upright balance with +Z up is measured separately. ' + balanceText(chosen.build.upright) + '</p>' +
     (config.build.filament ? '<p>' + filamentText(config.build,result.volume) +
       (post.solidGramsSaved ? ' About ' + precision(post.solidGramsSaved) + ' g saved compared with solid starting stock on this grid.' : '') + '</p>' : '') +
-    regionReport() + search + check + '<h3>Under your loads</h3>' + pathText + '<ul>' + forces.join('') + '</ul>' +
+    regionReport() + matingReport() + search + check + '<h3>Under your loads</h3>' + pathText + '<ul>' + forces.join('') + '</ul>' +
     '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
     comparison('Total strain energy','energyNmm','N·mm') +
     comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
     comparison('Largest absolute principal strain','maxAbsolutePrincipalMicrostrain','µε') + '</ul>' +
+    (config.transverse ? '<p>The layer model uses ' + config.build.direction + ' up. In-plane modulus ' +
+      precision(config.E) + ' MPa, through-layer modulus ' + precision(config.transverse.E3) +
+      ' MPa, interlayer shear modulus ' + precision(config.transverse.G13) + ' MPa.</p>' +
+      '<p>Rotate the material axes on this grid design while keeping the loads and shape fixed.</p>' +
+      '<button id="compareAxes">Compare print axes</button><div id="axisResults" role="status"></div>' : '') +
+    (config.symmetry ? '<p>Material mirrored across the midpoint of ' + config.symmetry + '. Loads and fixtures stayed in place.</p>' : '') +
     yieldText + bondReport(post.layerChecks) + projectionReport(result.build.projections) +
     (result.coarse ? '<p>' + (result.coarse.steps ? 'The first ' + result.coarse.steps +
       ' steps used a coarser grid. All shape comparisons used your chosen resolution.' :
@@ -1613,6 +1721,7 @@ $('report').onclick = () => {
     '<button id="json">Save report (.json)</button>'
   )
   if ($('compareTrials')) $('compareTrials').onclick = openAlternatives
+  if ($('compareAxes')) axisComparison()
   ribActions()
   if (result.setupChanges?.length) {
     const heading = document.createElement('h3'), list = document.createElement('ul')
@@ -1648,7 +1757,7 @@ $('report').onclick = () => {
     const paintedAreas = loadAreas.filter((_,i)=>config.loads[i].paint)
     download(
       JSON.stringify(
-        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:'Solid, isotropic elasticity. Layer checks compare peak tractions with supplied strengths. No infill or combined failure model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, loadAreas, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
+        { ...metadata, config, measures:post, reserved:model.reserved, assumptions:(config.transverse ? 'Transversely isotropic elasticity. ' : 'Solid, isotropic elasticity. ') + 'Layer checks compare peak tractions with supplied strengths. No infill or combined failure model.', grid: [model.nx, model.ny, model.nz], cellSizeMM: model.pitch, loadAreas, paintedAreas, maps, alternatives:alternatives.map(({density,...item})=>item), ...scores },
         null,
         2
       ),

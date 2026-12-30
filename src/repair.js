@@ -49,7 +49,8 @@ function repairSetup(c,stl,resolutions,preview=false) {
       if(!blocked || (field!=='resolution' && blocked.field==='resolution')) blocked={field,error:error.message}
     }
   }
-  if(blocked.field==='resolution') {
+  if(blocked.field==='resolution' && c.interfaces?.length) blocked.field='pickMating'
+  else if(blocked.field==='resolution') {
     blocked.error=stl
       ? 'No grid could represent this STL as one connected solid. Check its closed surfaces and narrow connections.'
       : 'No grid fits this shape. The thinnest side needs three cells within the selected grid budget.'

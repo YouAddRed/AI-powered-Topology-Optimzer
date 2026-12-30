@@ -3,6 +3,9 @@
 let fixState
 const previousInputs = new Map()
 const settingNames = {
+  E3:'Across-layer modulus',nu13:'Poisson’s ratio ν₁₃',G13:'Interlayer shear modulus',
+  pressureMPa:'Pressure',torqueNmm:'Torque',
+  backingDepth:'Face backing',pickMating:'Mating faces',
   layerTensionMPa:'Layer tension',layerShearMPa:'Layer shear',
   x:'Width X', y:'Depth Y', z:'Height Z', resolution:'Grid', patch:'Point diameter',
   fraction:'Material kept', goal:'Design goal', limit:'Movement limit', curve:'Surface',
@@ -12,6 +15,7 @@ const settingNames = {
   iterations:'Iterations', support:'Hold fixed', moveForce:'Contact', addRegion:'Reserved regions'
 }
 const settingUnit = {
+  pressureMPa:' MPa',torqueNmm:' N·mm',E3:' MPa',G13:' MPa',
   layerTensionMPa:' MPa',layerShearMPa:' MPa',
   x:' mm',y:' mm',z:' mm',resolution:' cells',patch:'%',fraction:'%',limit:' mm',extraVolume:'%',
   angle:'°',wall:' mm',nozzle:' mm',lineWidth:' mm',printLayer:' mm',filamentDensity:' g/cm³',

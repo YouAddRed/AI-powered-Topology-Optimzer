@@ -17,7 +17,9 @@ async function prepareExport({data}) {
   try {
     const {mesh,source,format,config,model,original} = data
     const {wall,requireWalls,stand} = config.build
-    const output = source ? await clipToSource(mesh,source) : mesh
+    if (config.interfaces?.length && (!source || !model?.interfaces))
+      throw Error('Mating faces need the original STL and contact plan.')
+    const output = source ? await clipToSource(mesh,source,model?.interfaces) : mesh
     const stats = validateMesh(output)
     const probe = inspectExport(output,wall)
     const walls = wallCheck(output,wall)
@@ -28,7 +30,16 @@ async function prepareExport({data}) {
       if (!(upright.margin>0 && upright.contact>0))
         throw Error('The trimmed part has no balanced flat base.')
     }
-    const stl = writeSTL(output)
+    const bed = data.bed
+    const actual = bed ? bedMesh(output,bed.direction,bed.tiltX,bed.tiltY) : output
+    if (bed) {
+      validateMesh(actual)
+      const measured = inspectExport(actual,wall)
+      const samples = wallCheck(actual,wall)
+      if (requireWalls && (measured.thin || !samples.tested || samples.thin))
+        throw Error('The rotated file fails the required wall check.')
+    }
+    const stl = writeSTL(actual)
     const check = readSTL(stl)
     if (check.shells) throw Error('The file contains separate shells. Check the original mesh.')
     const trim = source && analyzeTrim(model,config,output,stats.volume,original,
@@ -37,8 +48,8 @@ async function prepareExport({data}) {
       self.postMessage({trim})
       return
     }
-    const file = format==='3mf' ? write3MF(output) : new Blob([stl],{type:'model/stl'})
-    self.postMessage({file,dims:check.dims,stats,walls,probe,output:source ? output : null,trim})
+    const file = format==='3mf' ? write3MF(actual) : new Blob([stl],{type:'model/stl'})
+    self.postMessage({file,dims:check.dims,stats,walls,probe,output:source && !data.quick ? output : null,trim})
   } catch(error) {
     self.postMessage({error:error.message || 'This shape could not be exported.'})
   }
@@ -54,24 +65,40 @@ function exportWorker(clip) {
   finally { URL.revokeObjectURL(url) }
 }
 
-function saveCheckedSTL(mesh, current, status, suffix, curve) {
+function clipInputs(clip,study) {
+  if (!clip) return {}
+  return {model,original:{volume:study.volume,movement:study.movement},
+    source:{p:imported.p,min:imported.min,shells:imported.shells}}
+}
+
+function interfaceNote(trim) {
+  if (!trim?.interfaces) return ''
+  const area = trim.interfaces.reduce((sum,p)=>sum+p.keptMM2,0)
+  return 'Mating faces verified · ' + pretty(area) + ' mm² retained. '
+}
+
+function saveCheckedSTL(mesh, current, status, suffix, curve, score=result) {
   const study = result
-  const task = exportWorker(false)
+  const clip = !!model.interfaces
+  const bed = clip && score===study ? study.printView : null
+  const task = exportWorker(clip)
   const original = status.textContent
   status.textContent = 'Checking the export surface…'
-  function finish({error,file,probe}) {
+  function finish({error,file,probe,trim,progress}) {
+    if (progress) return
     task.terminate()
     if (result!==study || mesh!==current()) return
+    if (trim?.limitMet===false) error = 'The restored part exceeds the movement limit.'
     if (error) {
       status.textContent = 'Export stopped. ' + error
       return
     }
-    status.textContent = original + (probe.thin ? ' Thin spots found on ' + pretty(probe.thin) + ' faces. Check the layers in your slicer.' : '')
+    status.textContent = interfaceNote(trim) + original + (probe.thin ? ' Thin spots found on ' + pretty(probe.thin) + ' faces. Check the layers in your slicer.' : '')
     download(file,'stl',file.type,suffix,curve)
   }
   task.onerror = () => finish({error:'Try a smaller mesh.'})
   task.onmessage = ({data}) => finish(data)
-  task.postMessage({mesh,config,format:'stl'})
+  task.postMessage({mesh:bed ? study.mesh : mesh,bed,config,format:'stl',quick:true,...clipInputs(clip,score)})
 }
 
 function openExport() {
@@ -84,20 +111,23 @@ function openExport() {
   const study = result
   let task, file
   $('exportSource').hidden = !custom
-  $('boundary').value = 'solved'
+  const protectedFaces = !!model.interfaces
+  $('boundary').value = protectedFaces ? 'source' : 'solved'
+  $('boundary').disabled = protectedFaces
   $('exportFormat').value = 'stl'
   dialog.showModal()
   function prepare() {
     task?.terminate()
     file = null
     save.disabled = true
-    const clip = custom && $('boundary').value==='source'
+    const clip = custom && (protectedFaces || $('boundary').value==='source')
     const format = $('exportFormat').value
     preview.mesh = null
     $('exportPreview').style.visibility = 'hidden'
     $('clipNotice').hidden = !clip
     $('clipNotice').textContent = (study.rib?.expand ? 'This can cut off added ribs. ' : '') +
-      'Intersection cannot restore faces lost to rounding. The design grid can miss details smaller than ' +
+      (protectedFaces ? 'Restoring selected faces and checking their area against the STL. ' :
+        'Intersection cannot restore faces lost to rounding. ') + 'The design grid can miss details smaller than ' +
       precision(model.pitch) + ' mm.'
     save.textContent = 'Save ' + format.toUpperCase()
     status.textContent = clip ? 'Intersecting surfaces and rechecking the original loads…' : 'Checking the mesh…'
@@ -121,11 +151,11 @@ function openExport() {
       const {stats,dims,walls,trim,probe} = data
       let trimNote = ''
       if (trim) {
-        trimNote = 'Movement ' + precision(trim.originalMovement) + ' to ' + precision(trim.movement) +
-          ' mm · Peak von Mises stress ' + precision(trim.maxVonMisesMPa) + ' MPa · ' + precision(trim.removedMM3) +
-          ' mm³ removed'
+        trimNote = interfaceNote(trim) + 'Movement ' + precision(trim.originalMovement) + ' to ' + precision(trim.movement) +
+          ' mm · Peak von Mises stress ' + precision(trim.maxVonMisesMPa) + ' MPa · ' +
+          (trim.addedMM3 ? precision(trim.addedMM3) + ' mm³ added' : precision(trim.removedMM3) + ' mm³ removed')
         if (trim.massG!=null)
-          trimNote += ' (' + precision(trim.removedG) + ' g) · Solid mass ' + precision(trim.massG) + ' g'
+          trimNote += (trim.addedMM3 ? '' : ' (' + precision(trim.removedG) + ' g)') + ' · Solid mass ' + precision(trim.massG) + ' g'
         trimNote += '. '
         if (trim.limitMet===false) {
           status.textContent = 'Export stopped. Trimmed movement exceeds your ' + config.limit + ' mm limit. ' + trimNote
@@ -142,9 +172,7 @@ function openExport() {
       file = data.file
       save.disabled = false
     }
-    task.postMessage({mesh:study.mesh,format,config,model:clip ? model : null,
-      original:{volume:study.volume,movement:study.movement},
-      source:clip ? {p:imported.p,min:imported.min,shells:imported.shells} : null})
+    task.postMessage({mesh:study.mesh,format,config,...clipInputs(clip,study)})
   }
   $('boundary').oninput = $('exportFormat').oninput = prepare
   $('closeExport').onclick = () => dialog.close()

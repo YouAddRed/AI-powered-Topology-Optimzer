@@ -92,7 +92,7 @@ function fitsVolume(actual,target) {
   return actual<=target && target-actual<=target*.0002
 }
 
-function trimIslands(g,forced,sx,plane) {
+function trimIslands(g,forced,sx,plane,mirror) {
   const reached=new Uint8Array(g.length), queue=new Uint32Array(g.length)
   let count=0
   function visit(i) {
@@ -102,11 +102,19 @@ function trimIslands(g,forced,sx,plane) {
     }
   }
   for(let i=0;i<g.length;i++) if(forced[i]) visit(i)
-  const edges=[1,sx,plane,1+sx,1+plane,sx+plane,1+sx+plane]
+  const edges=[1,sx,1+sx,plane,1+plane,sx+plane,1+sx+plane]
+  const opposite=mirror && edges.map((v,k)=>v-(((k+1)&mirror.bit) ? 2*mirror.stride : 0))
   for(let i=0;i<count;i++) {
-    for(const edge of edges) {
-      visit(queue[i]-edge)
-      visit(queue[i]+edge)
+    const at=queue[i]
+    const side=mirror ? Math.floor(at/mirror.stride)%mirror.size-mirror.mid : -1
+    if(side===0) {
+      for(let k=0;k<edges.length;k++) {
+        visit(at-edges[k])
+        visit(at+(edges[k]===opposite[k] ? edges[k] : -opposite[k]))
+      }
+    } else for(const edge of side>0 ? opposite : edges) {
+      visit(at-edge)
+      visit(at+edge)
     }
   }
   let trimmed=false
@@ -121,6 +129,16 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
   const {nx,ny,nz,active,pitch}=m
   const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
   const field=interpolate(m,density,curve)
+  let mirror
+  if(m.mirror) {
+    const {axis}=m.mirror, mid=[nx,ny,nz][axis], bit=1<<axis
+    const stride=[1,sx,plane][axis], size=mid*2+1
+    mirror={mid,stride,size,bit,corners:tetrahedra.map(i=>i^bit)}
+    for(let i=0;i<field.length;i++) {
+      const d=Math.floor(i/stride)%size
+      if(d>mid) field[i]=field[i-2*(d-mid)*stride]
+    }
+  }
   const g=new Float64Array(field.length)
   const offsets=[0,1,sx,sx+1,plane,plane+1,plane+sx,plane+sx+1]
   const corners=new Int32Array(8), ids=new Int32Array(4)
@@ -161,11 +179,12 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
         if(g[corners[i]]>0) num++
       }
       if(!num) continue
+      const order=mirror && (mirror.bit===1 ? x : mirror.bit===2 ? y : z)>=mirror.mid ? mirror.corners : tetrahedra
       if(num===8) volume=6
       else for(let k=0;k<24;k+=4){
         let mask=0
         for(let d=0;d<4;d++){
-          ids[d]=corners[tetrahedra[k+d]]
+          ids[d]=corners[order[k+d]]
           if(g[ids[d]]>0) mask|=1<<d
         }
         if(!mask) continue
@@ -207,7 +226,7 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
     const level=low.level+t*(high.level-low.level)
     if(level===low.level || level===high.level) break
     contourLevel(field,bounds,level,g)
-    if(trimmed) trimIslands(g,bounds.forced,sx,plane)
+    if(trimmed) trimIslands(g,bounds.forced,sx,plane,mirror)
     const sample={level,volume:integrate(false)}
     if(sample.volume>goal+tolerance) low=sample
     else {
@@ -216,7 +235,7 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
     }
   }
   contourLevel(field,bounds,high.level,g)
-  if(projection===undefined && m.pads?.length && trimIslands(g,bounds.forced,sx,plane) && !trimmed)
+  if(projection===undefined && m.pads?.length && trimIslands(g,bounds.forced,sx,plane,mirror) && !trimmed)
     return surface(m,density,curve,fraction,true)
   const actual=integrate(true)
   if(!faces.length || (projection===undefined && !fitsVolume(actual,target)))

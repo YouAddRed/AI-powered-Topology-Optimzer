@@ -2,16 +2,24 @@
 
 const setupKey = 'forma.filament.v1'
 const setupFields = ['nozzle','lineWidth','wallLines','printLayer','filamentDensity','angle','material','E','nu']
+const directionalFields = ['E3','nu13','G13','buildAxis']
+
+function profileFields(layered) {
+  return layered ? setupFields.concat(directionalFields) : setupFields
+}
 
 function savedSetup() {
   try {
     const saved = JSON.parse(localStorage.getItem(setupKey))
     if (!saved) return
-    for (const id of setupFields) {
+    for (const id of profileFields(saved.E3!==undefined).concat(layerStrengths.filter(id=>saved[id]!==undefined))) {
       const input = $(id).cloneNode(true)
+      input.disabled = false
       input.value = saved[id]
       if (input.value !== saved[id] || (id === 'material' && !input.value) || !input.validity.valid) return
     }
+    if (saved.E3!==undefined) validateTransverse(+saved.E,+saved.nu,
+      {axis:axisOf(saved.buildAxis),E3:+saved.E3,nu13:+saved.nu13,G13:+saved.G13})
     return saved
   } catch {
     // Browsers can deny storage for files opened from disk.
@@ -46,7 +54,7 @@ function updateFilament() {
   $('lineTarget').textContent = ['nozzle','lineWidth','wallLines'].every(valid)
     ? setup.wallLines + ' × ' + setup.lineWidthMM + ' mm = ' + lineThickness(setup) + ' mm wall target'
     : 'Check the nozzle, line width and wall count.'
-  $('saveSetup').disabled = !setupFields.every(valid)
+  $('saveSetup').disabled = !profileFields($('elasticModel').value==='layers').concat(layerStrengths).every(valid)
   $('loadSetup').hidden = !savedSetup()
   const material = $('material').value === 'Custom' ? 'Custom material' : $('material').value
   $('setupHint').textContent = material + ' · ' + pretty(+$('E').value) +
@@ -54,7 +62,16 @@ function updateFilament() {
 }
 
 function saveFilament() {
-  const values = Object.fromEntries(setupFields.map(id => [id,$(id).value]))
+  const values = Object.fromEntries(profileFields($('elasticModel').value==='layers').concat(layerStrengths.filter(id=>$(id).value)).map(id => [id,$(id).value]))
+  if (values.E3!==undefined) {
+    try {
+      validateTransverse(+values.E,+values.nu,{axis:axisOf(values.buildAxis),E3:+values.E3,nu13:+values.nu13,G13:+values.G13})
+    } catch(error) {
+      $('setupMessage').textContent = error.message
+      $('setupMessage').hidden = false
+      return
+    }
+  }
   try {
     localStorage.setItem(setupKey,JSON.stringify(values))
     $('loadSetup').hidden = false
@@ -67,7 +84,9 @@ function saveFilament() {
 function loadFilament() {
   const saved = savedSetup()
   if (!saved) return updateFilament()
-  for (const id of setupFields) $(id).value = saved[id]
+  $('elasticModel').value = saved.E3===undefined ? 'solid' : 'layers'
+  for (const id of profileFields(saved.E3!==undefined)) $(id).value = saved[id]
+  for (const id of layerStrengths) $(id).value = saved[id] ?? ''
   $('wallMode').dispatchEvent(new Event('input',{bubbles:true}))
   $('setupMessage').textContent = 'Applied the saved setup and material.'
   $('setupMessage').hidden = false

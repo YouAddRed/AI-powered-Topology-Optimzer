@@ -61,6 +61,11 @@ function traceContacts(m,fill) {
 function designGrid(c,stl) {
   const grid=stl?voxelize(stl,c.resolution,c.largeGrid):rectangular(c.dimensions,c.resolution,c.largeGrid)
   grid.total=checkConnected(grid)
+  if(c.interfaces!==undefined) {
+    if(!stl || !Array.isArray(c.interfaces) || !c.interfaces.length)
+      throw Error('Select mating faces on an imported STL.')
+    grid.interfaces=interfacePlan(stl.mesh ??= sourceSTL(stl),grid,c.interfaces)
+  }
   return grid
 }
 
@@ -107,19 +112,29 @@ function presetForce(c) {
   return {face:c.face,u:c.u,v:c.v,vector,...c.points?.load}
 }
 
-function paintWeights({lo,hi},quarter) {
-  // A full face has unit weight at each corner. Each covered square contributes 4/64.
-  const w=[0,0,0,0]
+function* faceSquares(paint,quarter) {
+  if(!paint) {
+    yield [.5,.5,1]
+    return
+  }
+  const {lo,hi}=paint
   for(let t=0;t<64;t++) {
     const bits=t<32?lo:hi
     if(!(bits & (1<<(t%32)))) continue
-    let u=((t&7)+.5)/8, v=((t>>3)+.5)/8, area=1/16
+    let u=((t&7)+.5)/8, v=((t>>3)+.5)/8
     if(quarter!==undefined) {
       u=2*u-(quarter&1)
       v=2*v-(quarter>>1)
       if(u<0 || v<0 || u>1 || v>1) continue
-      area*=4
     }
+    yield [u,v,quarter===undefined?1/8:1/4]
+  }
+}
+
+function paintWeights(paint,quarter) {
+  const w=[0,0,0,0]
+  for(const [u,v,width] of faceSquares(paint,quarter)) {
+    const area=4*width*width
     w[0]+=(1-u)*(1-v)*area
     w[1]+=u*(1-v)*area
     w[2]+=(1-u)*v*area
@@ -128,18 +143,74 @@ function paintWeights({lo,hi},quarter) {
   return w
 }
 
+function torqueForces({nx,ny,nz,pitch},faces,center,d,moment) {
+  const a=(d+1)%3,b=(d+2)%3, stride=[1,nx+1,(nx+1)*(ny+1)]
+  const f=new Float64Array(3*stride[2]*(nz+1))
+  let polar=0
+  const gauss=[-1/Math.sqrt(12),1/Math.sqrt(12)]
+  for(const {pos,high,paint,quarter} of faces) {
+    const base=pos[0]+pos[1]*stride[1]+pos[2]*stride[2]+high*stride[d]
+    for(const [x,y,width] of faceSquares(paint,quarter))
+      for(const i of gauss) for(const j of gauss) {
+        const u=x+i*width,v=y+j*width,area=width*width/4
+        const ra=pos[a]-center[a]+u,rb=pos[b]-center[b]+v
+        polar+=area*(ra*ra+rb*rb)
+        for(let k=0;k<4;k++) {
+          const node=base+(k&1)*stride[a]+(k>>1)*stride[b]
+          const weight=area*(k&1?u:1-u)*(k>>1?v:1-v)
+          f[3*node+a]-=rb*weight
+          f[3*node+b]+=ra*weight
+        }
+      }
+  }
+  const scale=moment/(pitch*polar)
+  if(!Number.isFinite(scale) || !scale) return
+  for(let k=0;k<f.length;k++) f[k]*=scale
+  return f
+}
+
+function mirrorCells(grid,space,keep,axis) {
+  const {nx,ny,nz}=grid, active=space?.active ?? grid.active
+  const count=[nx,ny,nz][axis], stride=[1,nx,nx*ny][axis]
+  const pairs=new Int32Array(active.length)
+  for(let i=0;i<active.length;i++) {
+    const j=i+stride*(count-1-2*(Math.floor(i/stride)%count))
+    if(active[i]!==active[j] || space?.empty[i]!==space?.empty[j])
+      throw Error('The stock and clearances must be symmetric about this plane. Check the original part and keep-empty regions.')
+    if(keep[i]) keep[j]=1
+    pairs[i]=j
+  }
+  return {axis,pairs}
+}
+
+function matchDensity(values,{pairs}) {
+  for(let i=0;i<values.length;i++) if(i<pairs[i])
+    values[i]=values[pairs[i]]=(values[i]+values[pairs[i]])/2
+  return values
+}
+
 function applyContacts(grid,c,sourcePads) {
+  if(c.transverse) {
+    validateTransverse(c.E,c.nu,c.transverse)
+    if(!Object.hasOwn(buildAxes,c.build?.direction) || axisOf(c.build.direction)!==c.transverse.axis)
+      throw Error('Choose the print direction that matches your layer properties.')
+  }
   const {nx,ny,nz,active,total}=grid, dims=[nx,ny,nz], stride=[1,nx,nx*ny]
   const keep=new Uint8Array(active.length), fixed=new Set(), pads=[]
   const sy=nx+1,sz=sy*(ny+1), nodes=sz*(nz+1)
   const supports=c.points?.supports||[]
+  if(!sourcePads && grid.interfaces) keep.set(grid.interfaces.mask)
   const targets=c.loads||[presetForce(c)]
   const loads=targets.map(({vector},index)=>({
     index,vector, magnitude:Math.hypot(...vector), weights:new Map(),center:[0,0,0],count:0
   }))
 
-  function addFace(i,pos,d,high,load,paint,corners=paint && paintWeights(paint)){
+  const {pressureMPa=0,torqueNmm=0}=c
+  const surfaceFaces=pressureMPa!==0 || torqueNmm!==0 ? [] : null
+  function addFace(i,pos,d,high,load,paint,corners=paint && paintWeights(paint),quarter){
     const a=(d+1)%3,b=(d+2)%3
+    if(surfaceFaces && load?.index===0)
+      surfaceFaces.push({pos,d,high:Number(high),paint,quarter})
     for(let j=0;j<4;j++){
       const r=pos.slice()
       r[d]+=high?1:0
@@ -155,7 +226,7 @@ function applyContacts(grid,c,sourcePads) {
     }
     const center=pos.map((v,k)=>v+(k===d?Number(high):.5))
     const pad={center,d,clamped:!load,code:6*i+2*d+Number(high)}
-    if(load) Object.assign(pad,{loadIndex:load.index},paint)
+    if(load) Object.assign(pad,{loadIndex:load.index},sourcePads?undefined:paint)
     pads.push(pad)
     keep[i]=1
   }
@@ -201,7 +272,7 @@ function applyContacts(grid,c,sourcePads) {
       const i=pos[0]+nx*(pos[1]+ny*pos[2]), step=high?1:-1
       if(!active[i] || (pos[d]+step>=0 && pos[d]+step<dims[d] && active[i+step*stride[d]]))
         throw Error('A contact is missing on the finer grid. Check the supports and forces.')
-      addFace(i,pos,d,high,loads[loadIndex],undefined,corners)
+      addFace(i,pos,d,high,loads[loadIndex],corners && pad,corners,q)
     }
   } else for(const point of supports) addPatch(point)
   let left=0,right=nx-1,front=0,back=ny-1,base=0
@@ -287,6 +358,17 @@ function applyContacts(grid,c,sourcePads) {
     try {space=reserveRegions(grid,keep,c.regions)}
     catch(error) {issue=error.message}
   }
+  let mirror
+  if(c.symmetry && !sourcePads && !issue) {
+    const axis=['X','Y','Z'].indexOf(c.symmetry)
+    if(axis<0) issue='Choose X, Y or Z for symmetry.'
+    else if(c.build?.layerFilter && axis===axisOf(c.build.direction))
+      issue='The layer filter works in one direction. Choose a different symmetry axis or turn off layer shaping.'
+    else {
+      try {mirror=mirrorCells(grid,space,keep,axis)}
+      catch(error) {issue=error.message}
+    }
+  }
   const maxPercent=space?.maxPercent ?? 80
   const pinned=keep.reduce((a,b)=>a+b)
   if(!issue && (!fixed.size || !loads.length)) issue='Set a force and at least one fixed support on the model.'
@@ -326,7 +408,48 @@ function applyContacts(grid,c,sourcePads) {
         vector.map((v,i)=>v*Math.cos(radians)+sign*tangent[i]*scale))
     }
   }
-  return {...grid,...space,element:c.element,issue:issue || goalIssue,goalIssue,keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,separate,extraCases,E:c.E,nu:c.nu}
+  if(!issue && surfaceFaces) {
+    const {d,pos,high}=surfaceFaces[0],sign=high?1:-1
+    const axis=value=>(value<0?'-':'+')+'XYZ'[d]
+    const areaMM2=loads[0].count*grid.pitch**2
+    if(!Number.isFinite(pressureMPa) || pressureMPa<0 || !Number.isFinite(torqueNmm))
+      issue='Enter a nonnegative pressure in MPa and a signed torque in N·mm.'
+    else if(surfaceFaces.some(p=>p.d!==d || p.high!==high || p.pos[d]!==pos[d]))
+      issue='Pressure and torque need a flat F1 patch. Select exposed faces on one plane facing the same direction.'
+    else if(!(areaMM2>0 && Number.isFinite(areaMM2)))
+      issue='Pressure and torque need a nonzero contact area on F1.'
+    if(!issue && pressureMPa) {
+      const vector=[0,0,0],magnitude=pressureMPa*areaMM2
+      vector[d]=-sign*magnitude
+      if(!(magnitude>0 && Number.isFinite(magnitude))) issue='Check the pressure and F1 area.'
+      else {
+        const f=new Float64Array(3*nodes)
+        distribute(loads[0],vector,f)
+        forces.push(f)
+        extraCases.push({label:'Pressure '+pressureMPa+' MPa '+axis(-sign),pressureMPa,areaMM2,vector,magnitude})
+      }
+    }
+    if(!issue && torqueNmm) {
+      const momentNmm=[0,0,0]
+      momentNmm[d]=sign*torqueNmm
+      const f=torqueForces(grid,surfaceFaces,loads[0].center,d,momentNmm[d])
+      if(!f) issue='Check the torque and the size of the F1 patch.'
+      else {
+        forces.push(f)
+        extraCases.push({label:'Torque '+Math.abs(torqueNmm)+' N·mm about '+axis(momentNmm[d]),
+          torqueNmm,areaMM2,vector:[0,0,0],momentNmm})
+      }
+    }
+  }
+  const weight=c.gravity ? cellWeight(c,grid.pitch) : undefined
+  if(weight) {
+    extraCases.push({label:'Self-weight '+c.gravity,gravity:c.gravity})
+    forces.push(new Float64Array(3*nodes))
+  }
+  const model={...grid,...space,element:c.element,transverse:c.transverse,issue:issue || goalIssue,goalIssue,
+    keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,separate,extraCases,weight,mirror,E:c.E,nu:c.nu}
+  if(weight) model.forces=caseForces(model,model.fill || model.active)
+  return model
 }
 
 function searchMaterial(c) {
@@ -357,8 +480,17 @@ function patchMotion(load,u) {
   return motion/(4*load.count*load.magnitude)
 }
 
-function solvedCase(m,k,solved,u) {
+function solvedCase(m,k,solved,u,fill) {
   const extra=m.extraCases?.[k-(m.separate ? m.loads.length : 1)]
+  if(extra?.gravity) return weightResult(m,fill,solved,u,extra)
+  if(extra?.pressureMPa || extra?.torqueNmm) {
+    let deflection=0
+    for(const node of m.loads[0].weights.keys())
+      deflection=Math.max(deflection,Math.hypot(u[3*node],u[3*node+1],u[3*node+2]))
+    const result={...solved,...extra,motions:[deflection],deflection}
+    if(extra.torqueNmm) result.rotationRad=solved.compliance/extra.torqueNmm
+    return result
+  }
   const motions=extra ? [solved.compliance/extra.magnitude] :
     m.separate ? [patchMotion(m.loads[k],u)] : m.loads.map(load=>patchMotion(load,u))
   const result={...solved,motions,deflection:Math.max(...motions.map(Math.abs))}
@@ -373,46 +505,52 @@ function filterTable(m,radius) {
     const w=radius-Math.hypot(x,y,z)
     if(w>0) offsets.push([x,y,z,w])
   }
-  const rows=new Int32Array(n+1),col=new Int32Array(n*offsets.length),val=new Float32Array(col.length)
+  const shift=Int32Array.from(offsets,([x,y,z])=>x+nx*(y+ny*z))
+  const weights=Float32Array.from(offsets,o=>o[3])
+  const rows=new Int32Array(n+1), sums=new Float64Array(n)
+  const Index=offsets.length<=256 ? Uint8Array : Uint16Array
+  const neighbors=new Index(n*offsets.length)
   let t=0
   for(let i=0;i<n;i++){
     rows[i]=t
     if(!active[i] || keep[i]) continue
     const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
     let sum=0
-    for(const [a,b,c,w] of offsets) {
+    for(let k=0;k<offsets.length;k++) {
+      const [a,b,c,w]=offsets[k]
       if(x+a<0||x+a>=nx||y+b<0||y+b>=ny||z+c<0||z+c>=nz) continue
-      const j=i+a+nx*(b+ny*c)
-      if(!active[j]) continue
-      col[t]=j;val[t++]=w;sum+=w
+      if(!active[i+shift[k]]) continue
+      neighbors[t++]=k
+      sum+=w
     }
-    for(let k=rows[i];k<t;k++) val[k]/=sum
+    sums[i]=sum
   }
   rows[n]=t
-  return {rows,col,val}
+  return {rows,neighbors,shift,weights,sums}
 }
 
 // Sensitivity filtering and a move-limited optimality criteria update at fixed volume.
 function update(m,filter,rho,energy,target,layers,printed) {
-  const {rows,col,val}=filter, {active,keep}=m
+  const {rows,neighbors,shift,weights,sums}=filter, {active,keep}=m
   const next=new Float64Array(rho.length), factor=new Float64Array(rho.length)
   const work=layers && layers.backward(rho,printed,Float64Array.from(energy,(e,i)=>printed[i]**2*e))
   const volume=layers && layers.backward(rho,printed,new Float64Array(rho.length).fill(1))
   const trial=layers && new Float64Array(rho.length)
+  const cube=layers ? null : Float64Array.from(rho,v=>v**3)
   let high=0
   for(let i=0;i<rho.length;i++) if(active[i] && !keep[i]){
     let sum=0, mass=layers ? 0 : 1
     for(let k=rows[i];k<rows[i+1];k++) {
-      const j=col[k]
+      const offset=neighbors[k],j=i+shift[offset],w=Math.fround(weights[offset]/sums[i])
       if(layers) {
-        sum+=val[k]*rho[j]*work[j]
-        mass+=val[k]*volume[j]
-      } else sum+=val[k]*rho[j]**3*energy[j]
+        sum+=w*rho[j]*work[j]
+        mass+=w*volume[j]
+      } else sum+=w*cube[j]*energy[j]
     }
     factor[i]=mass ? Math.sqrt(Math.max(0,sum*rho[i]/mass)) : 0
     high=Math.max(high,factor[i])
   }
-  if(layers) {
+  if(layers || m.weight) {
     // A capped cell can have zero gradient now but become useful when its support grows.
     high=high || 1
     for(let i=0;i<factor.length;i++) factor[i]=Math.max(factor[i],high*1e-9)
@@ -440,7 +578,7 @@ function supportTrial(m,density,direction,angle) {
   return layerFilter(m,{direction,angle}).project(density,density.slice(),true)
 }
 
-function wallReinforcement(m,mesh,wall,{rows,col,val}) {
+function wallReinforcement(m,mesh,wall,{rows,neighbors,shift,weights,sums}) {
   const {indices,positions}=mesh, {nx,ny,pitch}=m
   const marks=new Uint8Array(indices.length/3)
   wallCheck(mesh,wall,marks)
@@ -454,7 +592,10 @@ function wallReinforcement(m,mesh,wall,{rows,col,val}) {
   const weight=new Float32Array(thin.length)
   for(let i=0;i<weight.length;i++) {
     let sum=0
-    for(let j=rows[i];j<rows[i+1];j++) sum+=val[j]*thin[col[j]]
+    for(let j=rows[i];j<rows[i+1];j++) {
+      const offset=neighbors[j]
+      sum+=Math.fround(weights[offset]/sums[i])*thin[i+shift[offset]]
+    }
     weight[i]=Math.sqrt(sum)
   }
   return weight
@@ -573,7 +714,11 @@ function optimize(m,c,report=()=>{},offer=false) {
     try {
       start=coarseSearch(m,c,target,Math.floor(c.iterations/2),(step,expand)=>{
         history.push(step.compliance)
-        if(checkpoints.has(step.iter)) frames.push({iter:step.iter,values:Uint8Array.from(expand(),d=>Math.round(d*255))})
+        if(checkpoints.has(step.iter)) {
+          const frame=expand()
+          if(m.mirror) matchDensity(frame,m.mirror)
+          frames.push({iter:step.iter,values:Uint8Array.from(frame,d=>Math.round(d*255))})
+        }
         report(step)
       })
       coarseSteps=history.length
@@ -591,7 +736,8 @@ function optimize(m,c,report=()=>{},offer=false) {
   const layers=c.build?.layerFilter===true ? layerFilter(m,c.build) : null
   const reachable=layers ? layers.project(m.active).reduce((a,b)=>a+b,0) : m.available ?? m.total
   const initial=Math.min(1,(target-m.pinned)/(reachable-m.pinned))
-  const region=c.resolution>=48 ? mirrorRegion(m,layers?.axis) : null
+  const region=c.resolution>=48 && !m.weight ? mirrorRegion(m,layers?.axis) : null
+  if(start && m.mirror) matchDensity(start,m.mirror)
   let blueprint=start ? fitSeed(m,start,target,layers,region) : Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*initial)
   let rho=layers ? layers.project(blueprint) : blueprint
   const searchCells=(m.available ?? m.total)/(region?.copies ?? 1)
@@ -599,7 +745,7 @@ function optimize(m,c,report=()=>{},offer=false) {
   function evaluate(frac,final,phase){
     // A small stiffness floor keeps the search connected. Remove it for the reconstructed solids.
     const part=final ? null : region
-    const solver=part ? part.fe : fe, forces=part ? part.forces : m.forces
+    const solver=part ? part.fe : fe, forces=part ? part.forces : m.weight ? caseForces(m,frac) : m.forces
     const copies=part ? part.copies : 1
     const values=part ? stiffness.subarray(0,part.source.length) : stiffness
     for(let i=0;i<values.length;i++) {
@@ -620,18 +766,20 @@ function optimize(m,c,report=()=>{},offer=false) {
       compliance+=solved.compliance*copies
       residual=Math.max(residual,solved.residual*Math.sqrt(copies))
       const e=solver.energies(displacement)
+      if(m.weight && !final && k===forces.length-1) weightSensitivity(m,frac,displacement,e)
       for(let i=0;i<n;i++) energy[i]+=e[part ? part.fold[i] : i]
       if(final) {
-        cases.push(solvedCase(m,k,solved,u[k]))
+        cases.push(solvedCase(m,k,solved,u[k],frac))
       }
     }
     return {compliance,residual,cases}
   }
   function redistribute(raw,density,work,amount) {
+    if(m.mirror) matchDensity(work,m.mirror)
     const next=update(m,filter,raw,work,amount,layers,density)
     // Mirrored filter rows sum in opposite orders. Keep the two sides identical.
     if(region) for(let i=0;i<n;i++) next[i]=next[region.source[region.fold[i]]]
-    return next
+    return m.mirror ? matchDensity(next,m.mirror) : next
   }
   let stable=0
   for(let iter=coarseSteps+1;iter<=c.iterations;iter++){
@@ -721,6 +869,7 @@ function optimize(m,c,report=()=>{},offer=false) {
   function testShape(curve,density,fraction,base,trial) {
     const target=base?.target ?? fraction
     try {
+      if(m.mirror && trial) density=matchDensity(density.slice(),m.mirror)
       if(layers && trial) {
         const cap=trial.rib?.expand ? layerFilter(ribDomain(m,density),c.build) : layers
         density=cap.project(density)
@@ -792,15 +941,15 @@ function optimize(m,c,report=()=>{},offer=false) {
       report({stage:'refine',variant})
       const {score,work,fill,density}=best
       const mean=score.compliance/(score.volumeFraction*m.total)
-      const {rows,col,val}=filter
+      const {rows,neighbors,shift,weights,sums}=filter
       const adjusted=density.slice()
       for(let i=0;i<n;i++) if(m.active[i] && !m.keep[i]){
         let sum=0, mass=0, average=0
         for(let j=rows[i];j<rows[i+1];j++){
-          const k=col[j]
-          sum+=val[j]*work[k]
-          mass+=val[j]*fill[k]
-          average+=val[j]*density[k]
+          const offset=neighbors[j],k=i+shift[offset],w=Math.fround(weights[offset]/sums[i])
+          sum+=w*work[k]
+          mass+=w*fill[k]
+          average+=w*density[k]
         }
         if(variant==='smooth') adjusted[i]=.7*density[i]+.3*average
         else if(mass>0) adjusted[i]=clamp(density[i]+.18*(sum-mean*mass)/(sum+mean*mass),.01,1)

@@ -68,10 +68,21 @@ function loadStudyData(data) {
     check('yieldStrength',c.yieldMPa)
   }
   if (c.settle!==undefined && typeof c.settle!=='boolean') invalid('Invalid stop rule.')
+  if (c.symmetry!==undefined && !['X','Y','Z'].includes(c.symmetry)) invalid('Invalid symmetry axis.')
   if (c.coarseStart!==undefined && typeof c.coarseStart!=='boolean') invalid('Invalid starting grid.')
   if (!Number.isSafeInteger(Math.round(c.patch*100)) || Math.abs(c.patch*100-Math.round(c.patch*100))>1e-8) invalid('Check the contact diameter.')
   check('patch',Math.round(c.patch*100))
   const build = c.build ?? {...buildDefaults}
+  for (const id of ['pressureMPa','torqueNmm']) if (c[id]!==undefined) {
+    if (!Number.isFinite(c[id])) invalid('Check pressure and torque.')
+    check(id,c[id])
+  }
+  if (c.transverse!==undefined) {
+    if (!c.transverse || c.yieldMPa!==undefined || c.transverse.axis!==axisOf(build.direction || ''))
+      invalid('Check the layer direction and material model.')
+    for (const id of ['E3','nu13','G13']) check(id,c.transverse[id])
+    validateTransverse(c.E,c.nu,c.transverse)
+  }
   if ((c.separate!==undefined && typeof c.separate!=='boolean') ||
       (c.sweep!==undefined && ![0,5,10,15].includes(c.sweep))) invalid('Check the load cases.')
   for (const id of layerStrengths) if (c[id]!==undefined) {
@@ -86,6 +97,12 @@ function loadStudyData(data) {
   check('wall',build.wall)
   if (![build.angle,build.wall].every(Number.isFinite) || typeof build.stand!=='boolean') invalid('Check print settings.')
   const filament = build.filament
+  if (c.densityGPerCM3!==undefined) {
+    if (filament || !Number.isFinite(c.densityGPerCM3)) invalid('Check the solid density.')
+    check('filamentDensity',c.densityGPerCM3)
+  }
+  if (c.gravity!==undefined && (!Object.hasOwn(buildAxes,c.gravity) || !solidDensity(c)))
+    invalid('Check the gravity direction and solid density.')
   if ((build.robust!==undefined && typeof build.robust!=='boolean') || (build.robust && build.requireWalls!==true))
     invalid('Check the wall sampling rule.')
   if (filament) {

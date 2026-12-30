@@ -37,7 +37,7 @@ function supportReactions(m,fill,solutions) {
   const {nx,ny,nz,pitch,E,nu,active,element}=m
   const {patches,owner}=fixedPatches(m,solutions.length)
   const sy=nx+1,sz=sy*(ny+1)
-  const {K}=brickMatrix(pitch,E,nu,element)
+  const {K}=brickMatrix(pitch,E,nu,element,m.transverse)
   const shift=[0,1,sy,sy+1,sz,sz+1,sz+sy,sz+sy+1]
   const dof=Int32Array.from({length:24},(_,i)=>3*shift[Math.floor(i/3)]+i%3)
   let total=0
@@ -51,6 +51,12 @@ function supportReactions(m,fill,solutions) {
         if(i<0 || i>=nx || j<0 || j>=ny || l<0 || l>=nz) continue
         const cell=i+nx*(j+ny*l)
         if(!active[cell] || !fill[cell]) continue
+        if(m.weight && k===solutions.length-1) {
+          const share=fill[cell]*m.weight.perCellN/8
+          if(m.weight.axis===0) fx-=share
+          if(m.weight.axis===1) fy-=share
+          if(m.weight.axis===2) fz-=share
+        }
         const base=3*(node-shift[a])
         for(let b=0;b<24;b++) {
           const v=fill[cell]*u[base+dof[b]],row=72*a+b

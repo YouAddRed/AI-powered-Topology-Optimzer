@@ -14,9 +14,23 @@ function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') 
   return verifyOnGrid(model,config,grid,energy,progress,method)
 }
 
+function compareLayerAxes(model,config,fill,progress=()=>{}) {
+  const active=Uint8Array.from(fill,v=>Number(v>0))
+  const total=checkConnected({...model,active})
+  return [...'XYZ'].map((name,axis)=>{
+    const m={...model,active,fill,total,transverse:{...model.transverse,axis}}
+    progress({name})
+    const {summary}=solveMeasured(model,config,m,p=>progress({name,...p}),'design')
+    const {movement,limitMet,compliance,residual,layerStress,maxVonMisesMPa}=summary
+    return {axis:name,movement,limitMet,compliance,residual,maxVonMisesMPa,
+      tensionMPa:layerStress.tensionMPa[axis],shearMPa:layerStress.shearMPa[axis]}
+  })
+}
+
 function solveMeasured(model,config,m,progress,method) {
   const adaptive=method==='adaptive'
   const {nx,ny,nz,pitch,fill}=m
+  if(m.weight) m={...m,forces:caseForces(m,fill)}
   const recovery=adaptive && new GridFields(m,m.fixed)
   const plan=adaptive && refinementPlan(model,m,recovery,progress)
   const matrix=adaptive && adaptiveMatrix(m,plan.split)
@@ -34,9 +48,10 @@ function solveMeasured(model,config,m,progress,method) {
     solutions.push(u)
     const e=cells.energies(u)
     for(let i=0;i<work.length;i++) work[i]+=e[i]*fill[i]
-    return solvedCase(m,k,solved,u)
+    return solvedCase(m,k,solved,u,fill)
   })
-  const fields=cells.fields(solutions,fill,work)
+  const layerStress=m.transverse ? {} : undefined
+  const fields=cells.fields(solutions,fill,work,layerStress)
   const movement=Math.max(...cases.map(c=>c.deflection))
   const summary={
     method,grid:[nx,ny,nz],cellSizeMM:pitch,activeCells:m.total,
@@ -50,6 +65,7 @@ function solveMeasured(model,config,m,progress,method) {
     summary.refinedParents=plan.refined
     summary.coarseParents=plan.coarse
   }
+  if(layerStress) summary.layerStress=layerStress
   if(!(Math.abs(2*summary.energyNmm/summary.compliance-1)<1e-4))
     throw Error('Internal energy and external work disagree. Try a finer design grid.')
   if(config.goal==='movement') summary.limitMet=movement<=config.limit
@@ -58,6 +74,14 @@ function solveMeasured(model,config,m,progress,method) {
 
 function analyzeTrim(model,config,mesh,volume,original,progress=()=>{}) {
   const fill=meshFill(model,mesh,volume,true)
+  if (model.interfaces) {
+    if (mesh.interfaces?.length!==model.interfaces.patches.length)
+      throw Error('The mating face check is incomplete.')
+    if (model.empty && fill.some((v,i)=>model.empty[i] && v>1e-7))
+      throw Error('Restoring a mating face would fill a reserved clearance.')
+    if (config.goal==='volume' && volume>config.fraction*model.total*model.pitch**3*(1+1e-6))
+      throw Error('Restoring the mating faces would exceed your material budget. Try a finer grid or more material.')
+  }
   const contacts=traceContacts(model,fill)
   // Keep the original load weights and constraints. Expanded ribs can leave
   // material in cells outside the imported part's center-sampled mask.
@@ -65,8 +89,12 @@ function analyzeTrim(model,config,mesh,volume,original,progress=()=>{}) {
   const measured={...model,active,fill,total:contacts.cells}
   const {summary}=solveMeasured(model,config,measured,progress,'design')
   const removedMM3=Math.max(0,original.volume-volume)
-  const density=config.build?.filament?.densityGPerCM3
+  const density=config.build?.filament?.densityGPerCM3 ?? config.densityGPerCM3
   const trim={...summary,contacts,originalMovement:original.movement,removedMM3}
+  if(mesh.interfaces) {
+    trim.interfaces=mesh.interfaces
+    trim.addedMM3=Math.max(0,volume-original.volume)
+  }
   if(density) {
     trim.massG=volume*density/1000
     trim.removedG=removedMM3*density/1000

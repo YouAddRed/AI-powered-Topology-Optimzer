@@ -1,8 +1,34 @@
 'use strict'
 
+function validateTransverse(E,nu,transverse) {
+  if(transverse!=null) transverseLaw(E,nu,transverse)
+  return transverse
+}
+
+function transverseLaw(E,nu,{axis,E3,nu13,G13}) {
+  if(![0,1,2].includes(axis)) throw Error('Choose an X, Y or Z print axis for the material.')
+  if(![E,nu,E3,nu13,G13].every(Number.isFinite) || E<=0 || E3<=0 || G13<=0)
+    throw Error('Enter finite material values and positive elastic and shear moduli.')
+  const nu31=nu13*(E3/E), d=1-nu-2*nu13*nu31
+  const G12=E/(2*(1+nu)), C11=E/(2*d)+G12, C12=E/(2*d)-G12
+  const C13=nu31*E/d, C33=(1-nu)*E3/d
+  if(!(nu>-1 && d>0 && C11>Math.abs(C12) && C33>0 && C11+C12>2*C13*(C13/C33)
+    && [C11,C13,C33].every(Number.isFinite)))
+    throw Error('Unstable material. Check the Poisson ratios and the through-layer modulus.')
+  const C=[[C11,C12,C12],[C12,C11,C12],[C12,C12,C11]]
+  const G=[[0,G12,G12],[G12,0,G12],[G12,G12,0]]
+  C[axis][axis]=C33
+  for(let i=0;i<3;i++) if(i!==axis) {
+    C[i][axis]=C[axis][i]=C13
+    G[i][axis]=G[axis][i]=G13
+  }
+  return {C,G}
+}
+
 // Corner bits select x, y and z. Coordinates are mm, forces N and E in N/mm².
-function brickMatrix(h, E, nu, element) {
-  const mu=E/(2*(1+nu)), lambda=2*mu*nu/(1-2*nu)
+function brickMatrix(h, E, nu, element, transverse) {
+  const law=transverse==null ? null : transverseLaw(E,nu,transverse)
+  const mu=E/(2*(1+nu)), lambda=law ? 0 : 2*mu*nu/(1-2*nu)
   const size=element==='incompatible'?33:24
   const stiffness=new Float64Array(size*size)
   const sign=(i,d)=>((i>>d)&1)*2-1
@@ -21,11 +47,18 @@ function brickMatrix(h, E, nu, element) {
     gradients.push(grad)
     for(let a=0;a<size;a++) for(let b=0;b<size;b++){
       const u=grad[(a/3)|0], v=grad[(b/3)|0], i=a%3, j=b%3
+      if(law) {
+        const {C,G}=law
+        let shear=G[i][j]*u[j]*v[i]
+        if(i===j) for(let d=0;d<3;d++) shear+=G[i][d]*u[d]*v[d]
+        stiffness[a*size+b]+=h**3/8*(C[i][j]*u[i]*v[j]+shear)
+        continue
+      }
       const dot=u[0]*v[0]+u[1]*v[1]+u[2]*v[2]
       stiffness[a*size+b]+=h**3/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot:0)))
     }
   }
-  if(size===24) return {K:stiffness,gradients,mu,lambda}
+  if(size===24) return {K:stiffness,gradients,mu,lambda,law}
   const modes=[]
   for(let i=24;i<size;i++) {
     const row=stiffness.subarray(i*size,i*size+24)
@@ -37,7 +70,7 @@ function brickMatrix(h, E, nu, element) {
     for(let i=0;i<modes.length;i++) value+=stiffness[a*size+24+i]*modes[i][b]
     K[a*24+b]=K[b*24+a]=value
   }
-  return {K,gradients,mu,lambda,modes}
+  return {K,gradients,mu,lambda,modes,law}
 }
 
 function dot(a,b) {
@@ -161,9 +194,10 @@ class BlockSolver {
 
 // Recover energy and peak fields on the measurement grid from expanded displacements.
 class GridFields {
-  constructor({nx,ny,nz,pitch,E,nu,active,element},fixed) {
+  constructor({nx,ny,nz,pitch,E,nu,active,element,transverse},fixed) {
     const sy=nx+1, sz=sy*(ny+1)
-    const {K,gradients,mu,lambda,modes}=brickMatrix(pitch,E,nu,element)
+    const {K,gradients,mu,lambda,modes,law}=brickMatrix(pitch,E,nu,element,transverse)
+    this.law=law
     this.modes=modes
     this.local=K
     this.gradients=gradients
@@ -189,6 +223,14 @@ class GridFields {
 
   fields(solutions,fill,work,out) {
     const tension=out && [0,0,0], shear2=out && [0,0,0]
+    function traction(sx,sy,sz,xy2,xz2,yz2) {
+      tension[0]=Math.max(tension[0],sx)
+      tension[1]=Math.max(tension[1],sy)
+      tension[2]=Math.max(tension[2],sz)
+      shear2[0]=Math.max(shear2[0],xy2+xz2)
+      shear2[1]=Math.max(shear2[1],xy2+yz2)
+      shear2[2]=Math.max(shear2[2],xz2+yz2)
+    }
     const stress=new Float32Array(fill.length), strain=new Float32Array(fill.length)
     const energy=Float32Array.from(work,v=>Math.max(0,.5*v))
     const v=new Float64Array(3*this.gradients[0].length)
@@ -207,19 +249,22 @@ class GridFields {
             yz+=(y*g[2]+z*g[1])*.5
           }
           const mean=(xx+yy+zz)/3
-          if(out) {
-            // Each column of the stress tensor is the traction on one coordinate plane.
+          if(this.law) {
+            const {C,G}=this.law
+            const sx=C[0][0]*xx+C[0][1]*yy+C[0][2]*zz
+            const sy=C[1][0]*xx+C[1][1]*yy+C[1][2]*zz
+            const sz=C[2][0]*xx+C[2][1]*yy+C[2][2]*zz
+            const txy2=(2*G[0][1]*xy)**2,txz2=(2*G[0][2]*xz)**2,tyz2=(2*G[1][2]*yz)**2
+            const mises2=((sx-sy)**2+(sy-sz)**2+(sz-sx)**2)/2+3*(txy2+txz2+tyz2)
+            peakStress=Math.max(peakStress,Math.sqrt(mises2))
+            if(out) traction(sx,sy,sz,txy2,txz2,tyz2)
+          } else if(out) {
             const normal=3*this.lambda*mean, scale=2*this.mu
-            tension[0]=Math.max(tension[0],normal+scale*xx)
-            tension[1]=Math.max(tension[1],normal+scale*yy)
-            tension[2]=Math.max(tension[2],normal+scale*zz)
-            shear2[0]=Math.max(shear2[0],xy*xy+xz*xz)
-            shear2[1]=Math.max(shear2[1],xy*xy+yz*yz)
-            shear2[2]=Math.max(shear2[2],xz*xz+yz*yz)
+            traction(normal+scale*xx,normal+scale*yy,normal+scale*zz,xy*xy,xz*xz,yz*yz)
           }
           xx-=mean; yy-=mean; zz-=mean
           const norm2=xx*xx+yy*yy+zz*zz+2*(xy*xy+xz*xz+yz*yz)
-          peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
+          if(!this.law) peakStress=Math.max(peakStress,this.mu*Math.sqrt(6*norm2))
           // Extreme eigenvalues of the symmetric strain tensor, shifted by its mean.
           const p=Math.sqrt(norm2/6)
           const det=xx*yy*zz+2*xy*xz*yz-xx*yz*yz-yy*xz*xz-zz*xy*xy
@@ -234,7 +279,7 @@ class GridFields {
     }
     if(out) {
       out.tensionMPa=tension
-      out.shearMPa=shear2.map(value=>2*this.mu*Math.sqrt(value))
+      out.shearMPa=this.law ? shear2.map(Math.sqrt) : shear2.map(value=>2*this.mu*Math.sqrt(value))
     }
     return {energy,stress,strain}
   }

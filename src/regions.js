@@ -49,6 +49,7 @@ function reserveRegions(grid,keep,regions) {
   const reserved={solid:0,empty:0,cut:0}
   for(let i=0;i<stock.length;i++) {
     if(empty[i]) {
+      if(grid.interfaces?.mask[i]) throw Error('An empty region cuts into a mating face. Adjust its backing or the empty region.')
       if(solid[i]) throw Error('Keep solid and keep empty overlap on this grid. Adjust the regions or use a finer grid.')
       if(keep[i]) throw Error('An empty region cuts into a contact or the fixed base. Move it away from the support or load.')
       reserved.empty++
