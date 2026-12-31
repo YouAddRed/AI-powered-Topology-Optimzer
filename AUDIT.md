@@ -30,6 +30,93 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 | 22 | Available | Mass with density, movement, iteration time estimates and early stopping. |
 | 23 | Available | The example and guide explain the metrics and limitations. |
 
+### Adaptive cell placement
+
+**Keep the current adaptive check.** Both candidates reduced the worst movement error by 10.83%. We required at least 20% at the same element budget. That meant an error of 0.66243% or less. The best candidate reached 0.73840%. Neither candidate changes the optimizer, exported part or 64,000 starting-cell limit.
+
+We froze the two finished shapes from [4a7eefd](https://github.com/YouAddRed/forma-topology/tree/4a7eefd) and added a thin rib in two positions. Each full reference uses half the original cell width. All methods use identical occupied fractions, loads and supports within each case. The reference is a finer numerical estimate. No physical test was performed.
+
+| Difference from full grid | Current | One layer | Two layers |
+|---|---:|---:|---:|
+| Saved cantilever | 0.09013% | 0.08520% | 0.08763% |
+| Bridge | 0.00713% | 0.00634% | 0.00634% |
+| Rib | 0.74811% | 0.73840% | 0.73840% |
+| Rib shifted by 1 mm | 0.82804% | 0.72228% | 0.72228% |
+
+Each case has one force direction. Compliance equals the load magnitude times the movement along that direction, so both give the same relative error here. No case worsened by more than 0.1 percentage point.
+
+The current rule estimates how much energy the coarse cells miss. The [trial rule](tests/mesh-priority.cjs) boosts narrow sections, inside corners and the edges of gaps by 50%. It carries 35% of a neighbor's estimate across a touching face per layer, then divides by the extra occupied elements. Both rules keep contact neighborhoods, single-child tips, the 55% allowance and the same 2:1 width change. Both use [constrained midpoints](https://mfem.org/howto/ncmesh/) where finer cells meet coarser ones. Only the test scripts use the trial rule.
+
+#### A half-cell shift changed the answer
+
+The 40 × 12 × 4 mm rib has an 8 mm through hole and two 2 mm ligaments. We fixed one end and applied 10 N to a 2 × 2 mm patch, 3 mm off center, at the other end. Translating the part and both contacts together by 1 mm left every full-grid patch stress and the movement unchanged. The shift changed predicted movement by 0.00005394 mm under the current rule and 0.00001088 mm under either trial rule. The worst adaptive case switched from the shifted rib to the aligned one. On both ribs, turning off neighbor propagation after applying the geometry and cost weights selected the same cells as one or two layers.
+
+![Current and experimental cell layouts at the same height on the shifted rib](Mesh-comparison.svg)
+
+We averaged the cell von Mises values on the same 32 occupied cells above the bore, 14 to 18 mm from the clamp. The full reference was 14.82880 MPa. On the shifted rib, the difference fell from 0.32188% to 0.13755%. On the aligned rib, it rose from 0.00079% to 0.03275%. A better movement estimate does not guarantee a better local stress estimate.
+
+#### Full and current adaptive checks
+
+| Case | Grid | Elements | Free displacement components | Movement (mm) | Compliance (N·mm) | Relative residual |
+|---|---|---:|---:|---:|---:|---:|
+| Cantilever | Full | 29,596 | 114,819 | 0.012776999 | 2.5553999 | 9.941e-7 |
+| Cantilever | Current | 18,378 | 64,968 | 0.012765483 | 2.5530966 | 9.942e-7 |
+| Bridge | Full | 61,332 | 207,036 | 0.00073856212 | 0.14771242 | 9.642e-7 |
+| Bridge | Current | 37,511 | 120,519 | 0.00073850948 | 0.14770190 | 9.986e-7 |
+| Rib | Full | 1,712 | 7,245 | 0.067488641 | 0.67488641 | 9.244e-7 |
+| Rib | Current | 1,033 | 4,425 | 0.066983750 | 0.66983750 | 9.395e-7 |
+| Shifted rib | Full | 1,712 | 7,245 | 0.067488641 | 0.67488641 | 9.244e-7 |
+| Shifted rib | Current | 1,061 | 4,500 | 0.066929810 | 0.66929810 | 9.726e-7 |
+
+The support reactions sum to +200 N along Z for the cantilever and bridge, and +10 N for each rib. Their moments about the grid origin in N·mm are approximately (3600, −28800, 0), (4000, −16000, 0), (110, −400, 0) and (120, −400, 0). The 10 N·mm change follows from translating the 10 N load by 1 mm. The mixed grid also passed rigid rotation and constant strain checks with both standard and bending-enhanced elements.
+
+#### What the checks cost
+
+The full check finished sooner on both small ribs. On the larger parts, the current adaptive check took 13.43 s on the cantilever and 11.36 s on the bridge. The timing ranges overlap enough to rule out a clear speed advantage for either new rule. In a separate profile of the current cantilever check, matrix multiplication accounted for about 84% of CPU samples.
+
+We ran Node 24.24.0 on Windows with an Intel i7-1165G7. Each row shows the median and range of five fresh processes after a warm-up. We rotated the order. Time includes mesh integration and contact setup for the two finished shapes. The ribs start with a prepared grid and contacts. All rows include refinement where applicable, solving and field recovery. Planning time includes the provisional solve. Peak memory covers the measurement process. The original optimization runs separately.
+
+| Part | Rule | Elements | Free components | Time (ms) | Plan (ms) | Peak (MiB) |
+|---|---|---:|---:|---:|---:|---:|
+| Cantilever | Full | 29,596 | 114,819 | 21,684 (21,374 to 22,457) | — | 126.7 (125.7 to 127.5) |
+| Cantilever | Current | 18,378 | 64,968 | 13,432 (13,003 to 14,095) | 2,415 | 107.1 (97.8 to 108.0) |
+| Cantilever | One | 18,378 | 67,494 | 13,220 (13,112 to 13,724) | 2,569 | 106.1 (99.1 to 109.4) |
+| Cantilever | Two | 18,378 | 67,359 | 13,395 (13,011 to 13,785) | 2,411 | 98.5 (98.4 to 109.1) |
+| Bridge | Full | 61,332 | 207,036 | 17,452 (17,147 to 17,921) | — | 190.0 (188.5 to 191.5) |
+| Bridge | Current | 37,511 | 120,519 | 11,364 (11,138 to 11,602) | 1,376 | 137.4 (136.6 to 145.9) |
+| Bridge | One | 37,510 | 122,841 | 11,530 (11,374 to 11,786) | 1,411 | 144.9 (137.2 to 161.0) |
+| Bridge | Two | 37,510 | 122,841 | 11,916 (11,489 to 12,416) | 1,496 | 137.1 (137.0 to 145.0) |
+| Rib | Full | 1,712 | 7,245 | 203 (189 to 215) | — | 52.9 (52.5 to 53.0) |
+| Rib | Current | 1,033 | 4,425 | 325 (297 to 341) | 87 | 53.1 (52.7 to 53.4) |
+| Rib | One | 1,033 | 4,425 | 297 (277 to 327) | 92 | 53.1 (52.7 to 53.8) |
+| Rib | Two | 1,033 | 4,425 | 288 (281 to 309) | 86 | 52.9 (52.8 to 53.2) |
+| Shifted rib | Full | 1,712 | 7,245 | 197 (191 to 205) | — | 53.1 (52.8 to 53.3) |
+| Shifted rib | Current | 1,061 | 4,500 | 306 (282 to 404) | 89 | 52.7 (52.5 to 53.0) |
+| Shifted rib | One | 1,061 | 4,548 | 330 (317 to 343) | 93 | 52.8 (52.8 to 53.3) |
+| Shifted rib | Two | 1,061 | 4,548 | 348 (298 to 375) | 107 | 53.0 (52.6 to 53.1) |
+
+All 80 measurements reproduced their warm-up values. Adaptive counts matched within 0.003%, below the 1% allowance. The largest relative residual was 1.00e-6. Force imbalance stayed below 1.75e-6 of the applied force. Moment imbalance stayed below 4.16e-7 of the load times the longest grid dimension.
+
+The one-layer rule met the 10% time and memory limits. The two-layer rule exceeded the time limit on the shifted rib, with a median of 348 ms versus 306 ms. The first three runs alone gave 348 ms versus 320 ms. The accuracy decision was the same for three or five runs.
+
+
+#### Gradual spacing on a solid beam
+
+We separately changed the actual widths of rectangular elements along a 96 × 12 × 12 mm cantilever. Every trial used 4,096 standard bricks, 3,500 MPa Young's modulus, a Poisson ratio of 0.3 and a 10 N tip load. The finer 32,768-cell reference moved 0.488026 mm. [Euler–Bernoulli beam theory](https://www.purdue.edu/freeform/me323/wp-content/uploads/sites/2/2023/10/Exam2-Equations-_Superposition_Fall-2023_10_27_2023.pdf#page=2) gives 0.487619 mm. The solid beam has a different cross section and material from the saved cantilever.
+
+| Width along the beam | Tip movement (mm) | Difference from fine grid | Mean axial stress (MPa) |
+|---|---:|---:|---:|
+| Uniform 1.5 mm | 0.484402 | 0.7424% | −1.70391 |
+| Abrupt 1 to 2 mm | 0.485105 | 0.5985% | −1.70447 |
+| Growth capped at 1.10 | 0.485190 | 0.5811% | −1.70508 |
+| Growth capped at 1.15 | 0.485165 | 0.5862% | −1.70489 |
+| Growth capped at 1.20 | 0.485152 | 0.5889% | −1.70480 |
+
+The stress patch spans x = 12 to 48 mm and z = 9 to 12 mm across the full width. The axial extension test agreed with theory to within 0.00001%. The best grading reduced the bending error by 0.0174 percentage point versus the abrupt transition. This one-axis result gives no general growth rule for complex shapes. Forma solves elastic deformation inside the part. There is no surrounding airflow or wake in this test.
+
+[Reproduce the comparison](TESTING.md#where-to-refine-a-finished-part)
+
+
 ### Fine grids, solver and wall checks
 
 The [benchmark](tests/solver-grid.cjs) uses the offline engine with WebAssembly on the 144 × 36 × 66 mm beam, 40% material, 10 iterations and Cubic B-spline reconstruction. After a 16-cell warm-up it alternates the order of the two solvers. Times include matrix setup, hierarchy construction, optimization, surface reconstruction and final checks. They exclude page loading, grid preparation, export and rendering.

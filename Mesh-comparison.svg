@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="858" viewBox="0 0 960 858" role="img" aria-labelledby="title desc">
+  <title id="title">Where the refined cells moved around the bore</title>
+  <desc id="desc">Same 40 by 12 millimeter cross section of a rib with an off-center load in two calculations. The fine grid reference is identical for both. Orange marks locations that changed resolution.</desc>
+  <defs>
+    <pattern id="coarse" width="40" height="40" y="20" patternUnits="userSpaceOnUse">
+      <rect width="40" height="40" fill="#dee6e7" stroke="#95a7b1" stroke-width="1.6"/>
+    </pattern>
+    <pattern id="fine" width="20" height="20" patternUnits="userSpaceOnUse">
+      <rect width="20" height="20" fill="#18776c" stroke="#f6faf4" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="858" fill="#f9f9f5"/>
+  <g font-family="Segoe UI,DejaVu Sans,sans-serif" fill="#18343e">
+    <text x="54" y="47" font-size="29" font-weight="700">Where the fine cells moved</text>
+    <text x="55" y="77" font-size="17">Offset rib · 40 × 12 mm section · z = 2.5 mm · 1,061 elements in each 3D model</text>
+    <g transform="translate(56 102)" font-size="16">
+      <rect width="17" height="17" fill="#18776c"/><text x="27" y="15">1 mm cells</text>
+      <rect x="167" width="17" height="17" fill="#dee6e7" stroke="#95a7b1"/><text x="194" y="15">2 mm cells</text>
+      <rect x="336" width="17" height="17" fill="none" stroke="#e9651c" stroke-width="3"/><text x="364" y="15">Changed spacing</text>
+      <text x="843" y="15" text-anchor="end">Load into the page ⊗</text>
+    </g>
+    <g transform="translate(80 190)">
+      <text y="-18" font-size="21" font-weight="600">Current adaptive check</text>
+      <text x="800" y="-18" font-size="18" text-anchor="end">0.066930 mm · 0.828% below reference</text>
+      <path d="M0 0h800v20H0ZM0 20h800v20H0ZM0 40h280v20H0ZM360 40h440v20H360ZM0 60h260v20H0ZM380 60h420v20H380ZM0 80h240v20H0ZM400 80h400v20H400ZM0 100h240v20H0ZM400 100h400v20H400ZM0 120h240v20H0ZM400 120h400v20H400ZM0 140h240v20H0ZM400 140h400v20H400ZM0 160h260v20H0ZM380 160h420v20H380ZM0 180h280v20H0ZM360 180h440v20H360ZM0 200h800v20H0ZM0 220h800v20H0Z" fill="url(#coarse)"/>
+      <path d="M0 0h440v20H0ZM720 0h80v20H720ZM0 20h480v20H0ZM720 20h80v20H720ZM0 40h280v20H0ZM360 40h120v20H360ZM720 40h80v20H720ZM0 60h260v20H0ZM720 60h80v20H720ZM0 80h240v20H0ZM720 80h80v20H720ZM0 100h240v20H0ZM720 100h80v20H720ZM0 120h240v20H0ZM720 120h80v20H720ZM0 140h240v20H0ZM400 140h40v20H400ZM0 160h260v20H0ZM380 160h60v20H380ZM0 180h280v20H0ZM360 180h120v20H360ZM0 200h480v20H0ZM0 220h440v20H0Z" fill="url(#fine)"/>
+      <path d="M440 220v20M440 240h20M440 220h20M480 220v20M460 240h20M460 220h20M440 200v20M440 220h20M480 200v20M460 220h20M440 180v20M440 180h20M480 180v20M460 180h20M380 60v20M400 60v20M380 80h20M380 60h20M440 40v20M440 60h20M480 40v20M460 60h20M440 20v20M440 20h20M480 20v20M460 20h20M440 0v20M440 20h20M440 0h20M480 0v20M460 20h20M460 0h20" fill="none" stroke="#e9651c" stroke-width="3" stroke-linecap="square"/>
+      <path d="M-4 0V240" stroke="#18343e" stroke-width="6"/>
+      <text transform="translate(-19 120) rotate(-90)" font-size="15" text-anchor="middle">Fixed</text>
+      <circle cx="800" cy="60" r="12" stroke="#18343e" fill="#f9f9f5" stroke-width="2.5"/>
+      <path d="M792 52l16 16m0-16l-16 16" stroke="#18343e" stroke-width="2.5"/>
+      <text x="820" y="66" font-size="16" font-weight="600">10 N</text>
+    </g>
+    <g transform="translate(80 510)">
+      <text y="-18" font-size="21" font-weight="600">One layer of neighboring cells</text>
+      <text x="800" y="-18" font-size="18" text-anchor="end">0.067001 mm · 0.722% below reference</text>
+      <path d="M0 0h800v20H0ZM0 20h800v20H0ZM0 40h280v20H0ZM360 40h440v20H360ZM0 60h260v20H0ZM380 60h420v20H380ZM0 80h240v20H0ZM400 80h400v20H400ZM0 100h240v20H0ZM400 100h400v20H400ZM0 120h240v20H0ZM400 120h400v20H400ZM0 140h240v20H0ZM400 140h400v20H400ZM0 160h260v20H0ZM380 160h420v20H380ZM0 180h280v20H0ZM360 180h440v20H360ZM0 200h800v20H0ZM0 220h800v20H0Z" fill="url(#coarse)"/>
+      <path d="M0 0h480v20H0ZM720 0h80v20H720ZM0 20h440v20H0ZM720 20h80v20H720ZM0 40h280v20H0ZM360 40h80v20H360ZM720 40h80v20H720ZM0 60h260v20H0ZM380 60h20v20H380ZM720 60h80v20H720ZM0 80h240v20H0ZM720 80h80v20H720ZM0 100h240v20H0ZM720 100h80v20H720ZM0 120h240v20H0ZM720 120h80v20H720ZM0 140h240v20H0ZM400 140h40v20H400ZM0 160h260v20H0ZM380 160h60v20H380ZM0 180h280v20H0ZM360 180h80v20H360ZM0 200h440v20H0ZM0 220h480v20H0Z" fill="url(#fine)"/>
+      <path d="M440 220v20M440 240h20M440 220h20M480 220v20M460 240h20M460 220h20M440 200v20M440 220h20M480 200v20M460 220h20M440 180v20M440 180h20M480 180v20M460 180h20M380 60v20M400 60v20M380 80h20M380 60h20M440 40v20M440 60h20M480 40v20M460 60h20M440 20v20M440 20h20M480 20v20M460 20h20M440 0v20M440 20h20M440 0h20M480 0v20M460 20h20M460 0h20" fill="none" stroke="#e9651c" stroke-width="3" stroke-linecap="square"/>
+      <path d="M-4 0V240" stroke="#18343e" stroke-width="6"/>
+      <text transform="translate(-19 120) rotate(-90)" font-size="15" text-anchor="middle">Fixed</text>
+      <circle cx="800" cy="60" r="12" stroke="#18343e" fill="#f9f9f5" stroke-width="2.5"/>
+      <path d="M792 52l16 16m0-16l-16 16" stroke="#18343e" stroke-width="2.5"/>
+      <text x="820" y="66" font-size="16" font-weight="600">10 N</text>
+    </g>
+    <path d="M55 782H905" stroke="#c3cecb"/>
+    <text x="55" y="812" font-size="17">Uniform 1 mm reference · 0.067489 mm · 1,712 elements</text>
+    <text x="55" y="837" font-size="15">The stepped edge shows how the 1 mm grid samples the 8 mm bore. Both solves use the same hole.</text>
+  </g>
+</svg>

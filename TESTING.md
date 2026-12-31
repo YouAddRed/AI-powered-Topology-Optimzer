@@ -105,6 +105,24 @@ The guide regression uses two supports and a transverse load. The best rib attac
 
 Run `node tests/check.cjs refined adaptive verify build printing`. The tests recombine child volumes, check signed mesh volume and connectivity, preserve partial loads and their centroids, verify strain energy and reject missing supports. They cover a raised bridge foot, a change in layer height, wall reinforcement and an impossible wall rule. The grid browser check runs the saved cantilever, stops and restarts the worker, checks the maps and JSON and edits a force to invalidate results.
 
+## Where to refine a finished part
+
+Run these checks in PowerShell with Node 24. The full [study](AUDIT.md#adaptive-cell-placement) takes several minutes. Keep the machine awake and avoid other heavy jobs while it runs.
+
+```powershell
+node tests/check.cjs refined adaptive verify
+node tests/check.cjs --wasm refined adaptive verify
+node tests/rib-fixture.cjs
+node tests/graded-beam.cjs
+node tests/mesh-study.cjs | Out-File -Encoding ascii "$env:TEMP/forma-mesh.jsonl"
+node tests/mesh-report.cjs "$env:TEMP/forma-mesh.jsonl"
+```
+
+The study builds each fixture once. Each measurement starts a new process with a copy of that fixture. The script runs each method once to warm up the machine, then rotates the order over five trials. It checks the contact forces, fixed nodes, occupied fractions and repeated numerical results before it writes each line. The first trial also stores each split mask as one byte per parent in base64, with X changing fastest.
+
+The report compares movement and compliance with the full grid. It checks each proposed rule against the current adaptive method at the same element budget. A failed accuracy target means the candidate stays experimental. A failed equilibrium or repeatability check stops the test.
+
+
 ## Adaptive grid benchmark
 
 Use a separate process for each case. The benchmark times geometry integration and verification. It excludes reconstructing the example or optimizing the bridge. Process peak memory includes setup.

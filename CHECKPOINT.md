@@ -1,5 +1,12 @@
 # Forma release checkpoint
 
+## After the adaptive mesh study
+
+Keep the existing adaptive check. [The new comparison](AUDIT.md#adaptive-cell-placement) found that the trial weights reduced sensitivity to grid alignment. The worst movement error fell by 10.83%, below the 20% target. The [reproduction steps](TESTING.md#where-to-refine-a-finished-part) cover both rib positions and the separate graded beam.
+
+Next, measure when a full check costs less than adaptive setup and solving. The full grid was quicker on both small ribs. Test how much of the remaining adaptive error comes from constraining midpoints on thin, partly filled cells. Hold the loads and the shape fixed. Compare with the full grid before changing the number of allowed elements. An extra layer of priority changes none of the selected rib cells.
+
+
 ## After the fine-grid release
 
 The [23-item audit](AUDIT.md) records the new limits, residuals and timing. #20 is in the production solver. #1 fits an 80³ cube on the high-memory setting. #13 now catches short spans between opposing faces and lets users account for measured wall loss. The remaining work is to compare curved, tapered and angled test pieces against sliced paths and physical coupons. Keep that work separate from the existing density projections.
