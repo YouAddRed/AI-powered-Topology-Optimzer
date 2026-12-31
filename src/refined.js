@@ -4,6 +4,13 @@
 // ceilings for the measurement lattice and the number of solved elements.
 const uniformLimit=160000, adaptiveSampleLimit=512000
 
+function firstGridCheck(startingCells,goal) {
+  const samples=8*startingCells
+  if(samples>adaptiveSampleLimit) return null
+  if(samples>uniformLimit) return 'adaptive'
+  return goal==='movement' || startingCells<=2048 ? 'uniform' : 'adaptive'
+}
+
 // surface() cuts each tetrahedron inside a single half-pitch cell. Measure
 // those cells from the oriented STL triangles, independent of the design field.
 function refinedGrid({nx,ny,nz,pitch},mesh,adaptive=false) {

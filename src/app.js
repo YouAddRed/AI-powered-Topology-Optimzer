@@ -1367,20 +1367,31 @@ function stopGridCheck() {
 
 function runGridCheck(method) {
   stopGridCheck()
-  const study = result, adaptive = method==='adaptive'
-  const other = adaptive ? 'uniform' : 'adaptive'
+  const study = result, count = model.active.length
+  const first = firstGridCheck(count,config.goal)
   const button = $('otherCheck')
   $('gridResults').hidden = true
-  button.hidden = 8*model.active.length>uniformLimit
+  button.hidden = 8*count>uniformLimit
+  if (!first) {
+    $('gridTitle').textContent = 'Grid check'
+    $('gridChoice').textContent = ''
+    $('gridStatus').textContent = 'This design has ' + pretty(count) +
+      ' cells. Start with 64,000 cells or fewer to run an adaptive check.'
+    return
+  }
+  method ??= first
+  const adaptive = method==='adaptive'
+  if (button.hidden) $('gridChoice').textContent = 'Only the adaptive check fits this grid.'
+  else if (method!==first) $('gridChoice').textContent = 'Both checks use the same shape, loads and supports.'
+  else if (adaptive) $('gridChoice').textContent = 'Adaptive first to save work on this grid. You can also check every cell.'
+  else $('gridChoice').textContent = config.goal==='movement'
+    ? 'Full grid first to check your movement limit.'
+    : 'Full grid first. This part is small enough to check every cell directly.'
+  const other = adaptive ? 'uniform' : 'adaptive'
   button.value = other
   button.textContent = (study.checks?.[other] ? 'Show ' : 'Check ') + (adaptive ? 'full grid' : 'adaptive grid')
   if (study.checks?.[method]) return showGridResult(method)
   $('gridTitle').textContent = adaptive ? 'Adaptive grid check' : 'Finer grid check'
-  if (8*model.active.length>adaptiveSampleLimit) {
-    $('gridStatus').textContent = 'This design has ' + pretty(model.active.length) +
-      ' cells. Start with 64,000 cells or fewer to run an adaptive check.'
-    return
-  }
   $('gridStatus').textContent = 'Measuring the finished mesh on a ' + precision(model.pitch/2) + ' mm grid…'
   $('gridDone').textContent = 'Stop check'
   const job = checkJob = new Worker(workerURL)
@@ -1413,7 +1424,7 @@ $('verify').onclick = () => {
   if (!result) return
   if (player) setMode('solid')
   $('gridDialog').showModal()
-  runGridCheck(result.verification?.method || (8*model.active.length>uniformLimit ? 'adaptive' : 'uniform'))
+  runGridCheck(result.verification?.method)
 }
 $('otherCheck').onclick = () => runGridCheck($('otherCheck').value)
 $('gridLayer').onchange = drawGridMap
@@ -1869,7 +1880,7 @@ $('help').onclick = () =>
     '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
     '<p>Use the diagonal arrows next to the zoom controls for a clear view of the part. Press Escape or tap them again to bring the panels back.</p>' +
     '<p>Open Why this shape? and choose Compare designs in 3D to check other passing shapes. Use the slider to reveal each one. Each has its own solved maps and STL.</p>' +
-    '<p>Grid check remeasures the finished shape. Up to 20,000 starting cells, try both full and adaptive checks. Larger grids use adaptive refinement up to 64,000 starting cells, subject to memory limits. Choose Refined regions to see where cells are half as wide. Closing stops a running check.</p>' +
+    '<p>Grid check uses the same shape, loads and supports. Small grids and movement limits get a full check first when it fits. Other parts start with an adaptive check. Switch between checks up to 20,000 starting cells. Adaptive checks support up to 64,000 starting cells, subject to memory limits. Choose Refined regions to see where cells are half as wide. Closing stops a running check.</p>' +
     '<p>Use Energy, Stress or Strain with Compare. The original is on the left. Drag the divider to see both designs on the same scale. Red marks the high end of the display. It tells you where to look closer. Gray areas on imported parts lack nearby grid samples.</p>' +
     '<p>Choose Studies to restore a recent run. Save study includes the input geometry and settings. A report omits source triangles, so reopen its matching STL first.</p>' +
     '<p>Save a study before leaving. The export uses the grid origin and millimeters. This solid model omits infill and layer bonds. It is not certified for safety-critical use. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'

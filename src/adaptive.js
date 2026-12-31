@@ -14,13 +14,17 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
     const n=origin(e)
     for(const d of corners) type[n+d]=master[n+d]=0
   }
+  const children=[0,1,nx,nx+1,nx*ny,nx*ny+1,nx*ny+nx,nx*ny+nx+1]
   for(let p=0;p<split.length;p++) if(!split[p]) {
     const x=p%(nx/2),y=Math.floor(p/(nx/2))%(ny/2),z=Math.floor(p/(nx*ny/4))
     const n=2*(x+sy*y+sz*z)
     // Only children of this parent touch its center, and all eight do.
     if(type[n+1+sy+sz]<0) continue
-    for(let k=0;k<=2;k++) for(let j=0;j<=2;j++) for(let i=0;i<=2;i++)
-      type[n+i+sy*j+sz*k]=(i&1)+2*(j&1)+4*(k&1)
+    for(const d of corners) type[n+2*d]=0
+    const e=2*(x+nx*y+nx*ny*z)
+    for(let c=0;c<8;c++) if(fill[e+children[c]]>0) {
+      for(let a=0;a<8;a++) type[n+corners[c]+corners[a]]=c^a
+    }
   }
   for(const n of fixed) type[n]=8
 
@@ -111,7 +115,16 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
   }
   const total=rows[masterCount]
   if(total>2400000) throw Error('Too many stiffness blocks for this check. Choose a coarser design grid.')
-  const columns=new Int32Array(total),values=new Float64Array(9*total)
-  assemble(columns,values)
-  return {layout:{rows,columns},values,masterCount,expand:x=>transfer(x,false),reduce:f=>transfer(f,true)}
+  const workspace=blockWorkspace(masterCount,total)
+  const layout=workspace?.layout ?? {rows,columns:new Int32Array(total)}
+  if(workspace) layout.rows.set(rows)
+  const values=workspace?.values ?? new Float64Array(9*total)
+  assemble(layout.columns,values)
+  return {layout,values,workspace,masterCount,expand:x=>transfer(x,false),reduce:f=>transfer(f,true)}
+}
+
+function adaptiveSolver({masterCount,layout,values,workspace}) {
+  const solver=new BlockSolver(masterCount,null,workspace)
+  solver.setMatrix(layout,values)
+  return solver
 }

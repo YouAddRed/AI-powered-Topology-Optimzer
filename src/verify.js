@@ -34,9 +34,8 @@ function solveMeasured(model,config,m,progress,method) {
   const recovery=adaptive && new GridFields(m,m.fixed)
   const plan=adaptive && refinementPlan(model,m,recovery,progress)
   const matrix=adaptive && adaptiveMatrix(m,plan.split)
-  const solver=adaptive ? new BlockSolver(matrix.masterCount) : new Elasticity(m,m.fixed)
-  if(adaptive) solver.setMatrix(matrix.layout,matrix.values)
-  else solver.assemble(fill)
+  const solver=adaptive ? adaptiveSolver(matrix) : new Elasticity(m,m.fixed)
+  if(!adaptive) solver.assemble(fill)
   const cells=recovery || solver.cells
   const work=new Float64Array(fill.length),solutions=[]
   const cases=m.forces.map((force,k)=>{

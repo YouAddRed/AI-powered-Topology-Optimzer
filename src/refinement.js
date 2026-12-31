@@ -4,8 +4,7 @@
 // solution, then measure force imbalance on all fine nodes, weighted by flexibility.
 function refinementError(grid,split,cells,progress) {
   const matrix=adaptiveMatrix(grid,split)
-  const solver=new BlockSolver(matrix.masterCount)
-  solver.setMatrix(matrix.layout,matrix.values)
+  const solver=adaptiveSolver(matrix)
   const {elements,local}=cells
   const {nx,ny,fill}=grid,sy=nx+1,sz=sy*(ny+1)
   const error=new Float64Array(grid.forces[0].length/3)
