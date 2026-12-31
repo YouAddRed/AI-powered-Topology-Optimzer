@@ -2,9 +2,8 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm')
 for(const name of ['solid','geometry','build','reactions','ribs','optimize','refined','adaptive','refinement','verify'])
   vm.runInThisContext(fs.readFileSync('src/'+name+'.js','utf8'),{filename:name})
-const [shape,method]=process.argv.slice(2)
-assert.ok(['beam','bridge'].includes(shape) && ['uniform','adaptive'].includes(method))
-function fixture(){
+module.exports=fixture
+function fixture(shape){
   if(shape==='bridge') {
     const config={...defaults,dimensions:[160,40,50],support:'bridge',face:'+Z',
       resolution:64,iterations:10,fraction:.34,curve:'Cubic B-spline'}
@@ -18,7 +17,10 @@ function fixture(){
   return {model,config:defaults,mesh:surface(model,decode(data.density),data.curve,data.fraction).mesh,
     energy:decode(data.fields.energy)}
 }
-const {model,config,mesh,energy}=fixture()
+if(require.main!==module) return
+const [shape,method]=process.argv.slice(2)
+assert.ok(['beam','bridge'].includes(shape) && ['uniform','adaptive'].includes(method))
+const {model,config,mesh,energy}=fixture(shape)
 const start=performance.now()
 // The 64-cell bridge needs 163,840 sampling locations. Run the full reference
 // offline for this one fixture, without changing the browser's full-grid limit.

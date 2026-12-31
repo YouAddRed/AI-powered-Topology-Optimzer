@@ -80,5 +80,33 @@
   sparse.fill(0)
   sparse[0]=.5
   check(sparse,[node(1,1,1)],7)
+
+  function checkLinearFieldAcrossCoarseFineInterface(element) {
+    const E=3500,nu=.3,h=1.5,stretch=.001
+    const fill=new Float64Array(64).fill(1)
+    const grid={nx:4,ny:4,nz:4,pitch:h,E,nu,fill,fixed:[],element}
+    const matrix=adaptiveMatrix(grid,Uint8Array.from({length:8},(_,i)=>i%2))
+    const solver=new BlockSolver(matrix.masterCount)
+    solver.setMatrix(matrix.layout,matrix.values)
+    for(const axial of [false,true]) {
+      const u=new Float64Array(375),independent=u.slice(),force=u.slice()
+      for(let z=0;z<=4;z++) for(let y=0;y<=4;y++) for(let x=0;x<=4;x++) {
+        const n=3*node(x,y,z)
+        const field=axial ? [x,-nu*y,-nu*z] : [1+y-2*z,3+z-x,2+2*x-y]
+        for(let k=0;k<3;k++) u[n+k]=field[k]*h*stretch
+        if(x>2 || !((x|y|z)&1)) independent.set(u.subarray(n,n+3),n)
+        if(axial && (x===0 || x===4)) {
+          const area=(y===0 || y===4 ? .5 : 1)*(z===0 || z===4 ? .5 : 1)*h*h
+          force[n]=(x===0?-1:1)*area*E*stretch
+        }
+      }
+      const a=matrix.reduce(independent),b=new Float64Array(a.length)
+      matrix.expand(a).forEach((v,i)=>near(v,u[i]))
+      solver.multiply(a,b)
+      matrix.reduce(force).forEach((v,i)=>near(v,b[i]))
+    }
+  }
+  checkLinearFieldAcrossCoarseFineInterface()
+  checkLinearFieldAcrossCoarseFineInterface('incompatible')
   return {coarse:coarse.masterCount,mixed:mixed.masterCount,sparse:edge.masterCount}
 })()
