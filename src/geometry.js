@@ -125,6 +125,19 @@ function trimIslands(g,forced,sx,plane,mirror) {
   return trimmed
 }
 
+// A slab shares only its upper XY edges with the next slab. Index edges by
+// the lower node and the offset to the other end, including mirrored diagonals.
+function surfaceEdges(sx,plane) {
+  const flat=[new Uint32Array(4*plane),new Uint32Array(4*plane)]
+  const across=new Uint32Array(9*plane)
+  const slot=new Uint32Array(plane+sx+2)
+  const directions=[1,sx-1,sx,sx+1]
+  directions.forEach((delta,k)=>slot[delta]=k*plane)
+  for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++)
+    slot[plane+dy*sx+dx]=(4+3*dy+dx)*plane
+  return {flat,across,slot}
+}
+
 function surface(m,density,curve,fraction,trimmed=false,projection) {
   const {nx,ny,nz,active,pitch}=m
   const sx=2*nx+1, sy=2*ny+1, sz=2*nz+1, plane=sx*sy
@@ -143,35 +156,65 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
   const offsets=[0,1,sx,sx+1,plane,plane+1,plane+sx,plane+sx+1]
   const corners=new Int32Array(8), ids=new Int32Array(4)
   const fill=new Float64Array(active.length)
-  const edgeMap=new Map(), points=[], faces=[]
+  const maxTriangles=Math.floor(32*1024*1024/3)
+  const chunk=4096, points=[], faces=[]
+  let edges,vertexCount=0,faceCount=0
+  function pack(blocks,count,Type) {
+    const out=new Type(3*count)
+    for(let k=0;k<blocks.length;k++) {
+      const start=3*chunk*k
+      out.set(blocks[k].subarray(0,out.length-start),start)
+    }
+    blocks.length=0
+    return out
+  }
   const xyz=i=>[i%sx, Math.floor(i/sx)%sy, Math.floor(i/plane)]
   const h=pitch/2
   function vertex(i,j,t){
-    const key=i<j?i*field.length+j:j*field.length+i
-    let index=edgeMap.get(key)
-    if(index===undefined){
-      const a=xyz(i),b=xyz(j)
-      index=points.length/3
-      for(let d=0;d<3;d++) points.push((a[d]+(b[d]-a[d])*t)*h)
-      edgeMap.set(key,index)
-    }
-    return index
+    const first=Math.min(i,j),delta=Math.abs(i-j)
+    const cache=delta<=sx+1 ? edges.flat[Math.floor(first/plane)&1] : edges.across
+    const key=edges.slot[delta]+first%plane
+    if(cache[key]) return cache[key]-1
+    const a=xyz(i),b=xyz(j),offset=3*(vertexCount%chunk)
+    if(!offset) points.push(new Float64Array(3*chunk))
+    const block=points[points.length-1]
+    for(let d=0;d<3;d++) block[offset+d]=(a[d]+(b[d]-a[d])*t)*h
+    cache[key]=vertexCount+1
+    return vertexCount++
   }
   function triangle(a,b,c,i,j) {
+    if(faceCount===maxTriangles)
+      throw Error('Too many triangles to check the surface. Choose a coarser grid or a smoother curve.')
     const u=xyz(i),v=xyz(j)
+    const A=points[Math.floor(a/chunk)],B=points[Math.floor(b/chunk)],C=points[Math.floor(c/chunk)]
+    const ia=3*(a%chunk),ib=3*(b%chunk),ic=3*(c%chunk)
     let normal=0
     for(let d=0;d<3;d++){
       const p=(d+1)%3,q=(d+2)%3
-      normal+=(v[d]-u[d])*((points[3*b+p]-points[3*a+p])*(points[3*c+q]-points[3*a+q])-
-                           (points[3*c+p]-points[3*a+p])*(points[3*b+q]-points[3*a+q]))
+      normal+=(v[d]-u[d])*((B[ib+p]-A[ia+p])*(C[ic+q]-A[ia+q])-
+                           (C[ic+p]-A[ia+p])*(B[ib+q]-A[ia+q]))
     }
-    if(normal>0) faces.push(a,b,c)
-    else faces.push(a,c,b)
+    const offset=3*(faceCount++%chunk)
+    if(!offset) faces.push(new Uint32Array(3*chunk))
+    const block=faces[faces.length-1]
+    block[offset]=a
+    block[offset+1]=normal>0?b:c
+    block[offset+2]=normal>0?c:b
   }
-  // The two-positive case is a clipped prism. Sum its three tetrahedral volumes.
   function integrate(emit) {
     let total=0
-    for(let z=0;z<sz-1;z++) for(let y=0;y<sy-1;y++) for(let x=0;x<sx-1;x++){
+    for(let z=0;z<sz-1;z++) {
+      if(emit) {
+        edges.flat[(z+1)&1].fill(0)
+        edges.across.fill(0)
+      }
+      total=integrateSlab(z,emit,total)
+    }
+    return total
+  }
+  // Carry the running sum between slabs to preserve the original addition order.
+  function integrateSlab(z,emit,total) {
+    for(let y=0;y<sy-1;y++) for(let x=0;x<sx-1;x++){
       const start=x+sx*y+plane*z
       let num=0,volume=0
       for(let i=0;i<8;i++) {
@@ -192,6 +235,7 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
         const {size,order:o}=cuts[mask]
         const a=ids[o[0]],b=ids[o[1]],c=ids[o[2]],d=ids[o[3]]
         const t=crossing(g[a],g[c]),u=crossing(g[a],g[d])
+        // The two-positive case is a clipped prism. Sum its three tetrahedral volumes.
         if(size===2){
           const v=crossing(g[b],g[c]),w=crossing(g[b],g[d])
           volume+=t*u+t*w*(1-u)+v*w*(1-t)
@@ -237,10 +281,11 @@ function surface(m,density,curve,fraction,trimmed=false,projection) {
   contourLevel(field,bounds,high.level,g)
   if(projection===undefined && m.pads?.length && trimIslands(g,bounds.forced,sx,plane,mirror) && !trimmed)
     return surface(m,density,curve,fraction,true)
+  edges=surfaceEdges(sx,plane)
   const actual=integrate(true)
-  if(!faces.length || (projection===undefined && !fitsVolume(actual,target)))
+  if(!faceCount || (projection===undefined && !fitsVolume(actual,target)))
     throw Error('This surface missed the target volume. Try a finer grid or another curve.')
-  const mesh={positions:new Float32Array(points),indices:new Uint32Array(faces)}
+  const mesh={positions:pack(points,vertexCount,Float32Array),indices:pack(faces,faceCount,Uint32Array)}
   return {mesh,fill,level:high.level,trimmed}
 }
 
@@ -267,7 +312,12 @@ function checkVertexFans(next,ids,count) {
 function validateMesh({positions:p,indices:f}) {
   const next=new Int32Array(f.length)
   const nv=p.length/3, faces=components(f.length/3)
-  const normals=new Float64Array(f.length), edges=new Map()
+  const normals=new Float64Array(f.length)
+  // A closed shell has f.length/2 undirected edges. Positive slots store
+  // the first corner plus one. Negative slots have already been paired.
+  const edges=new Int32Array(2**Math.ceil(Math.log2(f.length*.75)))
+  const mask=edges.length-1
+  let unique=0,open=0
   let volume=0, area=0, bend=0
   for(let i=0;i<f.length;i+=3){
     const a=3*f[i],b=3*f[i+1],c=3*f[i+2]
@@ -286,15 +336,23 @@ function validateMesh({positions:p,indices:f}) {
     for(let j=0;j<3;j++) normals[i+j]/=length
     for(let j=0;j<3;j++){
       const x=f[i+j],y=f[i+(j+1)%3]
-      const key=Math.min(x,y)*nv+Math.max(x,y)
-      const direction=x<y?1:-1, other=edges.get(key)
-      if(other===undefined) {
-        edges.set(key,direction*(i+j+1))
+      let slot=(Math.imul(Math.min(x,y),2654435761)+Math.imul(Math.max(x,y),2246822518))&mask
+      let opposite
+      while(edges[slot]) {
+        opposite=Math.abs(edges[slot])-1
+        const u=f[opposite],v=f[nextCorner(opposite)]
+        if((u===x && v===y) || (u===y && v===x)) break
+        slot=(slot+1)&mask
+      }
+      if(!edges[slot]) {
+        if(++unique>f.length/2) throw Error('Open surface.')
+        edges[slot]=i+j+1
+        open++
         continue
       }
-      if(other*direction>=0) throw Error('Non-manifold or inconsistent surface.')
-      edges.set(key,0)
-      const opposite=Math.abs(other)-1
+      if(edges[slot]<0 || f[opposite]===x) throw Error('Non-manifold or inconsistent surface.')
+      edges[slot]=-edges[slot]
+      open--
       next[i+j]=nextCorner(opposite)
       next[opposite]=nextCorner(i+j)
       const neighbor=opposite-opposite%3
@@ -307,7 +365,7 @@ function validateMesh({positions:p,indices:f}) {
       bend+=Math.sqrt(edge2*change2)
     }
   }
-  for(const v of edges.values()) if(v!==0) throw Error('Open surface.')
+  if(open) throw Error('Open surface.')
   if(!(volume>0)) throw Error('Invalid mesh volume.')
   if(faces.count!==1) throw Error('This curve left separate shells. Try a finer grid or keep more volume.')
   checkVertexFans(next,f,nv)
@@ -412,7 +470,8 @@ function missingSTLFace(p,id,boundary) {
 
 function checkSTLEdges(p,inspect=false) {
   const n=p.length/3
-  const order=Uint32Array.from({length:n},(_,i)=>i)
+  const order=new Uint32Array(n)
+  for(let i=0;i<n;i++) order[i]=i
   const compare=(a,b)=>p[3*a]-p[3*b] || p[3*a+1]-p[3*b+1] || p[3*a+2]-p[3*b+2]
   order.sort(compare)
   const id=new Uint32Array(n)
@@ -522,9 +581,12 @@ function sourceTriangles(p,inspect) {
 }
 
 function checkDesignSize(cells,largeGrid) {
-  if(cells>262144) throw Error('This grid exceeds 262,144 cells. Choose a coarser grid.')
+  if(cells>512000) throw Error('This grid exceeds 512,000 cells. Choose a coarser grid.')
+  if(largeGrid==='workstation') return
+  if(cells>262144 && largeGrid===true)
+    throw Error('This grid exceeds 262,144 cells. Choose a coarser grid or the 512,000 cell budget.')
   if(cells>160000 && largeGrid!==true)
-    throw Error('This grid exceeds 160,000 cells. Choose a coarser grid or enable the larger desktop grid.')
+    throw Error('This grid exceeds 160,000 cells. Choose a coarser grid or raise the grid budget on a desktop.')
 }
 
 function voxelize({p,min,dims,shells},resolution,largeGrid){

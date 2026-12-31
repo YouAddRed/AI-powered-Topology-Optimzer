@@ -112,7 +112,8 @@ function inspectAlternative(model,config,design,score,progress=()=>{}) {
   const {fields,summary}=solveMeasured(model,config,{...model,fill,total},progress,'design')
   if(!(Math.abs(summary.compliance/score.compliance-1)<1e-6) || summary.limitMet===false)
     throw Error('The new solve could not reproduce this trial under your loads.')
-  const walls=config.build && wallCheck(mesh,config.build.wall)
+  const walls=config.build && (config.build.requireWalls
+    ? requiredWalls(mesh,wallTarget(config.build)) : wallCheck(mesh,config.build.wall))
   if(config.build?.requireWalls && (!walls.tested || walls.thin))
     throw Error('The new surface failed the wall check.')
   return {mesh,fill:Float32Array.from(fill),fields,summary,walls}

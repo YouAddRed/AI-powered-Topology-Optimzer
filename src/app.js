@@ -77,6 +77,11 @@ function solveStudy({ data }) {
     ...Object.values(solved.fields),...Object.values(solved.originalFields || {}),
     ...solved.frames.map(frame=>frame.values)].map(a=>a.buffer)
   try {
+    if (data.importBuffer) {
+      const part = readSTL(data.importBuffer,true)
+      self.postMessage({part},[part.p.buffer])
+      return
+    }
     if (data.axisFill) {
       const axes = compareLayerAxes(data.model,data.config,data.axisFill,
         p=>self.postMessage({stage:'axis',...p}))
@@ -103,6 +108,11 @@ function solveStudy({ data }) {
     const solved = optimize(data.model, data.config, (progress) => self.postMessage(progress), true)
     self.postMessage({ stage: 'done', solved }, buffers(solved))
   } catch (error) {
+    if (data.importBuffer) {
+      const {message,part,bad,patched,canOrient} = error
+      self.postMessage({message,part,bad,patched,canOrient})
+      return
+    }
     const {message, recovery} = error
     self.postMessage({stage:'error', message, recovery}, recovery?.solved ? buffers(recovery.solved) : [])
   }
@@ -135,7 +145,8 @@ function fields(c) {
   $('material').value = 'Aluminum'
   $('standing').value = ['table','stand'].includes($('preset').value) ? 'free' : 'mounted'
   $('buildAxis').value = buildDefaults.direction
-  $('largeGrid').value = 'off'
+  $('largeGrid').value = c.largeGrid==='workstation' ? 'workstation' : c.largeGrid ? 'on' : 'off'
+  $('multigrid').value = c.multigrid===true ? 'on' : c.multigrid===false ? 'off' : 'auto'
   $('loadMode').value = c.separate ? 'separate' : 'together'
   $('sweep').value = c.sweep || 0
   $('symmetry').value = c.symmetry || ''
@@ -143,6 +154,7 @@ function fields(c) {
   $('angle').value = buildDefaults.angle
   $('layerFilter').value = 'off'
   $('wall').value = buildDefaults.wall
+  $('wallLoss').value = ''
   $('wallMode').value = 'manual'
   $('gravity').value = c.gravity || ''
   $('filamentDensity').value = solidDensity(c) ?? ''
@@ -180,6 +192,11 @@ function labels() {
   $('poissonLabel').textContent = layered ? 'In-plane ν₁₂' : 'Poisson’s ratio'
   $('buildAxis').options[0].disabled = layered
   $('materialDirection').value = $('buildAxis').value
+  $('solverHint').textContent = $('multigrid').value === 'auto'
+    ? 'At 48 cells or more, multigrid speeds up the solve. The shape can change slightly. Final checks use the full grid.'
+    : $('multigrid').value === 'on'
+    ? 'Extra memory can save time on fine grids. If a solve fails the accuracy check, Forma retries with the standard solver.'
+    : 'Use the standard solver for lower memory use or to reproduce an older study.'
   $('coarseHint').hidden = $('coarseStart').value !== 'on'
   const gravity = !!$('gravity').value
   $('gravityHint').hidden = !gravity
@@ -191,11 +208,12 @@ function labels() {
   $('layerHint').textContent = auto
     ? 'Pick a print direction to shape the part layer by layer.'
     : 'Below 45°, only the cell directly underneath counts as support. Fixed regions and rounded surfaces can still need supports.'
-  $('wallHint').textContent = $('wallRule').value === 'robust'
-    ? 'Check thinner and thicker versions too. The density threshold shifts by ±0.05. This takes longer and cannot guarantee a minimum thickness.'
-    : $('wallRule').value === 'require'
-    ? 'Only shapes with measured walls and no thin samples can win. Small features can fall between samples.'
-    : 'Auto can move material toward thin spots. The scan can miss small features. Angles run from vertical.'
+  const prefer = $('wallRule').value === 'prefer'
+  $('wallLossRow').hidden = $('wallLoss').disabled = prefer
+  $('wallHint').textContent = prefer
+    ? 'Auto can move material toward thin spots. Check the layers in your slicer.'
+    : ($('wallRule').value === 'robust' ? 'Also check thinner and thicker versions. ' : '') +
+      'Reject thin samples and short spans across near-opposite faces. Sharp tips and print defects can still escape the check.'
   const free = $('standing').value === 'free'
   $('buildLabel').textContent = free ? 'Freestanding' : $('buildAxis').value
   $('baseHint').textContent = free
@@ -218,6 +236,7 @@ function readConfig(field = $) {
   c.build = { direction: field('buildAxis').value, angle: +field('angle').value,
     wall: +field('wall').value, stand: field('standing').value === 'free', requireWalls: field('wallRule').value !== 'prefer' }
   if (field('wallRule').value === 'robust') c.build.robust = true
+  if (c.build.requireWalls && +field('wallLoss').value) c.build.wallLossMM = +field('wallLoss').value
   if (field('wallMode').value === 'lines') {
     c.build.filament = filamentSetup(field)
     c.build.wall = lineThickness(c.build.filament)
@@ -229,7 +248,9 @@ function readConfig(field = $) {
   }
   c.regions = regions
   if (matingFaces.length) c.interfaces = matingFaces
-  if (field('largeGrid').value === 'on') c.largeGrid = true
+  if (field('largeGrid').value === 'workstation') c.largeGrid = 'workstation'
+  else if (field('largeGrid').value === 'on') c.largeGrid = true
+  c.multigrid = field('multigrid').value === 'auto' ? 'auto' : field('multigrid').value === 'on'
   if (field('loadMode').value === 'separate') c.separate = true
   if (+field('sweep').value) c.sweep = +field('sweep').value
   if (field('symmetry').value) c.symmetry = field('symmetry').value
@@ -890,12 +911,27 @@ function refresh(sample = false) {
   setSplit(50)
   iterationHistory = []
   $('state').textContent = 'Ready to solve'
+  $('gridEstimate').textContent = ''
+  $('wallGrid').textContent = ''
   $('gridBudget').hidden = +$('resolution').value < 64 && $('largeGrid').value === 'off'
   $('cells').textContent = ''
   try {
     config = readConfig()
+    if (!$('gridBudget').hidden) {
+      const pitch = Math.max(...config.dimensions)/config.resolution
+      const shape = config.dimensions.map(v=>Math.round(v/pitch))
+      $('gridEstimate').textContent = shape.join(' × ') + ' · ' + pretty(shape[0]*shape[1]*shape[2]) +
+        ' cells in the box · ' + precision(pitch) + ' mm per cell.'
+    }
     grid ??= designGrid(config, $('preset').value === 'custom' ? imported : null)
     config.radius = smoothingRadius(grid)
+    if (config.build.requireWalls) {
+      const target = wallTarget(config.build)
+      const width = target/grid.pitch
+      $('wallGrid').textContent = 'Checking ' + precision(target) + ' mm including loss. ' +
+        (width<1 ? 'One grid cell is wider than this wall. Try a finer grid to resolve it under load.'
+          : 'That spans about ' + pretty(width) + ' cells on this grid.')
+    }
     points = {...points, supports:points.supports.map((p,i)=>regridPoint(p,grid,'fixed point '+(i+1)))}
     config.points = points
     loads = loads.map((load,i)=>regridPoint(load,grid,'F'+(i+1)))
@@ -1085,6 +1121,7 @@ function finish(solved, error, recovery) {
   if (error) solveFix(error, recovery)
 }
 $('run').onclick = () => {
+  if (cancelImport) return cancelImport()
   if (worker) {
     finish(null)
     return
@@ -1186,20 +1223,43 @@ $('fixtures').onclick = () => {
   view.draw()
 }
 
+let cancelImport
 $('import').onclick = () => $('file').click()
 $('file').onchange = async () => {
   const file = $('file').files[0]
-  if (!file) return
   $('file').value = ''
-  message()
+  if (!file || worker || cancelImport) return
+  const job = new Worker(workerURL)
+  const disabled = $('run').disabled
+  busy(true)
+  $('run').disabled = false
+  $('runLabel').textContent = 'Stop import'
+  message('Checking the STL…')
+  function finishImport(data) {
+    if (cancelImport!==finishImport) return
+    job.terminate()
+    cancelImport = null
+    busy(false)
+    $('run').disabled = disabled
+    message()
+    if (!data) return
+    if (!data.message) importSTL(data.part,file.name)
+    else if (data.part) reviewSTL(data,file.name)
+    else message(data.message)
+  }
+  cancelImport = finishImport
+  job.onmessage = e => finishImport(e.data)
+  job.onerror = () => finishImport({message:'Could not read the STL. Try a smaller mesh.'})
   try {
-    if (file.size > 40 * 1024 * 1024) throw Error('Choose an STL under 40 MB.')
-    const data = readSTL(await file.arrayBuffer(),true)
-    if (worker) return
-    importSTL(data,file.name)
-  } catch (e) {
-    if (e.part && !worker) reviewSTL(e,file.name)
-    else message(e.message)
+    if (file.size > 40*1024*1024) {
+      const header = new DataView(await file.slice(0,84).arrayBuffer())
+      if (file.size>80*1024*1024 || 84+50*header.getUint32(80,true)!==file.size)
+        throw Error('Choose an ASCII STL up to 40 MB or a binary STL up to 80 MB.')
+    }
+    const importBuffer = await file.arrayBuffer()
+    if (cancelImport===finishImport) job.postMessage({importBuffer},[importBuffer])
+  } catch(error) {
+    finishImport({message:error.message})
   }
 }
 
@@ -1422,7 +1482,8 @@ function showBed() {
   if (result.build.walls.thin) {
     if (!thinSpots) {
       thinSpots = new Uint8Array(mesh.marks.length)
-      wallCheck(result.mesh, config.build.wall, thinSpots)
+      wallCheck(result.mesh, result.build.walls.wall, thinSpots)
+      for (const face of result.build.walls.spans?.faces || []) thinSpots[face] = 3
     }
     for (let i = 0; i < thinSpots.length; i++) if (thinSpots[i]) mesh.marks[i] = 3
   }
@@ -1496,7 +1557,7 @@ $('printCheck').onclick = () => {
   $('standStatus').classList.toggle('risk', !(upright.margin > 0 && upright.contact))
   $('wallStatus').textContent = walls.tested
     ? (walls.thin ? pretty(walls.thin) + ' samples below ' : 'None sampled below ') +
-      walls.wall + ' mm. Thinnest wall sampled ' + precision(walls.minimum) + ' mm.'
+      precision(walls.wall) + ' mm. Thinnest wall sampled ' + precision(walls.minimum) + ' mm.' + spanNote(walls.spans)
     : 'No opposing faces sampled. Check wall thickness in the slicer.'
   $('filamentStatus').hidden = !config.build.filament
   $('filamentStatus').textContent = filamentText(config.build,result.volume)
@@ -1621,7 +1682,9 @@ $('report').onclick = () => {
   const variant = { energy: 'Adjusted', smooth: 'Smoothed', support: 'Layer check', wall: 'Wall repair', rib: 'Curved rib' }
   const wallTrials = results.filter(r => r.variant === 'wall').length
   const wallNote = (wallTrials ? '<p>We tried ' + wallTrials + ' ways to thicken the sampled thin spots within the same volume.</p>' : '') +
-    (config.build.requireWalls ? '<p>Only shapes that passed every measured wall sample could qualify.</p>' : '') +
+    (config.build.requireWalls ? '<p>Required thickness ' + precision(wallTarget(config.build)) + ' mm' +
+      (config.build.wallLossMM ? ', including ' + precision(config.build.wallLossMM) + ' mm for measured print loss' : '') +
+      '. The shape passed the samples and the continuous span check between overlapping faces within 26° of opposite. Check sharp tips in your slicer.</p>' : '') +
     (config.build.layerFilter ? '<p>Layer support shaped the search with ' + config.build.direction + ' up. Check the finished overhangs before slicing.</p>' : '')
   const directions = results.filter(r=>r.trialDirection).map(r=>r.trialDirection)
   const search = result.searchCells<(model.available ?? model.total)
@@ -1707,6 +1770,11 @@ $('report').onclick = () => {
       '<button id="compareAxes">Compare print axes</button><div id="axisResults" role="status"></div>' : '') +
     (config.symmetry ? '<p>Material mirrored across the midpoint of ' + config.symmetry + '. Loads and fixtures stayed in place.</p>' : '') +
     yieldText + bondReport(post.layerChecks) + projectionReport(result.build.projections) +
+    (result.multigrid ? '<p>' + (result.multigrid.solves
+      ? 'Multigrid used up to ' + result.multigrid.levels + ' levels in ' + result.multigrid.solves + ' solves.'
+      : 'The standard solver handled this grid.') +
+      (result.multigrid.solves && result.multigrid.standard ? ' The standard solver handled ' + result.multigrid.standard + ' more.' : '') +
+      ' The main grid took ' + pretty(result.multigrid.steps) + ' linear solver steps.</p>' : '') +
     (result.coarse ? '<p>' + (result.coarse.steps ? 'The first ' + result.coarse.steps +
       ' steps used a coarser grid. All shape comparisons used your chosen resolution.' :
       'The coarse start was skipped. The full grid was used throughout.') + '</p>' : '') +
@@ -1796,7 +1864,7 @@ $('help').onclick = () =>
     '<p>For imported parts, Bridge open gaps keeps empty cells enclosed by material on any X, Y or Z grid slice. Open slots and holes too small for the grid can still close. Allow filling holes removes this protection. Check clearances in the exported STL.</p>' +
     '<p>Under Use CSV guide, load a saved four-point path to keep its attachment cells. To let Forma choose the contacts, supply just the two middle control points. Use one X,Y,Z row in millimeters per point, measured from the grid origin. The solver can still prefer the unbraced design.</p>' +
     '<h3>How will you make it?</h3>' +
-    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. Set the overhang angle from vertical. Choose Filament lines to estimate a wall target from your slicer width and wall count. Check the elastic properties under Material. Save setup stores them with your print settings on this device. Choose Require all to pass to rule out shapes with thin or missing samples. After a run, open Print check to compare six sides. Tilt the part around bed X and Y to try another angle. The balance, overhang and island checks follow the preview. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL uses the preview orientation. Export keeps design coordinates. For an imported part, Intersect with STL trims excess material against the original triangles. It cannot add back missing edges or preserve ribs outside the original. Before saving, Forma rechecks the cut shape under your loads on the design grid. The export check also screens separate triangles for crossings and probes each face for thin spots. Choose 3MF to include millimeter units. Verify the layers in your slicer.</p>' +
+    '<p>Choose Freestanding in Print &amp; balance to keep a base and require unloaded balance with +Z up. Set the overhang angle from vertical. Choose Filament lines to estimate a wall target from your slicer width and wall count. Check the elastic properties under Material. Save setup stores them with your print settings on this device. Choose Require a minimum to reject thin samples and narrow spans between opposing faces. Measured loss adds a whole-wall allowance in millimeters. After a run, open Print check to compare six sides. Tilt the part around bed X and Y to try another angle. The balance, overhang and island checks follow the preview. Set the layer height to look for islands. Red marks areas that start above the bed without a connection to a lower layer. Save print STL uses the preview orientation. Export keeps design coordinates. For an imported part, Intersect with STL trims excess material against the original triangles. It cannot add back missing edges or preserve ribs outside the original. Before saving, Forma rechecks the cut shape under your loads on the design grid. The export check also screens separate triangles for crossings and probes each face for thin spots. Choose 3MF to include millimeter units. Verify the layers in your slicer.</p>' +
     '<h3>Read the result.</h3>' +
     '<p>When a run finishes, watch the shape change. Pause or drag the timeline to inspect a step. Skip or press Escape to see the selected design. Replay starts it again.</p>' +
     '<p>Use the diagonal arrows next to the zoom controls for a clear view of the part. Press Escape or tap them again to bring the panels back.</p>' +

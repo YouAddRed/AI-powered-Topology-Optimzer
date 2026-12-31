@@ -7,7 +7,7 @@ const settingNames = {
   pressureMPa:'Pressure',torqueNmm:'Torque',
   backingDepth:'Face backing',pickMating:'Mating faces',
   layerTensionMPa:'Layer tension',layerShearMPa:'Layer shear',
-  x:'Width X', y:'Depth Y', z:'Height Z', resolution:'Grid', patch:'Point diameter',
+  x:'Width X', y:'Depth Y', z:'Height Z', resolution:'Grid', patch:'Point diameter', wallLoss:'Measured wall loss',
   fraction:'Material kept', goal:'Design goal', limit:'Movement limit', curve:'Surface',
   ribMode:'Curved ribs', extraVolume:'Extra volume', angle:'Overhang limit', wall:'Thickness',
   nozzle:'Nozzle', lineWidth:'Line width', wallLines:'Wall lines', printLayer:'Layer height',
@@ -17,7 +17,7 @@ const settingNames = {
 const settingUnit = {
   pressureMPa:' MPa',torqueNmm:' N·mm',E3:' MPa',G13:' MPa',
   layerTensionMPa:' MPa',layerShearMPa:' MPa',
-  x:' mm',y:' mm',z:' mm',resolution:' cells',patch:'%',fraction:'%',limit:' mm',extraVolume:'%',
+  x:' mm',y:' mm',z:' mm',resolution:' cells',patch:'%',fraction:'%',limit:' mm',extraVolume:'%',wallLoss:' mm',
   angle:'°',wall:' mm',nozzle:' mm',lineWidth:' mm',printLayer:' mm',filamentDensity:' g/cm³',
   E:' MPa',yieldStrength:' MPa'
 }

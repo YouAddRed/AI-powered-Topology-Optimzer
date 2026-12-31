@@ -48,7 +48,7 @@ function pickMating(point) {
   if (index>=0) return removeMating(index)
   const input = $('backingDepth')
   if (!input.reportValidity()) return
-  const depthMM = input.value ? input.valueAsNumber : config.build.wall
+  const depthMM = input.value ? input.valueAsNumber : wallTarget(config.build)
   setMating([...matingFaces,{triangle,depthMM}])
 }
 

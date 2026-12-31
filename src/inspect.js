@@ -1,6 +1,6 @@
 // Run on the validated, indexed export surface. The same tree culls face pairs
-// for self-intersection and short inward rays for the thickness screen.
-function inspectExport({positions:p,indices:f},wall) {
+// for self-intersection, short inward rays and optional opposing face spans.
+function inspectExport({positions:p,indices:f},wall,spans=false) {
   const count=f.length/3, order=new Uint32Array(count)
   const center=new Float64Array(f.length), normal=new Float64Array(f.length)
   const low=new Float64Array(f.length), high=new Float64Array(f.length)
@@ -93,15 +93,98 @@ function inspectExport({positions:p,indices:f},wall) {
     return true
   }
 
+  const report=spans===true ? {pairs:0,thin:0,minimum:null,faces:[]} : null
+  // Allow for coordinate quantization when a rotated mesh is stored in Float32.
+  const scale=Math.max(...root.hi,...root.lo.map(x=>-x))
+  const tolerance=Math.max(epsilon,scale*(p.BYTES_PER_ELEMENT===4 ? 2**-23 : Number.EPSILON))
+  const reach=report ? wall+tolerance : 0
+  // A triangle clipped by three half-planes has at most six vertices.
+  const polygon=report && new Float64Array(18), scratch=report && new Float64Array(18)
+
+  function checkSpan(i,j) {
+    const nx=normal[j],ny=normal[j+1],nz=normal[j+2]
+    const dot=nx*normal[i]+ny*normal[i+1]+nz*normal[i+2]
+    if(dot>-.9) return
+    let distance2=0
+    for(let d=0;d<3;d++) {
+      const gap=Math.max(0,low[i+d]-high[j+d],low[j+d]-high[i+d])
+      distance2+=gap*gap
+    }
+    if(distance2>reach*reach) return
+
+    // The bisector points into i and out of j. Clip i in 3D against the
+    // sides of j extruded along that direction. Work relative to j's origin.
+    const dx=nx-normal[i],dy=ny-normal[i+1],dz=nz-normal[i+2],o=3*f[j]
+    let input=polygon,output=scratch,size=9
+    for(let k=0;k<3;k++) {
+      const a=3*f[i+k]
+      for(let d=0;d<3;d++) input[3*k+d]=p[a+d]-p[o+d]
+    }
+    for(let k=0;k<3;k++) {
+      const a=3*f[j+k],b=3*f[j+(k+1)%3]
+      const ex=p[b]-p[a],ey=p[b+1]-p[a+1],ez=p[b+2]-p[a+2]
+      const x=dy*ez-dz*ey,y=dz*ex-dx*ez,z=dx*ey-dy*ex
+      const offset=x*(p[a]-p[o])+y*(p[a+1]-p[o+1])+z*(p[a+2]-p[o+2])
+      let r=size-3,u=x*input[r]+y*input[r+1]+z*input[r+2]-offset,n=0
+      for(let s=0;s<size;s+=3) {
+        const v=x*input[s]+y*input[s+1]+z*input[s+2]-offset
+        if((u<0 && v>0) || (u>0 && v<0)) {
+          const t=u/(u-v)
+          for(let d=0;d<3;d++) output[n++]=input[r+d]+t*(input[s+d]-input[r+d])
+        }
+        if(v>=0) for(let d=0;d<3;d++) output[n++]=input[s+d]
+        r=s
+        u=v
+      }
+      if(n<9) return
+      const swap=input
+      input=output
+      output=swap
+      size=n
+    }
+
+    // Signed separation is affine over the overlap, so its extrema occur at
+    // polygon vertices. Divide normal distances by cos(half the tilt).
+    let lo=Infinity,hi=-Infinity,area=0,radius2=0
+    for(let s=0;s<size;s+=3) {
+      const h=-(nx*input[s]+ny*input[s+1]+nz*input[s+2])
+      lo=Math.min(lo,h)
+      hi=Math.max(hi,h)
+      const x=input[s]-input[0],y=input[s+1]-input[1],z=input[s+2]-input[2]
+      radius2=Math.max(radius2,x*x+y*y+z*z)
+      if(s>=6) {
+        const u=input[s-3]-input[0],v=input[s-2]-input[1],w=input[s-1]-input[2]
+        area+=(v*z-w*y)*normal[i]+(w*x-u*z)*normal[i+1]+(u*y-v*x)*normal[i+2]
+      }
+    }
+    // Ignore boundary-only projections and outward gaps. A wedge sharing an
+    // edge has positive interior depth even though its minimum is zero.
+    if(hi<=epsilon || area<=tolerance*Math.sqrt(radius2)) return
+    const distance=lo<=epsilon ? 0 : lo*Math.sqrt(2/(1-dot))
+    if(distance>reach) return
+    // Count close inward pairs once. Any intervening surface would make
+    // the first solid chord even shorter, so no visibility ray is needed.
+    report.pairs++
+    if(distance>=wall-tolerance) return
+    report.thin++
+    if(report.minimum===null || distance<report.minimum) {
+      report.minimum=distance
+      report.faces[0]=i/3
+      report.faces[1]=j/3
+    }
+  }
+
   function check(i,node) {
-    for(let d=0;d<3;d++) if(high[i+d]<node.lo[d] || low[i+d]>node.hi[d]) return
+    for(let d=0;d<3;d++) if(high[i+d]+reach<node.lo[d] || low[i+d]-reach>node.hi[d]) return
     if(node.left) {
       check(i,node.left)
       check(i,node.right)
     } else for(let k=node.start;k<node.end;k++) {
       const j=order[k]
-      if(i<j && intersects(i,j))
+      if(i>=j) continue
+      if(intersects(i,j))
         throw Error('The export surface has a self-intersection between faces '+(i/3+1)+' and '+(j/3+1)+'.')
+      if(report) checkSpan(i,j)
     }
   }
 
@@ -162,5 +245,7 @@ function inspectExport({positions:p,indices:f},wall) {
       minimum=Math.min(minimum,nearest)
     }
   }
-  return {probes:count,thin,minimum:thin ? minimum : null}
+  const result={probes:count,thin,minimum:thin ? minimum : null}
+  if(report) result.spans=report
+  return result
 }

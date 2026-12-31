@@ -4,7 +4,7 @@ const recentRuns = []
 
 async function sourceHash(raw) {
   if (!raw || !globalThis.crypto?.subtle) return
-  const bytes = await crypto.subtle.digest('SHA-256',Float64Array.from(raw.p))
+  const bytes = await crypto.subtle.digest('SHA-256',new Float64Array(raw.p))
   return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
 }
 
@@ -30,11 +30,13 @@ async function studyFile() {
   const {raw,...study} = currentStudy()
   if (raw) {
     study.sourceSHA256 = await sourceHash(raw)
-    const bytes = new Uint8Array(Float64Array.from(raw.p).buffer)
+    const compact = raw.p instanceof Float32Array && raw.p.length*8>64*1024*1024
+    const coords = compact ? raw.p : new Float64Array(raw.p)
+    const bytes = new Uint8Array(coords.buffer,coords.byteOffset,coords.byteLength)
     const blocks = []
     for (let i=0;i<bytes.length;i+=24576)
       blocks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))))
-    study.coordinates64 = blocks.join('')
+    study[compact?'coordinates32':'coordinates64'] = blocks.join('')
   }
   return JSON.stringify(study)
 }
@@ -69,6 +71,7 @@ function loadStudyData(data) {
   }
   if (c.settle!==undefined && typeof c.settle!=='boolean') invalid('Invalid stop rule.')
   if (c.symmetry!==undefined && !['X','Y','Z'].includes(c.symmetry)) invalid('Invalid symmetry axis.')
+  if (c.multigrid!==undefined && c.multigrid!=='auto' && typeof c.multigrid!=='boolean') invalid('Check the solver choice.')
   if (c.coarseStart!==undefined && typeof c.coarseStart!=='boolean') invalid('Invalid starting grid.')
   if (!Number.isSafeInteger(Math.round(c.patch*100)) || Math.abs(c.patch*100-Math.round(c.patch*100))>1e-8) invalid('Check the contact diameter.')
   check('patch',Math.round(c.patch*100))
@@ -89,7 +92,7 @@ function loadStudyData(data) {
     if (!Number.isFinite(c[id])) invalid('Check the layer bond strengths.')
     check(id,c[id])
   }
-  if (c.largeGrid!==undefined && typeof c.largeGrid!=='boolean') invalid('Check the grid budget.')
+  if (c.largeGrid!==undefined && c.largeGrid!=='workstation' && typeof c.largeGrid!=='boolean') invalid('Check the grid budget.')
   check('angle',build.angle)
   check('buildAxis',build.direction)
   if (build.layerFilter!==undefined && (typeof build.layerFilter!=='boolean' || (build.layerFilter && build.direction==='Auto')))
@@ -103,7 +106,9 @@ function loadStudyData(data) {
   }
   if (c.gravity!==undefined && (!Object.hasOwn(buildAxes,c.gravity) || !solidDensity(c)))
     invalid('Check the gravity direction and solid density.')
-  if ((build.robust!==undefined && typeof build.robust!=='boolean') || (build.robust && build.requireWalls!==true))
+  if (build.wallLossMM!==undefined) wallTarget(build)
+  if ((build.requireWalls!==undefined && typeof build.requireWalls!=='boolean') ||
+      (build.robust!==undefined && typeof build.robust!=='boolean') || (build.robust && build.requireWalls!==true))
     invalid('Check the wall sampling rule.')
   if (filament) {
     for (const [id,value] of Object.entries({nozzle:filament.nozzleMM,lineWidth:filament.lineWidthMM,
@@ -119,11 +124,14 @@ function loadStudyData(data) {
   const unit = c.stlUnits ?? 'mm'
   if (preset==='custom') {
     check('stlUnits',unit)
-    if (data.coordinates64) {
-      const encoded = atob(data.coordinates64)
-      if (encoded.length%72 || encoded.length>64*1024*1024) invalid('Invalid geometry size.')
-      const buffer = Uint8Array.from(encoded,ch=>ch.charCodeAt(0)).buffer
-      raw = sourceTriangles(new Float64Array(buffer),true)
+    if (data.coordinates64 || data.coordinates32) {
+      if (data.coordinates64 && data.coordinates32) invalid('Conflicting geometry in the study.')
+      const Type = data.coordinates32 ? Float32Array : Float64Array
+      const encoded = atob(data.coordinates32 || data.coordinates64)
+      if (encoded.length%(9*Type.BYTES_PER_ELEMENT) || encoded.length>64*1024*1024) invalid('Invalid geometry size.')
+      const bytes = new Uint8Array(encoded.length)
+      for (let i=0;i<bytes.length;i++) bytes[i] = encoded.charCodeAt(i)
+      raw = sourceTriangles(new Type(bytes.buffer),true)
     } else {
       raw = stlSource
       if (!raw || (data.partName && data.partName!==$('preset').querySelector('[value=custom]').textContent) ||
@@ -144,7 +152,7 @@ function loadStudyData(data) {
     if (point.sourceHit!==undefined) {
       if (!part || !point.cell || !vector(point.anchorMM) || !vector(point.sourceHit?.normal) ||
           !matchesSourceHit(part,point)) invalid('A picked point does not match its STL triangle.')
-      if (!data.coordinates64 && !data.sourceSHA256) invalid('The report is missing its original STL fingerprint.')
+      if (!data.coordinates64 && !data.coordinates32 && !data.sourceSHA256) invalid('The report is missing its original STL fingerprint.')
     }
     if (point.cell) {
       if (!vector(point.cell) || !point.cell.every((n,d)=>Number.isInteger(n) && n>=0 && n<dims[d]) ||
@@ -210,10 +218,11 @@ function restoreStudy(study) {
   $('material').value = Object.keys(materials).find(k=>materials[k][0]===c.E && materials[k][1]===c.nu) || 'Custom'
   if (study.material==='Custom') $('material').value = 'Custom'
   $('buildAxis').value = build.direction
-  $('largeGrid').value = c.largeGrid ? 'on' : 'off'
+  if (c.multigrid===undefined) $('multigrid').value = 'off'
   $('angle').value = build.angle
   $('layerFilter').value = build.layerFilter ? 'on' : 'off'
   $('wall').value = build.wall
+  $('wallLoss').value = build.wallLossMM ?? ''
   $('standing').value = build.stand ? 'free' : 'mounted'
   $('wallRule').value = build.robust ? 'robust' : build.requireWalls ? 'require' : 'prefer'
   if (build.filament) {
@@ -282,7 +291,7 @@ function openStudies() {
         const hash=await sourceHash(study.raw)
         if (!hash) throw Error('Open Forma offline or over HTTPS to verify the original STL.')
         if (hash!==data.sourceSHA256) throw Error('This STL has different geometry. Open the exact file used for the report.')
-        if (!dialog.open || worker || (!data.coordinates64 && study.raw!==stlSource)) return
+        if (!dialog.open || worker || (!data.coordinates64 && !data.coordinates32 && study.raw!==stlSource)) return
       }
       restoreStudy(study)
       dialog.close()

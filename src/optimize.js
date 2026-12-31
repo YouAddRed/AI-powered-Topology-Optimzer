@@ -446,7 +446,8 @@ function applyContacts(grid,c,sourcePads) {
     extraCases.push({label:'Self-weight '+c.gravity,gravity:c.gravity})
     forces.push(new Float64Array(3*nodes))
   }
-  const model={...grid,...space,element:c.element,transverse:c.transverse,issue:issue || goalIssue,goalIssue,
+  const multigrid=c.multigrid===true || (c.multigrid==='auto' && c.resolution>=48)
+  const model={...grid,...space,multigrid,element:c.element,transverse:c.transverse,issue:issue || goalIssue,goalIssue,
     keep,pinned,minPercent,pads,fixed:[...fixed],loads,forces,side,separate,extraCases,weight,mirror,E:c.E,nu:c.nu}
   if(weight) model.forces=caseForces(model,model.fill || model.active)
   return model
@@ -578,10 +579,11 @@ function supportTrial(m,density,direction,angle) {
   return layerFilter(m,{direction,angle}).project(density,density.slice(),true)
 }
 
-function wallReinforcement(m,mesh,wall,{rows,neighbors,shift,weights,sums}) {
+function wallReinforcement(m,mesh,walls,{rows,neighbors,shift,weights,sums}) {
   const {indices,positions}=mesh, {nx,ny,pitch}=m
   const marks=new Uint8Array(indices.length/3)
-  wallCheck(mesh,wall,marks)
+  wallCheck(mesh,walls.wall,marks)
+  if(walls.spans) for(const face of walls.spans.faces) marks[face]=3
   // Mark both sides of a short crossing, then spread its influence across the local filter.
   const thin=new Uint8Array(m.active.length)
   for(let t=0;t<marks.length;t++) if(marks[t]){
@@ -673,14 +675,22 @@ function mirrorRegion(m,buildAxis) {
   return {fe,source,fold,forces,copies,u:forces.map(f=>new Float64Array(f.length))}
 }
 
+function wallTarget(build) {
+  const loss=build.wallLossMM ?? 0
+  if(!Number.isFinite(loss) || loss<0 || loss>5000 || (loss && !build.requireWalls))
+    throw Error('Enter the measured loss across a whole wall in millimeters.')
+  return build.wall+loss
+}
+
 function requiredWalls(mesh,wall) {
   const sample=wallCheck(mesh,wall)
   if(!sample.tested || sample.thin) return sample
-  const faces=inspectExport(mesh,wall)
-  if(faces.thin) {
-    sample.thin=faces.thin
-    sample.tested+=faces.probes
-    sample.minimum=Math.min(sample.minimum,faces.minimum)
+  const {thin,minimum,probes,spans}=inspectExport(mesh,wall,true)
+  sample.spans=spans
+  if(thin || spans.thin) {
+    sample.thin=thin+spans.thin
+    sample.tested+=probes+spans.pairs
+    sample.minimum=Math.min(sample.minimum,minimum ?? Infinity,spans.minimum ?? Infinity)
   }
   return sample
 }
@@ -696,6 +706,7 @@ function findPassingWallThickness(mesh,sample) {
 
 function optimize(m,c,report=()=>{},offer=false) {
   if(c.ribs) checkRibSettings(m,c.ribs)
+  const targetWall=c.build && wallTarget(c.build)
   if(c.build) {
     const {angle,wall,direction}=c.build
     if(!(Number.isFinite(angle) && angle>=1 && angle<=75 && wall>0 && Number.isFinite(wall) &&
@@ -707,6 +718,7 @@ function optimize(m,c,report=()=>{},offer=false) {
   const targets=materialTargets(m,c), seed=targets[0]
   const n=m.active.length, target=seed*m.total
   const history=[],frames=[]
+  const cycles=m.multigrid ? {solves:0,levels:0,standard:0,steps:0} : null
   const checkpoints=new Set([2])
   for(let i=0;i<=12;i++) checkpoints.add(1+Math.round((c.iterations-1)*(i/12)**2))
   let start,coarseSteps=0,coarseReason
@@ -761,8 +773,15 @@ function optimize(m,c,report=()=>{},offer=false) {
       if(final) displacement.fill(0)
       const progress=n>=20000?steps=>report({stage:'equilibrium',phase,steps,load:k+1}):null
       // A node shared by all copies can amplify the relative residual by sqrt(copies).
-      const tol=final ? 1e-6 : 5e-4/Math.sqrt(copies)
+      const tol=final ? 1e-6 : (m.multigrid?5e-5:5e-4)/Math.sqrt(copies)
       const solved=solver.solve(f,displacement,tol,(final?3200:1400)*capacity,progress)
+      if(cycles && solved.steps) {
+        cycles.steps+=solved.steps
+        if(solved.multigridLevels) {
+          cycles.solves++
+          cycles.levels=Math.max(cycles.levels,solved.multigridLevels)
+        } else cycles.standard++
+      }
       compliance+=solved.compliance*copies
       residual=Math.max(residual,solved.residual*Math.sqrt(copies))
       const e=solver.energies(displacement)
@@ -814,7 +833,7 @@ function optimize(m,c,report=()=>{},offer=false) {
       const {mesh,fill}=surface(space,density,curve,fraction,false,level)
       const {volume}=validateMesh(mesh)
       traceContacts(space,fill)
-      const walls=requiredWalls(mesh,c.build.wall)
+      const walls=requiredWalls(mesh,targetWall)
       if(!walls.tested || walls.thin) throw Error('Wall samples did not pass.')
       if(c.build.stand) {
         const {upright}=buildCheck(mesh,c.build)
@@ -877,11 +896,11 @@ function optimize(m,c,report=()=>{},offer=false) {
       const item=candidate(curve,density,fraction,base,trial?.rib)
       const score=item.score
       if(trial) Object.assign(score,{target,...trial})
-      if(requireWalls) score.build.walls=requiredWalls(item.mesh,c.build.wall)
+      if(requireWalls) score.build.walls=requiredWalls(item.mesh,targetWall)
       const rank=cost(score), current=best && cost(best.score)
       // The leading cost only decreases. A shape outside this band cannot win later.
       if(c.build && !requireWalls && Number.isFinite(rank) && (!best || rank<=current*(1+allowance)))
-        score.build.walls=wallCheck(item.mesh,c.build.wall)
+        score.build.walls=wallCheck(item.mesh,targetWall)
       results.push(score)
       designs.push({score,density,fraction})
       const wallOrder=requireWalls && best ? wallFraction(score)-wallFraction(best.score) : 0
@@ -977,7 +996,7 @@ function optimize(m,c,report=()=>{},offer=false) {
   }
   if(leader && c.curve==='Auto' && best.score.build?.walls?.thin) {
     const {score,mesh,density}=best
-    const weight=wallReinforcement(m,mesh,c.build.wall,filter)
+    const weight=wallReinforcement(m,mesh,score.build.walls,filter)
     for(const scale of [.02,.08,.18]) {
       report({stage:'refine',variant:'wall'})
       const adjusted=Float32Array.from(density,(v,i)=>m.active[i]?Math.min(1,v+scale*weight[i]):0)
@@ -1053,10 +1072,10 @@ function optimize(m,c,report=()=>{},offer=false) {
   }
   if(requireWalls && wallFraction(best.score)>0) {
     const {minimum,thin,tested}=best.score.build.walls
-    const error=Error('No tested shape passed the '+c.build.wall+' mm wall samples. Try more material, a finer grid or a different print setup.')
-    error.recovery={kind:'walls',wallMM:c.build.wall,thin,tested}
+    const error=Error('No tested shape passed the '+Number(targetWall.toPrecision(6))+' mm wall samples and opposing-face checks. Try more material or a finer grid.')
+    error.recovery={kind:'walls',wallMM:targetWall,thin,tested}
     if(tested && Number.isFinite(minimum)) error.recovery.minimumMM=minimum
-    if(offer && !c.build.robust && !c.build.filament && (c.goal!=='movement' || best.score.movement<=c.limit))
+    if(offer && !c.build.robust && !c.build.filament && !c.build.wallLossMM && (c.goal!=='movement' || best.score.movement<=c.limit))
       error.recovery.nextWallMM=findPassingWallThickness(best.mesh,best.score.build.walls)
     throw error
   }
@@ -1075,7 +1094,7 @@ function optimize(m,c,report=()=>{},offer=false) {
       if(!score.build || score.build.walls) continue
       const space=score.rib?.expand ? ribDomain(m,density) : m
       const mesh=score===best.score ? best.mesh : surface(space,density,score.curve,fraction).mesh
-      score.build.walls=wallCheck(mesh,c.build.wall)
+      score.build.walls=wallCheck(mesh,targetWall)
     }
     if(ribStudy) ribStudy.passing=eligible.filter(d=>d.score.rib).length
   }
@@ -1133,6 +1152,7 @@ function optimize(m,c,report=()=>{},offer=false) {
     geometry.originalError=error.message
   }
   const solved={...score,...geometry,fields,results,history,refinement,choice,frames,searchCells,alternatives,reactions,ribStudy}
+  if(cycles) solved.multigrid=cycles
   if(c.coarseStart) solved.coarse={steps:coarseSteps,reason:coarseReason}
   if(missed) {
     missed.recovery.solved=solved

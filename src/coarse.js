@@ -39,7 +39,7 @@ function coarseModel(m) {
   const total=active.reduce((a,b)=>a+b,0),pinned=keep.reduce((a,b)=>a+b,0)
   const weight=m.weight && {...m.weight,perCellN:8*m.weight.perCellN}
   return {nx,ny,nz,active,keep,parent,forces,total,pinned,fixed:[...locked],weight,
-    pitch:2*m.pitch,E:m.E,nu:m.nu,element:m.element,transverse:m.transverse}
+    pitch:2*m.pitch,E:m.E,nu:m.nu,multigrid:m.multigrid,element:m.element,transverse:m.transverse}
 }
 
 function coarseSearch(fine,c,target,steps,progress) {
@@ -63,7 +63,7 @@ function coarseSearch(fine,c,target,steps,progress) {
     let compliance=0,residual=0
     const forces=m.weight ? caseForces(m,rho) : m.forces
     for(const [k,f] of forces.entries()) {
-      const solved=fe.solve(f,u[k],5e-4,1600)
+      const solved=fe.solve(f,u[k],m.multigrid?5e-5:5e-4,1600)
       const work=fe.energies(u[k])
       if(m.weight && k===forces.length-1) weightSensitivity(m,rho,u[k],work)
       for(let i=0;i<energy.length;i++) energy[i]+=work[i]

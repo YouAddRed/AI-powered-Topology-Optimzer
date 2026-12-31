@@ -143,16 +143,21 @@
                   <option value="48">48 cells · fine</option>
                   <option value="54">54 cells</option>
                   <option value="64">64 cells</option>
+                  <option value="72">72 cells</option>
                   <option value="80">80 cells</option>
-                  <option value="96">96 cells · slow</option>
+                  <option value="96">96 cells</option>
+                  <option value="112">112 cells</option>
+                  <option value="128">128 cells</option>
                 </select></label
               >
               <div id="gridBudget" hidden>
                 <label class="row">Grid budget<select id="largeGrid">
                   <option value="off">160,000 cells</option>
                   <option value="on">262,144 · desktop</option>
+                  <option value="workstation">512,000 · high memory</option>
                 </select></label>
-                <p class="note">Large solves can take several minutes and use gigabytes of memory. Start smaller on phones.</p>
+                <p id="gridEstimate" class="note"></p>
+                <p class="note">Fine grids can take several minutes and use gigabytes of memory. Start smaller on phones.</p>
               </div>
             </div>
             <section id="forceEditor" class="group">
@@ -276,13 +281,18 @@
                 <label class="row">Solid density (g/cm³)<input id="filamentDensity" type="number" min="0.001" max="100" step="any" placeholder="Optional" /></label>
                 <label class="row">Self-weight<select id="gravity"><option value="">Off</option></select></label>
                 <p class="note" id="gravityHint" hidden>Gravity acts alone along the selected model axis. Enter solid density above. The weight changes as material is removed.</p>
-                <label class="row">Wall samples<select id="wallRule">
+                <label class="row">Wall check<select id="wallRule" aria-describedby="wallHint">
                     <option value="prefer">Prefer passing</option>
-                    <option value="require">Require all to pass</option>
+                    <option value="require">Require a minimum</option>
                     <option value="robust">Test three shapes</option>
                   </select></label>
-                <p class="note">The solver assumes solid material. Sparse infill and weak layer bonds can change how far your print bends and where it breaks.</p>
                 <p class="note" id="wallHint">Auto can move material toward thin spots. The scan can miss small features. Check the layers in your slicer.</p>
+                <div id="wallLossRow" hidden>
+                  <label class="row">Measured loss (mm)<input type="number" id="wallLoss" min="0" max="5000" step="any" placeholder="Optional" aria-describedby="wallLossHint" disabled /></label>
+                  <p class="note" id="wallLossHint">How much thinner was a whole wall on a test print? For a 1.2 mm wall that printed at 1.1 mm, enter 0.1.</p>
+                  <p class="note" id="wallGrid"></p>
+                </div>
+                <p class="note">The solver assumes solid material. Sparse infill and weak layer bonds can change how far your print bends and where it breaks.</p>
               </div>
             </details>
             <details id="loads">
@@ -399,6 +409,12 @@
                 </select></label>
                 <p class="note">Both halves of the grid must match, including clearances. Loads stay where you place them. Trimming to the STL can change the symmetry.</p>
                 <label class="row">Iterations<input type="number" min="5" max="300" step="1" id="iterations" required /></label>
+                <label class="row">Solver<select id="multigrid" aria-describedby="solverHint">
+                  <option value="auto">Auto</option>
+                  <option value="on">Multigrid</option>
+                  <option value="off">Standard</option>
+                </select></label>
+                <p class="note" id="solverHint"></p>
                 <label class="row">Start grid<select id="coarseStart">
                   <option value="off">Full resolution</option>
                   <option value="on">Coarse, then refine</option>
@@ -758,7 +774,7 @@
             <p id="islandStatus"></p>
             <button id="fewerStarts" hidden></button>
           </div>
-          <div><h3>Wall samples</h3><p id="wallStatus"></p><p id="filamentStatus" hidden></p></div>
+          <div><h3>Wall check</h3><p id="wallStatus"></p><p id="filamentStatus" hidden></p></div>
           <div><svg id="standPlot" class="footprint" viewBox="0 0 80 60" aria-hidden="true"></svg><h3>Standing upright · +Z</h3><p id="standStatus"></p></div>
           <p class="plotNote">The dot marks the center of mass of a solid part. Infill changes weight, balance and stiffness. Check the sliced part before printing.</p>
         </div>

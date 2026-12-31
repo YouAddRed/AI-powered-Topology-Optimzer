@@ -146,7 +146,7 @@ class BlockSolver {
     if(this.normal) for(const i of this.normal) y[i]=0
   }
 
-  solve(f,u,tol=0.0001,limit=1400,onStep=null) {
+  solve(f,u,tol=0.0001,limit=1400,onStep=null,cycle=null) {
     const [r,z,p,Ap]=this.tmp, inv=this.inv, workspace=this.workspace
     const norm=dot(f,f)
     if(!norm) throw Error('Move the force away from the fixed points.')
@@ -158,6 +158,10 @@ class BlockSolver {
       rz+=r[i]*z[i]
       rr+=r[i]*r[i]
     }
+    if(cycle && rr>norm*tol*tol) {
+      cycle.apply(r,p)
+      rz=dot(r,p)
+    }
     while(rr>norm*tol*tol && steps<limit){
       if(workspace) {
         Ap.fill(0)
@@ -165,6 +169,7 @@ class BlockSolver {
         if(this.normal) for(const i of this.normal) Ap[i]=0
       } else this.multiply(p,Ap)
       const denom=dot(p,Ap)
+      if(cycle && (!(denom>0) || !(rz>0))) return null
       if(!(denom>0)) throw Error('The model is unstable. Check where the part attaches and look for gaps.')
       const alpha=rz/denom
       let next=0
@@ -176,6 +181,10 @@ class BlockSolver {
         z[i]=inv[i]*r[i]
         next+=r[i]*z[i]
       }
+      if(cycle && rr>norm*tol*tol) {
+        cycle.apply(r,z)
+        next=dot(r,z)
+      }
       const beta=next/rz
       for(let i=0;i<f.length;i++) p[i]=z[i]+beta*p[i]
       rz=next
@@ -185,8 +194,10 @@ class BlockSolver {
     this.multiply(u,Ap)
     for(let i=0;i<f.length;i++) r[i]=f[i]-Ap[i]
     const residual=Math.sqrt(dot(r,r)/norm), compliance=dot(f,u)
-    if(!(residual<=tol*1.05 && compliance>0 && Number.isFinite(compliance)))
+    if(!(residual<=tol*1.05 && compliance>0 && Number.isFinite(compliance))) {
+      if(cycle) return null
       throw Error('The solver could not balance the forces. Try wider supports or keep more volume.')
+    }
     return {compliance,residual,steps}
   }
 
@@ -299,6 +310,244 @@ class GridFields {
   }
 }
 
+// Geometric V-cycle. P interpolates the three displacement components at
+// half steps. An odd final interval uses a parent just outside the box, so
+// P still reproduces translations and rotations without stretching a cell.
+class ElasticityMultigrid {
+  constructor(nx,ny,nz,fine=true) {
+    const sy=nx+1,sz=sy*(ny+1),nodes=sz*(nz+1)
+    const vector=()=>new Float64Array(3*nodes)
+    this.inv=vector()
+    if(fine) this.start=vector()
+    else {
+      this.b=vector()
+      this.x=vector()
+      // PᵀAP has the same 27-point stencil. Index its upper blocks by
+      // dx + 3 dy + 9 dz, which ranges from 0 to 13 for forward edges.
+      this.position=new Int32Array(nodes)
+      this.slot=new Int32Array(14*nodes)
+      const rows=new Int32Array(nodes+1),columns=new Int32Array(14*nodes)
+      let count=0
+      for(let z=0,n=0;z<=nz;z++) for(let y=0;y<=ny;y++) for(let x=0;x<=nx;x++,n++){
+        this.position[n]=x+3*y+9*z
+        for(let k=0;k<=1 && z+k<=nz;k++)
+          for(let j=Math.max(-y,-1);j<=1 && y+j<=ny;j++)
+            for(let i=Math.max(-x,-1);i<=1 && x+i<=nx;i++) {
+              const offset=i+3*j+9*k
+              if(offset<0) continue
+              this.slot[n*14+offset]=9*count
+              columns[count++]=3*(n+i+sy*j+sz*k)
+            }
+        rows[n+1]=count
+      }
+      this.layout={rows,columns}
+      this.values=new Float64Array(9*count)
+    }
+    if(nodes<=125) {
+      this.width=3*(2+sy+sz)
+      this.factor=new Float64Array(3*nodes*this.width)
+      this.levels=1
+      return
+    }
+    this.work=vector()
+    const cx=Math.ceil(nx/2),cy=Math.ceil(ny/2),cz=Math.ceil(nz/2)
+    this.coarse=new ElasticityMultigrid(cx,cy,cz,false)
+    this.levels=1+this.coarse.levels
+    const row=this.row=new Int32Array(nodes+1)
+    const size=n=>n+1+Math.ceil(n/2)
+    const parent=this.parent=new Int32Array(size(nx)*size(ny)*size(nz))
+    let t=0
+    for(let z=0,n=0;z<=nz;z++) for(let y=0;y<=ny;y++) for(let x=0;x<=nx;x++,n++){
+      for(let k=z>>1;k<=(z+1)>>1;k++) for(let j=y>>1;j<=(y+1)>>1;j++)
+        for(let i=x>>1;i<=(x+1)>>1;i++) parent[t++]=i+(cx+1)*(j+(cy+1)*k)
+      row[n+1]=t
+    }
+  }
+
+  // Reuse all geometry and vectors across assemblies, and the complete
+  // hierarchy across loads. Zero diagonal entries suppress unused DOFs.
+  update(layout,values,inv,normal) {
+    this.layout=layout
+    this.values=values
+    this.normal=normal
+    this.inv.set(inv)
+    if(normal) for(const i of normal) this.inv[i]=0
+    return this.project()
+  }
+
+  project() {
+    const {layout:{rows,columns},values:K,inv,normal,row,parent,coarse}=this
+    const {position,slot,values:C}=coarse
+    C.fill(0)
+    for(let i=0;i<rows.length-1;i++) {
+      for(let t=rows[i];t<rows[i+1];t++) {
+        const j=columns[t]/3,k=9*t
+        const w=1/((row[i+1]-row[i])*(row[j+1]-row[j]))
+        let a=w*K[k],b=w*K[k+1],c=w*K[k+2]
+        let d=w*K[k+3],e=w*K[k+4],f=w*K[k+5]
+        let g=w*K[k+6],h=w*K[k+7],l=w*K[k+8]
+        if(normal) {
+          if(!inv[3*i]) a=b=c=0
+          if(!inv[3*i+1]) d=e=f=0
+          if(!inv[3*i+2]) g=h=l=0
+          if(!inv[3*j]) a=d=g=0
+          if(!inv[3*j+1]) b=e=h=0
+          if(!inv[3*j+2]) c=f=l=0
+        }
+        // Each off-diagonal fine block contributes its transpose too.
+        for(let u=row[i];u<row[i+1];u++) for(let v=row[j];v<row[j+1];v++) {
+          const p=parent[u],q=parent[v],offset=position[q]-position[p]
+          if(p<=q) {
+            const s=slot[14*p+offset]
+            C[s]+=a; C[s+1]+=b; C[s+2]+=c
+            C[s+3]+=d; C[s+4]+=e; C[s+5]+=f
+            C[s+6]+=g; C[s+7]+=h; C[s+8]+=l
+          }
+          if(p>=q && i!==j) {
+            const s=slot[14*q-offset]
+            C[s]+=a; C[s+1]+=d; C[s+2]+=g
+            C[s+3]+=b; C[s+4]+=e; C[s+5]+=h
+            C[s+6]+=c; C[s+7]+=f; C[s+8]+=l
+          }
+        }
+      }
+    }
+    const starts=coarse.layout.rows
+    for(let i=0;i<starts.length-1;i++) for(let j=0;j<3;j++) {
+      const d=C[9*starts[i]+4*j]
+      coarse.inv[3*i+j]=d>0?1/d:0
+    }
+    return coarse.coarse ? coarse.project() : coarse.factorize()
+  }
+
+  // Banded Cholesky only on the last, bounded stencil. A small relative
+  // shift handles dependent interpolation columns at voids and cut edges.
+  // This changes only the preconditioner, never the equilibrium matrix.
+  factorize() {
+    const {layout:{rows,columns},values:K,width:w,factor:L,inv}=this
+    L.fill(0)
+    for(let i=0;i<rows.length-1;i++) for(let t=rows[i];t<rows[i+1];t++) {
+      for(let a=0;a<3;a++) for(let b=t===rows[i]?a:0;b<3;b++){
+        const j=columns[t]+b
+        L[j*w+j-(3*i+a)]=K[9*t+3*a+b]
+      }
+    }
+    for(let i=0;i<inv.length;i++) {
+      const start=Math.max(0,i-w+1)
+      L[i*w]*=1+1e-10
+      for(let j=start;j<=i;j++) {
+        let v=L[i*w+i-j]
+        for(let k=start;k<j;k++) v-=L[i*w+i-k]*L[j*w+j-k]
+        if(i!==j) L[i*w+i-j]=v*L[j*w]
+        else if(v>0) L[i*w]=1/Math.sqrt(v)
+        else if(v!==0 || inv[i]) return false
+      }
+    }
+    return true
+  }
+
+  // Forward Gauss-Seidel solve (D+L)x=b, or form b-Lx for the reverse sweep.
+  lower(b,x,solve) {
+    const {layout:{rows,columns},values:K,inv,work:r}=this
+    r.set(b)
+    for(let n=0;n<rows.length-1;n++) {
+      const first=rows[n],end=rows[n+1]
+      if(first===end) continue
+      const i=3*n,k=9*first
+      if(solve) x[i]=r[i]*inv[i]
+      const a=x[i]
+      r[i+1]-=K[k+1]*a
+      if(solve) x[i+1]=r[i+1]*inv[i+1]
+      const d=x[i+1]
+      r[i+2]-=K[k+2]*a+K[k+5]*d
+      if(solve) x[i+2]=r[i+2]*inv[i+2]
+      const c=x[i+2]
+      for(let t=first+1;t<end;t++) {
+        const j=columns[t],s=9*t
+        r[j]-=K[s]*a+K[s+3]*d+K[s+6]*c
+        r[j+1]-=K[s+1]*a+K[s+4]*d+K[s+7]*c
+        r[j+2]-=K[s+2]*a+K[s+5]*d+K[s+8]*c
+      }
+    }
+  }
+
+  // After the forward solve b-Ax = -U x. After the coarse correction,
+  // solve (D+U)x = b-Lx. Paired sweeps keep the V-cycle symmetric and SPD.
+  upper(x,solve) {
+    const {layout:{rows,columns},values:K,inv,work:r}=this
+    for(let n=rows.length-2;n>=0;n--) {
+      const first=rows[n],end=rows[n+1]
+      const i=3*n,k=9*first
+      if(first===end) {
+        const out=solve?x:r
+        out[i]=out[i+1]=out[i+2]=0
+        continue
+      }
+      let p=0,q=0,h=0
+      for(let t=first+1;t<end;t++) {
+        const j=columns[t],s=9*t,a=x[j],d=x[j+1],c=x[j+2]
+        p-=K[s]*a+K[s+1]*d+K[s+2]*c
+        q-=K[s+3]*a+K[s+4]*d+K[s+5]*c
+        h-=K[s+6]*a+K[s+7]*d+K[s+8]*c
+      }
+      if(solve) {
+        x[i+2]=(r[i+2]+h)*inv[i+2]
+        x[i+1]=(r[i+1]+q-K[k+5]*x[i+2])*inv[i+1]
+        x[i]=(r[i]+p-K[k+1]*x[i+1]-K[k+2]*x[i+2])*inv[i]
+      } else {
+        r[i+2]=h
+        r[i+1]=q-K[k+5]*x[i+2]
+        r[i]=p-K[k+1]*x[i+1]-K[k+2]*x[i+2]
+      }
+    }
+  }
+
+  apply(b,x) {
+    const {coarse,work:r,normal,row,parent}=this
+    if(!coarse) {
+      const {factor:L,width:w}=this
+      for(let i=0;i<b.length;i++) {
+        let v=b[i]
+        for(let j=Math.max(0,i-w+1);j<i;j++) v-=L[i*w+i-j]*x[j]
+        x[i]=v*L[i*w]
+      }
+      for(let i=b.length-1;i>=0;i--) {
+        x[i]*=L[i*w]
+        for(let j=Math.max(0,i-w+1);j<i;j++) x[j]-=L[i*w+i-j]*x[i]
+      }
+      return
+    }
+    x.fill(0)
+    this.lower(b,x,true)
+    this.upper(x,false)
+    if(normal) for(const i of normal) r[i]=0
+    const {b:rhs,x:correction}=coarse
+    rhs.fill(0)
+    for(let n=0;n<row.length-1;n++) {
+      const i=3*n,w=1/(row[n+1]-row[n])
+      for(let t=row[n];t<row[n+1];t++) {
+        const j=3*parent[t]
+        rhs[j]+=w*r[i]
+        rhs[j+1]+=w*r[i+1]
+        rhs[j+2]+=w*r[i+2]
+      }
+    }
+    coarse.apply(rhs,correction)
+    for(let n=0;n<row.length-1;n++) {
+      const i=3*n,w=1/(row[n+1]-row[n])
+      for(let t=row[n];t<row[n+1];t++) {
+        const j=3*parent[t]
+        x[i]+=w*correction[j]
+        x[i+1]+=w*correction[j+1]
+        x[i+2]+=w*correction[j+2]
+      }
+    }
+    if(normal) for(const i of normal) x[i]=0
+    this.lower(b,x,false)
+    this.upper(x,true)
+  }
+}
+
 class Elasticity extends BlockSolver {
   constructor(grid,fixed,normal=null) {
     const {nx,ny,nz,active}=grid
@@ -344,6 +593,22 @@ class Elasticity extends BlockSolver {
     this.indexBuffer=workspace?.layout
     this.block=neighbors
     this.values=workspace?.values ?? new Float64Array(9*total)
+    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz)
+  }
+
+  solve(f,u,tol,limit,onStep) {
+    if(this.cycleReady) {
+      const cycle=this.gridCycle
+      cycle.start.set(u)
+      const result=super.solve(f,u,tol,limit,onStep,cycle)
+      if(result) {
+        if(result.steps) result.multigridLevels=cycle.levels
+        return result
+      }
+      // A failed numerical check retries Jacobi from the original warm start.
+      u.set(cycle.start)
+    }
+    return super.solve(f,u,tol,limit,onStep)
   }
 
   energies(u) { return this.cells.energies(u) }
@@ -397,5 +662,6 @@ class Elasticity extends BlockSolver {
       this.indexBuffer.columns.set(layout.columns)
     }
     this.setMatrix(layout,K)
+    if(this.gridCycle) this.cycleReady=this.gridCycle.update(layout,K,this.inv,this.normal)
   }
 }

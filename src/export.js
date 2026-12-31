@@ -16,15 +16,25 @@ async function loadManifold() {
 async function prepareExport({data}) {
   try {
     const {mesh,source,format,config,model,original} = data
-    const {wall,requireWalls,stand} = config.build
+    const {requireWalls,stand} = config.build
+    const wall = wallTarget(config.build)
     if (config.interfaces?.length && (!source || !model?.interfaces))
       throw Error('Mating faces need the original STL and contact plan.')
     const output = source ? await clipToSource(mesh,source,model?.interfaces) : mesh
     const stats = validateMesh(output)
-    const probe = inspectExport(output,wall)
-    const walls = wallCheck(output,wall)
-    if (requireWalls && (!walls.tested || walls.thin || probe.thin))
-      throw Error('The exported shape fails the required wall check.')
+    function inspectWalls(surface) {
+      const walls = wallCheck(surface,wall)
+      if (requireWalls && (!walls.tested || walls.thin))
+        throw Error('The exported shape fails the required wall check.')
+      const probe = inspectExport(surface,wall,!walls.thin && !!walls.tested)
+      if (requireWalls && (probe.thin || probe.spans?.thin)) {
+        const mm = Math.min(probe.minimum ?? Infinity,probe.spans?.minimum ?? Infinity)
+        throw Error('The exported shape has a wall span of ' + Number(mm.toPrecision(5)) +
+          ' mm. The target is ' + Number(wall.toPrecision(5)) + ' mm.')
+      }
+      return {walls,probe}
+    }
+    let inspection = inspectWalls(output)
     if (source && stand) {
       const {upright} = buildCheck(output,config.build)
       if (!(upright.margin>0 && upright.contact>0))
@@ -34,10 +44,7 @@ async function prepareExport({data}) {
     const actual = bed ? bedMesh(output,bed.direction,bed.tiltX,bed.tiltY) : output
     if (bed) {
       validateMesh(actual)
-      const measured = inspectExport(actual,wall)
-      const samples = wallCheck(actual,wall)
-      if (requireWalls && (measured.thin || !samples.tested || samples.thin))
-        throw Error('The rotated file fails the required wall check.')
+      inspection = inspectWalls(actual)
     }
     const stl = writeSTL(actual)
     const check = readSTL(stl)
@@ -49,7 +56,7 @@ async function prepareExport({data}) {
       return
     }
     const file = format==='3mf' ? write3MF(actual) : new Blob([stl],{type:'model/stl'})
-    self.postMessage({file,dims:check.dims,stats,walls,probe,output:source && !data.quick ? output : null,trim})
+    self.postMessage({file,dims:check.dims,stats,...inspection,output:source && !data.quick ? output : null,trim})
   } catch(error) {
     self.postMessage({error:error.message || 'This shape could not be exported.'})
   }
@@ -77,6 +84,12 @@ function interfaceNote(trim) {
   return 'Mating faces verified · ' + pretty(area) + ' mm² retained. '
 }
 
+function spanNote(spans) {
+  if (!spans) return ''
+  return spans.thin ? ' Shortest flagged span between opposing faces is ' + precision(spans.minimum) + ' mm.'
+    : ' No short spans found between near-opposite faces.'
+}
+
 function saveCheckedSTL(mesh, current, status, suffix, curve, score=result) {
   const study = result
   const clip = !!model.interfaces
@@ -84,7 +97,7 @@ function saveCheckedSTL(mesh, current, status, suffix, curve, score=result) {
   const task = exportWorker(clip)
   const original = status.textContent
   status.textContent = 'Checking the export surface…'
-  function finish({error,file,probe,trim,progress}) {
+  function finish({error,file,probe,walls,trim,progress}) {
     if (progress) return
     task.terminate()
     if (result!==study || mesh!==current()) return
@@ -93,7 +106,8 @@ function saveCheckedSTL(mesh, current, status, suffix, curve, score=result) {
       status.textContent = 'Export stopped. ' + error
       return
     }
-    status.textContent = interfaceNote(trim) + original + (probe.thin ? ' Thin spots found on ' + pretty(probe.thin) + ' faces. Check the layers in your slicer.' : '')
+    status.textContent = interfaceNote(trim) + original + (probe.thin || walls.thin ?
+      ' Thin spots found. Check the layers in your slicer.' : '') + spanNote(probe.spans)
     download(file,'stl',file.type,suffix,curve)
   }
   task.onerror = () => finish({error:'Try a smaller mesh.'})
@@ -166,7 +180,7 @@ function openExport() {
         pretty(walls.thin) + ' of ' + pretty(walls.tested) + ' wall samples below ' + precision(walls.wall) + ' mm.'
       status.textContent = trimNote + dims.map(precision).join(' × ') + ' mm · ' + pretty(stats.triangles) +
         ' triangles · One closed shell. ' + wallNote + ' ' + pretty(probe.thin) +
-        ' thin spots in ' + pretty(probe.probes) + ' face probes. Verify in your slicer.'
+        ' thin spots in ' + pretty(probe.probes) + ' face probes.' + spanNote(probe.spans) + ' Verify in your slicer.'
       preview.set(model,config,data.output || study.mesh)
       $('exportPreview').style.visibility = ''
       file = data.file
