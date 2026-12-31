@@ -12,7 +12,9 @@
   for(const stl of [null,file]){
     const settings={...defaults,resolution:64,dimensions:[100,100,100]}
     check(designGrid({...settings,largeGrid:true},stl).total===262144,'large grid count')
-    for(const extra of [{},{largeGrid:1},{largeGrid:true,resolution:65}]){
+    check(designGrid({...settings,largeGrid:'workstation',resolution:80},stl).total===512000,'workstation cube count')
+    for(const extra of [{},{largeGrid:1},{largeGrid:true,resolution:65},{largeGrid:'512000',resolution:80},
+                         {largeGrid:'workstation',resolution:81}]){
       let rejected=false
       try { designGrid({...settings,...extra},stl) } catch(e) { rejected=/exceeds/.test(e.message) }
       check(rejected,'grid budget bypass')
