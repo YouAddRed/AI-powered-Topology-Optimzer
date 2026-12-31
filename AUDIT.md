@@ -2,11 +2,11 @@
 
 ## Current status
 
-Of the 23 requests, 17 are available, 3 have limits worth checking before use, 2 are partial and 1 is experimental. The tests below use simulated loads and a slicer. No physical part was tested.
+Of the 23 requests, 18 are available, 4 have specific limits and 1 remains partial. The checks cover numerical results and exported geometry. No physical part was tested.
 
 | # | Status | What to check |
 |---|---|---|
-| 1 | Partial | The smoothing table on a 64³ cube now takes 26.25 MiB instead of 187 MiB. The grid cap is unchanged. A 100 mm cube still has 1.5625 mm cells. |
+| 1 | Available within limits | Up to 128 cells on the longest side and 512,000 cells in the bounding box. A 100 mm cube fits at 80³ and 1.25 mm per cell. Features smaller than a cell may be missed in structural analysis. |
 | 2 | Available | Change resolution and confirm that forces and supports stay anchored in millimeters. |
 | 3 | Available | Each load and support needs a face-connected path. The solver removes floating material and flags edge or corner contacts. |
 | 4 | Available | Studies keeps four recent results in this tab. |
@@ -18,19 +18,38 @@ Of the 23 requests, 17 are available, 3 have limits worth checking before use, 2
 | 10 | Available | Reserve solid and empty regions, pads and bore clearances on the grid. |
 | 11 | Available within limits | Pick planar mating faces on the original STL. Export restores backing inside the source, checks the covered area and solves the cut part. Curved faces have no equivalent guarantee. |
 | 12 | Available | Bending-enhanced bricks use nine incompatible modes. See the beam test below. |
-| 13 | Partial | Millimeter and extrusion-line targets plus a three-surface sensitivity check. No continuous minimum wall guarantee. |
+| 13 | Partial | Continuous checks over near-opposite triangle pairs, a measured wall loss in mm, sample rays and three-surface checks. No guarantee for arbitrary geometry, sharp tips or a printed part. |
 | 14 | Available | Pick an axis and angle to cap the search density layer by layer. Check the smoothed result separately. |
 | 15 | Available | Use measured layer and through-thickness stiffness, then solve the same design along X, Y and Z. Opening and shear checks are separate. |
 | 16 | Available | Setup and report warn about sparse infill. |
 | 17 | Available | Movement in mm, peak stress and first-yield ratio with supplied ductile yield strength. |
 | 18 | Available | Up to eight force patches, simultaneous or separate loads, side and off-angle checks, pressure, torque, self-weight and a mirror plane. The last three load types run independently. |
 | 19 | Available within limits | STL and 3MF downloads check shell, winding, edge and vertex topology, crossings between faces without shared vertices, and thin spots. Local thinning can fall between probes. |
-| 20 | Experiment | Two-level preconditioning reduced iterations but cost more with setup. The production solver stays unchanged. |
+| 20 | Available | Solver Auto uses sparse geometric multigrid at resolution 48 and above. Standard remains selectable and serves as a fallback. Adaptive verification uses its own solver. |
 | 21 | Available | Optional coarse start followed by full-grid optimization and verification. |
 | 22 | Available | Mass with density, movement, iteration time estimates and early stopping. |
 | 23 | Available | The example and guide explain the metrics and limitations. |
 
-### Evidence for this release
+### Fine grids, solver and wall checks
+
+The [benchmark](tests/solver-grid.cjs) uses the offline engine with WebAssembly on the 144 × 36 × 66 mm beam, 40% material, 10 iterations and Cubic B-spline reconstruction. After a 16-cell warm-up it alternates the order of the two solvers. Times include matrix setup, hierarchy construction, optimization, surface reconstruction and final checks. They exclude page loading, grid preparation, export and rendering.
+
+| Grid | Paired runs | Standard median | Multigrid median |
+|---|---:|---:|---:|
+| 48 × 12 × 22 | 3 | 3.854 s | 1.412 s |
+| 64 × 16 × 29 | 5 | 12.396 s | 3.388 s |
+
+At 64 cells the standard solver predicted 0.00786963 mm movement and multigrid predicted 0.00786922 mm. Both met the volume target. Relative residuals were 9.78 × 10⁻⁷ and 7.03 × 10⁻⁷. The optimization paths produced slightly different meshes. The [fixed-grid tests](tests/multigrid.cjs) compare the same stiffness matrices and loads to separate numerical accuracy from shape selection. Timing depends on the part and device.
+
+The preconditioner uses a symmetric V-cycle with trilinear transfer, sparse Galerkin operators and a banded solve on at most 125 nodes. It checks the residual on the original matrix and retries the standard method from the same starting displacement if needed. The search uses a tighter tolerance with multigrid. The final tolerance stays at 10⁻⁶. See [Peetz and Elbanna on multigrid for topology optimization](https://arxiv.org/abs/2001.01655).
+
+Chrome solved a 144 mm cube at 80³ in 54.7 s for 10 iterations. A repeat with other tests running took 106.6 s. The 53,319,484-byte binary STL has 1,066,388 triangles. Forma reopened it and verified the saved study coordinates. Bambu Studio reported no repairs or slicing warnings on an A1 with a 0.4 mm nozzle, 15% infill and two walls. A Node run using a 100 mm cube at 80³ peaked at 1,632 MiB process memory. For the 508,004-triangle doubled beam fixture, [surface extraction and validation](tests/surface-memory.cjs) peaked at 122,232 KiB versus 277,044 KiB in 6ca172f. Seven fixtures preserved the vertex, triangle and fill arrays, contour level, trim flag and mesh statistics.
+
+The [opposing-face test](tests/spans.cjs) caught a 2.7963 mm span on the example at a 2.8 mm target. The axis samples had reported a 3.0490 mm minimum and the 116,752 face-center rays passed. The new test clips the projected triangle overlap along the bisector of the inward and exit directions. Separation varies linearly across that polygon, so its minimum occurs at a vertex. The test covers inward spans with positive projected area and a normal dot product at most −0.9, subject to coordinate rounding. A slot facing outwards is excluded. Intervening surfaces can make the actual first solid chord shorter.
+
+Measured loss adds the observed shortfall of a whole printed wall to the design threshold. The three-shape option still uses ±0.05 changes in density threshold. They have no fixed conversion to millimeters. A universal minimum length scale would require more assumptions about geometry and process. See [Trillet, Duysinx and Fernández on robust length scales](https://arxiv.org/abs/2101.08605).
+
+### Earlier mating-face and load checks
 
 The [mating-face test](tests/mating.py) selects the four walls of a square 44 mm opening. Each wall kept 3,520 mm². The cut part moved 0.004714 mm under load, up from 0.004471 mm before trimming. Peak von Mises stress reached 1.956 MPa. STL and 3MF contained the same 11,814 triangles. Blender found no intersections between non-adjacent faces. Bambu Studio reported no repairs and no slicing warnings on the A1 profile with a 0.4 mm nozzle, 15% infill and two walls. The analysis assumes solid material.
 

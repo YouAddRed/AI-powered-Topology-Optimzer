@@ -30,6 +30,14 @@ Each solver stores its matrix and working vectors in its own memory. The worker 
 
 See the [browser comparison](tests/SOLVER-SPEED.md) for the paired benchmark, test inputs and limits.
 
+## Fine-grid release
+
+Rebuild before measuring. Run `node tests/multigrid.cjs`, `node tests/spans.cjs` and `node tests/surface-memory.cjs`. The memory comparison reads 6ca172f from Git and launches fresh Node processes. It includes surface generation and validation.
+
+For paired timings, run `node tests/solver-grid.cjs 48 3` and `node tests/solver-grid.cjs 64 5` without other tests running. For capacity, run `node tests/solver-grid.cjs 128 1 slender multigrid` and `node tests/solver-grid.cjs 80 1 cube multigrid`. The cube can take gigabytes of RAM.
+
+Run `python tests/fine-grid.py` for the browser checks. Add `--solve` to solve and export the full 80³ cube, reopen the large STL and verify the study coordinates. It prints the temporary output folder.
+
 ## Mating faces, loads and material directions
 
 Run `node tests/check.cjs --wasm transverse surface-loads weight mirror filter` and repeat without `--wasm`. Run `node tests/clip.cjs` to check backing, overlap, holes and the source boundary.

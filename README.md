@@ -8,7 +8,7 @@ Where can you take material out of a part, and how much more will it move? Place
 
 - **Start grid → Coarse, then refine** uses larger cells for the first half of the search. Final surfaces still solve at the selected resolution. Keep the full search for comparisons where a small change in stiffness matters.
 - **Print & balance → Layer support** becomes available when you pick a print direction. **Shape each layer** limits material above unsupported cells. Check the final overhangs too. Rounding and protected contacts can leave areas that need support.
-- **Wall samples → Test three shapes** solves thinner and thicker versions as well as the design you save. All three must pass the sampled wall, connectivity and movement checks. The threshold change is dimensionless. It does not predict a specific printer error.
+- **Print & balance → Wall check → Require a minimum** rejects thin samples and short spans between near-opposite faces. If a 1.2 mm wall printed at 1.1 mm, enter 0.1 in **Measured loss** to check for 1.3 mm in the model. This is the total shortfall across the wall. **Test three shapes** applies the same check to thinner and thicker versions and solves them under load. Check tips, corners and layers in your slicer.
 - **Material → Stiffness → By print direction** uses measured stiffness along and across layers. Supply the through-thickness modulus, shear modulus and Poisson’s ratio, then choose a print direction. After solving, **Compare print axes** recalculates movement and layer stresses for X, Y and Z on the same shape. Opening and shear strengths are optional. For an isotropic ductile solid you can instead enter a yield strength.
 
 See the [23-item audit](AUDIT.md) for evidence and remaining gaps.
@@ -105,6 +105,12 @@ The intermediate shapes are visual approximations. **Export** uses the selected 
 
 ## Fine grids and print direction
 
+**Grid** counts cells along the longest dimension. Start at 24 or 32 to place the contacts. A 100 mm cube at 80 cells has a 1.25 mm pitch. A long narrow part can reach 128 cells within the same budget. The grid readout counts the whole box, including empty space around the part.
+
+**Solver settings → Solver** defaults to Auto for new studies. It switches to multigrid at 48 cells along the longest dimension. Multigrid uses successively smaller systems to correct the fine-grid solution. The final force balance is always checked on the selected grid. The search can settle on a slightly different shape. Choose Standard to use less memory or repeat a previous study. Older saved studies open with Standard.
+
+STL imports can be stopped while the mesh is checked. The file limit is 80 MiB for binary STL and 40 MiB for ASCII. Save a study before changing models. The [audit](AUDIT.md) explains the timing and wall tests.
+
 At 48 cells and above, Forma checks whether the part, supports and every load mirror across a center plane. If they do, it searches one half or quarter and checks each finished design on the whole grid. A painted force on just one side can rule out that shortcut.
 
 Auto can try reshaping the part for two print directions. Open **Why this shape?** to see the score gap, suggested print direction and steep surface area for each trial. Smaller areas can still need supports. Check the layers in your slicer.
@@ -170,7 +176,7 @@ If a solve misses its movement limit, Forma may offer a tested design at a highe
 - **Separate shells after reconstruction**. Choose **Auto · five curves**, use a finer grid or increase the percentage you keep.
 - **Forces cancel**. Equal and opposite loads on the same nodes can cancel completely. Move one patch to a different point to apply a couple.
 - **Slow solve**. Start with a draft grid to check placement. Choosing one curve reduces the final checks. The optional F1 side case adds a solve to each iteration. Independent forces and direction variations cost an extra solve per case. The [solver benchmark](tests/SOLVER-SPEED.md) compares identical studies with and without WebAssembly acceleration.
-- **Grid exceeds 160,000 cells**. The grid number is the count along the longest side. A cube fits at 54 cells per side. For 64, switch **Grid budget** to **262,144 · desktop**. On a 100 mm cube that gives 1.5625 mm cells. A large solve can use gigabytes of memory. For a part twice as long as it is wide and tall, try 80. The limit counts empty space inside the bounding box too.
+- **Grid budget exceeded**. Start with a coarser grid. The 160,000 cell default fits a 54³ cube. On a desktop, choose 262,144 cells for 64³ or 512,000 cells for 80³. The largest setting can take gigabytes of memory. The separate adaptive check still needs a starting grid with 64,000 cells or fewer.
 
 ## Deploy to Cloudflare Pages
 

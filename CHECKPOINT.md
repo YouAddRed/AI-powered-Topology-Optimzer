@@ -1,12 +1,18 @@
 # Forma release checkpoint
 
-## After the mating-face and load checks
+## After the fine-grid release
+
+The [23-item audit](AUDIT.md) records the new limits, residuals and timing. #20 is in the production solver. #1 fits an 80³ cube on the high-memory setting. #13 now catches short spans between opposing faces and lets users account for measured wall loss. The remaining work is to compare curved, tapered and angled test pieces against sliced paths and physical coupons. Keep that work separate from the existing density projections.
+
+For the next performance pass, measure the peak memory of the whole browser tab, including replay and export. Compare the hardest thin members with a locally refined analysis. The 512,000 design-cell budget does not raise the 64,000 starting-cell limit for adaptive verification.
+
+## Earlier mating-face and load checks
 
 Start with the [current 23-item audit](AUDIT.md). The new options cover planar mating faces (#11), direction-dependent stiffness (#15) and pressure, torque, self-weight and mirror symmetry (#18). For #11, curved seats still need a separate check. For #15, compare with measured coupon data before trusting a material profile.
 
 For #13, calibrate the thinner and thicker test surfaces in millimeters. Measure sections and slicer toolpaths on narrow ribs, curved walls and tapers before treating a sampled wall check as a bound.
 
-For #1 and #20, measure peak memory on smaller devices before changing the default grid budget. The [two-level test](tests/twogrid.cjs) cut the iteration count from 96 to 32 on one small solid beam. Its dense coarse solve cost more overall. Test a sparse hierarchy and include setup time before changing the production solver.
+The earlier [two-level test](tests/twogrid.cjs) reduced iterations on a small beam, but its dense coarse solve cost more overall. The new sparse hierarchy replaces that experiment in production.
 
 ## Earlier checkpoints
 
