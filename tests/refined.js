@@ -1,4 +1,12 @@
 (() => {
+  for(const [count,goal,expected] of [
+    [320,'volume','uniform'],[2048,'volume','uniform'],[2049,'volume','adaptive'],
+    [12672,undefined,'adaptive'],[20000,'movement','uniform'],[20001,'movement','adaptive'],
+    [64000,'volume','adaptive'],[64001,'volume',null]
+  ]) {
+    if(firstGridCheck(count,goal)!==expected) throw Error('Unexpected first grid check for '+count)
+  }
+
   function check(m,{mesh,fill}){
     const {nx,ny,nz,pitch}=m
     const g=refinedGrid({nx,ny,nz,pitch},mesh)

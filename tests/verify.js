@@ -27,7 +27,34 @@
   assert(maps.difference.length===model.active.length && maps.difference.every(Number.isFinite) &&
     maps.difference.some(v=>v>0) && maps.strain.length===grid.active.length,'Invalid grid maps')
   assert(Math.max(...maps.stress)===s.maxVonMisesMPa && Math.max(...maps.strain)===s.maxAbsolutePrincipalMicrostrain,'Incorrect peaks')
-  const adaptive=verifyShape(model,{...settings,goal:'movement',limit:1e-10},result.mesh,result.fields.energy,undefined,'adaptive')
+  const verifyAdaptive=()=>verifyShape(model,{...settings,goal:'movement',limit:1e-10},result.mesh,result.fields.energy,undefined,'adaptive')
+  function checkKernel() {
+    const allocate=blockWorkspace,compiled=blockModule
+    const calls=[]
+    try {
+      blockWorkspace=(...args)=>{
+        const workspace=allocate(...args)
+        assert(workspace,'Missing adaptive WebAssembly workspace')
+        const index=calls.push(0)-1
+        return {...workspace,multiply(){ calls[index]++; workspace.multiply() }}
+      }
+      const accelerated=verifyAdaptive()
+      assert(calls.length===2 && calls.every(n=>n>0),'Both adaptive solves must use the kernel')
+      blockWorkspace=allocate
+      blockModule=null
+      const fallback=verifyAdaptive()
+      assert(JSON.stringify(accelerated.summary)===JSON.stringify(fallback.summary),'Adaptive summaries differ')
+      for(const key of ['refinement','stress','strain','difference']) {
+        const a=accelerated.maps[key],b=fallback.maps[key]
+        assert(a.length===b.length && a.every((v,i)=>v===b[i]),'Adaptive kernel changed '+key)
+      }
+      return accelerated
+    } finally {
+      blockWorkspace=allocate
+      blockModule=compiled
+    }
+  }
+  const adaptive=globalThis.blockWasm ? checkKernel() : verifyAdaptive()
   const {summary:a,maps:{refinement}}=adaptive
   near(s.volumeMM3,a.volumeMM3)
   assert(a.residual<=1.05e-6 && a.limitMet===false && a.cases.length===2,'Incorrect adaptive load cases')

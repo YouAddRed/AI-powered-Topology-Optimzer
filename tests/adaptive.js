@@ -58,24 +58,41 @@
   split.fill(1)
   check(fill,fixed,125-fixed.length)
 
-  // One occupied coarse child, a refined child sharing just an edge of
-  // the parent, and a refined child sharing just its far corner.
+  split.fill(0)
+  split[1]=1
+  for(const contact of [false,true]) {
+    const face=new Float64Array(64)
+    face[cell(contact?1:0,0,0)]=face[cell(2,0,0)]=1
+    const matrix=check(face,[],8+(contact?4:7))
+    const load=new Float64Array(375)
+    load[3*node(2,1,1)]=1
+    const force=matrix.reduce(load)
+    near(dot(force,force),contact ? .25 : 1)
+    const displacement=matrix.expand(force)
+    near(displacement[3*node(2,1,1)],contact ? .25 : 1)
+    for(const y of [0,2]) for(const z of [0,2])
+      near(displacement[3*node(2,y,z)],contact ? .25 : 0)
+  }
+
   const sparse=new Float64Array(64)
   sparse[0]=.2
   sparse[cell(2,2,0)]=.7
   sparse[cell(2,2,2)]=.4
   split.fill(0)
   split[3]=split[7]=1
-  check(sparse,[],8+6+7)
-  const edge=check(sparse,[0],7+6+7)
+  check(sparse,[],8+7+7)
+  const edge=check(sparse,[0],7+7+7)
   const u=edge.expand(new Float64Array(3*edge.masterCount).fill(1))
   near(u[3*node(1,0,0)],.5)
   near(u[3*node(1,1,0)],.75)
   near(u[3*node(1,1,1)],.875)
+  near(u[3*node(4,4,4)],0)
   const f=new Float64Array(u.length)
   f[3*node(2,2,1)]=1
-  near(dot(edge.reduce(f),edge.reduce(f)),.5)
-  near(u[3*node(4,4,4)],0)
+  near(dot(edge.reduce(f),edge.reduce(f)),1)
+  sparse[cell(1,1,0)]=.2
+  const touching=check(sparse,[0],7+6+7)
+  near(dot(touching.reduce(f),touching.reduce(f)),.5)
   // A fixed center removes the only coupling to the opposite coarse corner.
   sparse.fill(0)
   sparse[0]=.5
