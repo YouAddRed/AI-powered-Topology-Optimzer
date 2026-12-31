@@ -30,6 +30,27 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 | 22 | Available | Mass with density, movement, iteration time estimates and early stopping. |
 | 23 | Available | The example and guide explain the metrics and limitations. |
 
+### Choosing and accelerating grid checks
+
+The first check now uses a full grid through 2,048 starting cells. A movement limit takes priority and uses the full grid through 20,000. You can switch checks up to 20,000 and reopen the last result. Adaptive verification still stops above 64,000. Neither check changes the exported part.
+
+We timed a solid beam with nominal dimensions of 120 × 30 × 40 mm and a fixed end. With 1,152 starting cells, full took 557 ms (516 to 628) and adaptive took 735 ms (654 to 904). With 2,816, full took 1,611 ms (1,543 to 1,748) and adaptive took 1,159 ms (1,134 to 1,358). The 2,048 cutoff is an estimate between those cases. Geometry, load count and device speed can shift the crossover.
+
+A partly filled coarse cell used to constrain fine midpoints even across an empty gap. It now constrains only points used by its occupied children. The regression test checks that a unit load stays on a free point across a gap and splits across four corners on contact with a face or two on an edge. This fixes midpoint interpolation. Coarse corners still form the interpolation basis.
+
+Both adaptive solves now use the existing WebAssembly matrix multiplication when available. The JavaScript fallback stays available. We rechecked the saved cantilever in alternating fresh Node 24.24.0 processes on an i7-1165G7. The tables use five measurements per method after warm-up, with medians and ranges. They exclude generating the part. The previous profile put about 84% of adaptive CPU samples in matrix multiplication.
+
+| Adaptive check | Time (s) | Peak process memory (MiB) | Movement (mm) |
+|---|---:|---:|---:|
+| Before | 13.79 (13.42 to 15.87) | 107 (98 to 112) | 0.01276548 |
+| WebAssembly only | 8.68 (8.32 to 9.75) | 100 (99 to 114) | 0.01276548 |
+| With corrected midpoint constraints | 8.88 (8.56 to 9.42) | 109 (102 to 114) | 0.01276583 |
+
+WebAssembly alone reproduced the original movement, compliance, residual, reactions and split mask exactly. All measured residuals passed the 1.05e-6 check. The corrected midpoint rule changed the shifted rib's movement error from 0.828% to 0.793% and its mean patch stress from 14.877 to 14.868 MPa. The full reference was 14.829 MPa. The aligned rib was unchanged.
+
+Run `node tests/grid-speed.cjs` for the size comparison. Pass a separate checkout of `0d75851` as the argument to compare the saved cantilever against the previous version. The next section records the earlier placement experiment at that revision. Its experimental ranking rules remain outside the app.
+
+
 ### Adaptive cell placement
 
 **Keep the current adaptive check.** Both candidates reduced the worst movement error by 10.83%. We required at least 20% at the same element budget. That meant an error of 0.66243% or less. The best candidate reached 0.73840%. Neither candidate changes the optimizer, exported part or 64,000 starting-cell limit.

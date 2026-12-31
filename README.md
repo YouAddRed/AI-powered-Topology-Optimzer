@@ -69,7 +69,7 @@ The solver keeps up to two other passing designs. A rib study gives priority to 
 
 ## Check a finished shape on a finer grid
 
-Choose **Grid check** to solve the selected mesh again under the same loads. Up to 20,000 starting cells you can switch between the full half-width grid and an adaptive check. For larger designs, Forma runs the adaptive check up to 64,000 starting cells, subject to memory limits. Close the window to stop. Your STL stays the same.
+Choose **Grid check** to solve the selected mesh again under the same loads. Forma starts with the full check through 2,048 starting cells, or through 20,000 if you set a movement limit. Other designs start with the adaptive check. Up to 20,000 starting cells you can switch between the full half-width grid and an adaptive check. For larger designs, Forma runs the adaptive check up to 64,000 starting cells, subject to memory limits. Close the window to stop. Your STL stays the same.
 
 Choose **Refined regions** in the adaptive view. Blue shows where the solver has added detail. Rotate the **Energy change** map to find areas most sensitive to grid size. If you run both checks, the window shows how far apart their movement estimates are. **Why this shape?** includes the numbers in the downloaded report.
 

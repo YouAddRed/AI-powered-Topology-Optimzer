@@ -1,5 +1,10 @@
 # Forma release checkpoint
 
+## Grid check update
+
+[Automatic selection, midpoint contact tests and WebAssembly timings](AUDIT.md#choosing-and-accelerating-grid-checks) cover the three priorities below. Next, measure the crossover on sparse imports and several load cases. Check browser peak memory before changing any grid limits.
+
+
 ## After the adaptive mesh study
 
 Keep the existing adaptive check. [The new comparison](AUDIT.md#adaptive-cell-placement) found that the trial weights reduced sensitivity to grid alignment. The worst movement error fell by 10.83%, below the 20% target. The [reproduction steps](TESTING.md#where-to-refine-a-finished-part) cover both rib positions and the separate graded beam.
