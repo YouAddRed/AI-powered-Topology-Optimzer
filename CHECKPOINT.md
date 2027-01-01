@@ -13,10 +13,19 @@
 
 ### Next session
 
-1. Test a local error check for the region around the Bracket 19 clamp. Compare movement and the highest-stress cells with the uniform solution. Leave the current mesh rule in place until both improve across the fixture set.
-2. Exercise curved selection with blended rims, countersinks, adjoining flats and dense imports. A smooth fillet can carry a selection onto a neighboring face. Use the green preview to verify the extent.
-3. Trace validation on multi-load studies. The offline 96³ cube peaked at 2,148 MiB there. Five more baseline traces missed the earlier 1,916 MiB spike at 80³. Repeat the solve timings without competing work.
-4. [Make the rib kit](tests/PRINT-FIT.md#what-survived-slicing) and compare printed coupons with the saved slicer gaps. Physical measurements are still open.
+Start with the Bracket 19 clamp. Run `node tests/detail.cjs` on the current build before changing cell placement. Keep the geometry, forces and supports fixed. Save the baseline for all six cases.
+
+1. **Improve adaptive accuracy.** Test local refinement near clamps, holes and thin ribs. Compare movement and stress in the highest-stress cells against the uniform calculation. Aim for less than 0.1% movement difference on each case. Track the worst case and any stress regressions. Keep the current cutoff until the evidence supports changing it.
+2. **Protect manufacturing features.** Preview detected holes, pads and countersinks before applying protection. Test dense imports and fillets that connect to adjoining faces. Check the exported clearances and rerun the loads. Compare [rib coupons](tests/PRINT-FIT.md#what-survived-slicing) with the slicer paths when physical measurements are available.
+3. **Reduce peak memory.** Profile validation under several loads, then repeat the 80³ comparison on a quiet machine. Investigate the occasional 1,916 MiB peak. Keep 96³ offline while checking memory, movement, residuals and export geometry. Benchmark parallel processing or WebGPU separately against the current solver.
+4. **Explain confidence in each result.** Bring mass, movement, stress, connectivity, mesh sensitivity and print warnings together. Show which checks ran on the exported geometry. Flag missing material data before reporting a yield ratio.
+5. **Compare alternative designs.** Present light, stiff, easy-to-print and balanced options under the same loads and constraints. Show the measured tradeoffs, merge identical results and offer each passing design as STL and 3MF.
+
+### Progress at the last release
+
+The [23-item review](AUDIT.md#current-status) lists 18 available capabilities, four with limits and one partial. The limits affect grid size, mesh repair, preservation of mating surfaces and export inspection. Minimum wall thickness remains partial. A successful slice still needs a physical check.
+
+The current 0.1% allowance compares candidate design scores. The new accuracy target compares predicted movement on two grids. [Bracket 19 differed by 1.006%](tests/GRID-TRIALS.md#four-imported-parts). The uniform calculation is a numerical reference. Measurements on a real part are a separate check.
 
 ## Previous to-do list
 
