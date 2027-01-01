@@ -24,6 +24,10 @@ const settingUnit = {
 
 function resetFix() {
   if (!fixState) return
+  if (view.gap) {
+    view.gap=null
+    view.draw()
+  }
   if (fixState.kind==='checking') fixState.job.terminate()
   if (!model && !worker) $('vectors').inert = false
   fixState = null
@@ -56,6 +60,9 @@ function showFix(state) {
     state.accepted=fixState.changes
   }
   fixState = state
+  $('testMaterial').hidden = !state.trials
+  if (state.trials) $('testMaterial').textContent='Test '+state.trials.join('%, then ')+'%'+
+    (state.trials.length>1 ? ' if needed' : '')
   const ready = kind==='ready', applied = kind==='applied'
   $('fixPanel').dataset.kind = kind
   $('fixTitle').textContent = title
@@ -72,7 +79,8 @@ function showFix(state) {
   }))
   $('fixChanges').hidden = applied || !changes.length
   $('autoFix').hidden = !ready
-  $('autoFix').textContent = state.solved ? 'Use '+state.values.limit+' mm limit' :
+  $('autoFix').textContent = state.solved && state.values.fraction ? 'Use '+state.values.fraction+'% design' :
+    state.solved ? 'Use '+state.values.limit+' mm limit' :
     state.wallOffer ? 'Set '+state.values.wall+' mm' : 'Auto-fix'
   $('fixRun').hidden = !ready || !!state.solved
   $('fixRun').textContent = state.wallOffer ? 'Set & retry' : state.retry ? 'Fix & retry' : 'Fix & run'
@@ -206,13 +214,26 @@ function solveFix(error,recovery) {
       {solved:recovery.solved})
   }
   const walls = recovery.kind==='walls'
-  const reason = walls ? 'None of the tested shapes met the '+recovery.wallMM+' mm wall target. It will stay required.' :
+  let reason = walls ? 'None of the tested shapes met the '+recovery.wallMM+' mm wall target. It will stay required.' :
     recovery.reasons[0] || error
-  if (config.curve!=='Auto') return previewFix({curve:'Auto'},loads,reason,{retry:true})
+  const options={retry:true}
+  if (recovery.gap) {
+    view.gap=recovery.gap.points
+    view.draw()
+    options.title=recovery.gap.shells+' separate shells'
+    reason='The orange rings mark two shells in the '+recovery.gap.curve+' design.'
+    const current=Number($('fraction').value), max=model.maxPercent ?? 80
+    if (config.goal==='volume' && current<max) {
+      const first=Math.ceil((current+max)/2)
+      options.trials=first===max ? [max] : [first,Math.ceil((first+max)/2)]
+      reason+=' Testing more material keeps your '+current+'% target until you accept a result.'
+    }
+  }
+  if (config.curve!=='Auto') return previewFix({curve:'Auto'},loads,reason,options)
   if (config.goal==='volume') {
     const values={goal:'efficient'}
     if (config.ribs) values.extraVolume=0
-    return previewFix(values,loads,reason+' Search several material amounts instead of keeping '+$('fraction').value+'%.',{retry:true})
+    return previewFix(values,loads,reason+' Search several material amounts instead of keeping '+$('fraction').value+'%.',options)
   }
   if (walls && recovery.nextWallMM) return previewFix({wall:recovery.nextWallMM},loads,
     'This lowers the required thickness. A tested mesh passed a new scan at this value. Only accept if your process allows it.',
@@ -266,7 +287,7 @@ function applyFix(run) {
   const original=plan.before || before
   if (plan.before) original.values={...before.values,...original.values}
   const changes=[...(plan.accepted || []),...plan.changes]
-  showFix({kind:'applied',title:plan.solved ? 'Updated movement limit' : 'Setup checked',
+  showFix({kind:'applied',title:plan.solved && plan.values.limit ? 'Updated movement limit' : 'Setup checked',
     reason:changes.map(c=>c.text).join(' · '),changes,before:original})
   if (plan.solved) finish(plan.solved)
   else if (run) $('run').click()

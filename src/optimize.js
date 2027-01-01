@@ -854,9 +854,10 @@ function optimize(m,c,report=()=>{},offer=false) {
     if(c.curve!=='Auto') filter=null
   }
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
+  let gap
   function noShape(message) {
     const reasons=[...new Set(results.map(row=>row.error).filter(Boolean))]
-    return Object.assign(Error(message),{recovery:{kind:'shape',reasons}})
+    return Object.assign(Error(message),{recovery:{kind:'shape',reasons,gap}})
   }
   const seedEnergy=targets.length>1 ? energy.slice() : null
   function checkProjection(name,space,density,curve,fraction,level) {
@@ -881,7 +882,7 @@ function optimize(m,c,report=()=>{},offer=false) {
   function candidate(curve,density,fraction,base,rib) {
     const space=rib?.expand ? ribDomain(m,density) : m
     const {mesh,fill,level,trimmed}=surface(space,density,curve,fraction)
-    const stats=validateMesh(mesh)
+    const stats=validateMesh(mesh,offer && !gap && !best)
     const paths=traceContacts(space,fill)
     if(trimmed) paths.trimmed=true
     const volumeFraction=stats.volume/(m.total*m.pitch**3)
@@ -942,7 +943,10 @@ function optimize(m,c,report=()=>{},offer=false) {
       if(score.build?.walls && Number.isFinite(rank) && (!printable || cost(printable.score)>cost(best.score)*(1+allowance) ||
           printOrder(score,printable.score)<0))
         printable=score===best.score ? best : retain(item)
-    } catch(error) {results.push({curve,target,...trial,error:error.message})}
+    } catch(error) {
+      if(error.gap) gap={...error.gap,curve}
+      results.push({curve,target,...trial,error:error.message})
+    }
   }
   function testTarget(fraction,progress) {
     let density=layers ? rho : seedDensity,raw=layers ? blueprint : seedDensity

@@ -1311,7 +1311,8 @@ dialog {
 #studyDialog h2 { font:650 21px var(--display) }
 #studyDialog h3 { margin:22px 0 4px }
 #studyDialog .row { justify-content:flex-start; flex-wrap:wrap; gap:8px }
-#studyNote { margin:10px 0 }
+#studyNote, #recoveryNote { margin:10px 0; overflow-wrap:anywhere }
+#recoveryNote { white-space:pre-line }
 #saveStudy { background:var(--accent); color:white }
 #saveStudy:enabled:hover { background:#164795 }
 #recentRuns button {

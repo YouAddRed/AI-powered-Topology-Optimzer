@@ -326,14 +326,15 @@ class GridFields {
 // half steps. An odd final interval uses a parent just outside the box, so
 // P still reproduces translations and rotations without stretching a cell.
 class ElasticityMultigrid {
-  constructor(nx,ny,nz,fine=true) {
+  constructor(nx,ny,nz,fine=true,shared) {
     const sy=nx+1,sz=sy*(ny+1),nodes=sz*(nz+1)
-    const vector=()=>new Float64Array(3*nodes)
-    this.inv=vector()
-    if(fine) this.start=vector()
+    const scratch=(buffer,length=3*nodes)=>buffer && buffer.length>=length ?
+      buffer.subarray(0,length) : new Float64Array(length)
+    this.inv=scratch(shared?.inv)
+    if(fine) this.start=scratch(shared?.start)
     else {
-      this.b=vector()
-      this.x=vector()
+      this.b=scratch(shared?.b)
+      this.x=scratch(shared?.x)
       // PᵀAP has the same 27-point stencil. Index its upper blocks by
       // dx + 3 dy + 9 dz, which ranges from 0 to 13 for forward edges.
       this.position=new Int32Array(nodes)
@@ -353,7 +354,7 @@ class ElasticityMultigrid {
         rows[n+1]=count
       }
       this.layout={rows,columns}
-      this.values=new Float64Array(9*count)
+      this.values=scratch(shared?.values,9*count)
     }
     if(nodes<=125) {
       this.width=3*(2+sy+sz)
@@ -361,9 +362,9 @@ class ElasticityMultigrid {
       this.levels=1
       return
     }
-    this.work=vector()
+    this.work=scratch(shared?.work)
     const cx=Math.ceil(nx/2),cy=Math.ceil(ny/2),cz=Math.ceil(nz/2)
-    this.coarse=new ElasticityMultigrid(cx,cy,cz,false)
+    this.coarse=new ElasticityMultigrid(cx,cy,cz,false,shared?.coarse)
     this.levels=1+this.coarse.levels
     const row=this.row=new Int32Array(nodes+1)
     const size=n=>n+1+Math.ceil(n/2)
@@ -607,7 +608,7 @@ class Elasticity extends BlockSolver {
     this.indexBuffer=workspace?.layout
     this.block=neighbors
     this.values=workspace?.values ?? owner?.values.subarray(0,9*total) ?? new Float64Array(9*total)
-    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz)
+    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz,true,owner?.gridCycle)
   }
 
   solve(f,u,tol,limit,onStep) {

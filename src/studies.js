@@ -26,6 +26,121 @@ function rememberStudy() {
   if (recentRuns.length>4) recentRuns.pop()
 }
 
+// Keep the small index and both payloads in one transaction. Starting a run
+// must never read the last mesh into memory or overwrite a completed solve.
+const recoveryVersion = 1
+let recoveryEnabled, recoveryRun, recoveryWarning = ''
+
+function recoveryTransaction(mode,action) {
+  return new Promise((resolve,reject)=>{
+    const open = indexedDB.open('Forma recovery '+location.pathname,1)
+    open.onupgradeneeded = ()=>open.result.createObjectStore('study')
+    open.onerror = ()=>reject(open.error)
+    open.onsuccess = ()=>{
+      const db = open.result
+      try {
+        const tx = db.transaction('study',mode)
+        const store = tx.objectStore('study'), index = store.get('index')
+        let response
+        tx.onabort = ()=>reject(tx.error)
+        tx.oncomplete = ()=>resolve(response instanceof IDBRequest ? response.result : response)
+        index.onsuccess = ()=>{
+          try {
+            response = action(store,index.result)
+          } catch(error) {
+            tx.abort()
+            reject(error)
+          }
+        }
+      } catch(error) {
+        reject(error)
+      } finally {
+        db.close()
+      }
+    }
+  })
+}
+
+function recoveryFailure(error) {
+  return error?.name==='QuotaExceededError' ? 'Browser storage is full. Use Save study to keep a file.' :
+    'Local recovery is unavailable. Use Save study to keep a file.'
+}
+
+async function saveRecovery(completed) {
+  if (recoveryEnabled===false) return
+  try {
+    const study = completed || currentStudy()
+    if (!completed) recoveryRun = Date.now()
+    const run = recoveryRun, key = completed ? 'result' : 'setup'
+    await recoveryTransaction('readwrite',(store,index)=>{
+      if (index?.version!==recoveryVersion) return
+      index[key] = {name:study.partName,run}
+      store.put(study,key)
+      if (completed && index.setup?.run===run) {
+        store.delete('setup')
+        delete index.setup
+      }
+      store.put(index,'index')
+    })
+    recoveryWarning = ''
+  } catch(error) {
+    recoveryWarning = recoveryFailure(error)
+  }
+}
+
+async function recoveryControls(change) {
+  const buttons = ['enableRecovery','forgetRecovery','recoverSetup','recoverResult']
+  for (const id of buttons) $(id).disabled = true
+  const note = $('recoveryNote')
+  try {
+    const index = await recoveryTransaction(change ? 'readwrite' : 'readonly',(store,entry)=>{
+      if (change==='forget') {
+        store.clear()
+        return
+      }
+      if (change==='enable' && entry===undefined) {
+        entry = {version:recoveryVersion}
+        store.put(entry,'index')
+      }
+      return entry
+    })
+    if (change) recoveryWarning = ''
+    recoveryEnabled = index?.version===recoveryVersion
+    $('enableRecovery').hidden = index!==undefined
+    $('forgetRecovery').hidden = index===undefined
+    $('recoverSetup').hidden = !recoveryEnabled || !index.setup
+    $('recoverResult').hidden = !recoveryEnabled || !index.result
+    const describe = entry=>entry.name+' · '+new Date(entry.run).toLocaleString()
+    note.textContent = [recoveryWarning,
+      index!==undefined && !recoveryEnabled && 'This copy is incompatible. Forget it to start over.',
+      recoveryEnabled && !index.setup && !index.result && 'Recovery is on for your next run.',
+      recoveryEnabled && index.setup && 'Latest setup · '+describe(index.setup),
+      recoveryEnabled && index.result && 'Last result · '+describe(index.result)
+    ].filter(Boolean).join('\n')
+    for (const id of buttons) $(id).disabled = false
+  } catch(error) {
+    note.textContent = recoveryFailure(error)
+    if (change) for (const id of buttons) $(id).disabled = false
+  }
+}
+
+async function recoverStudy(key) {
+  const dialog = $('studyDialog')
+  $('recoveryNote').textContent = 'Opening local copy…'
+  try {
+    const data = await recoveryTransaction('readonly',(store,index)=>{
+      if (index?.version===recoveryVersion && index[key]) return store.get(key)
+    })
+    if (!dialog.open || worker) return
+    if (!data || !!data.result!==(key==='result')) throw Error()
+    const study = loadStudyData(data,true)
+    restoreStudy(study)
+    dialog.close()
+  } catch {
+    $('recoveryNote').textContent = 'Cannot open this local copy. It may be damaged or from a different version.'
+  }
+}
+
 async function studyFile() {
   const {raw,...study} = currentStudy()
   if (raw) {
@@ -41,7 +156,7 @@ async function studyFile() {
   return JSON.stringify(study)
 }
 
-function loadStudyData(data) {
+function loadStudyData(data,local=false) {
   const invalid = reason => { throw Error('Cannot open this study. ' + reason) }
   const c = data?.config
   if (!c || (data.version!==undefined && data.version!==1)) invalid('Choose a Forma study or report.')
@@ -124,7 +239,12 @@ function loadStudyData(data) {
   const unit = c.stlUnits ?? 'mm'
   if (preset==='custom') {
     check('stlUnits',unit)
-    if (data.coordinates64 || data.coordinates32) {
+    if (local) {
+      const p = data.raw?.p
+      if (!(p instanceof Float32Array || p instanceof Float64Array) || p.length!==data.sourceTriangles*9)
+        invalid('Missing original STL.')
+      raw = sourceTriangles(p,true)
+    } else if (data.coordinates64 || data.coordinates32) {
       if (data.coordinates64 && data.coordinates32) invalid('Conflicting geometry in the study.')
       const Type = data.coordinates32 ? Float32Array : Float64Array
       const encoded = atob(data.coordinates32 || data.coordinates64)
@@ -152,7 +272,7 @@ function loadStudyData(data) {
     if (point.sourceHit!==undefined) {
       if (!part || !point.cell || !vector(point.anchorMM) || !vector(point.sourceHit?.normal) ||
           !matchesSourceHit(part,point)) invalid('A picked point does not match its STL triangle.')
-      if (!data.coordinates64 && !data.coordinates32 && !data.sourceSHA256) invalid('The report is missing its original STL fingerprint.')
+      if (!local && !data.coordinates64 && !data.coordinates32 && !data.sourceSHA256) invalid('The report is missing its original STL fingerprint.')
     }
     if (point.cell) {
       if (!vector(point.cell) || !point.cell.every((n,d)=>Number.isInteger(n) && n>=0 && n<dims[d]) ||
@@ -186,8 +306,20 @@ function loadStudyData(data) {
     checkRibSettings(solved,c.ribs)
     if (!Number.isFinite(c.ribs.extra)) invalid('Missing rib limit.')
   }
-  return {preset,raw,partName:String(data.partName || 'Imported STL'),material:data.material,
+  const study = {preset,raw,partName:String(data.partName || 'Imported STL'),material:data.material,
     supportPreset:data.supportPreset,config:settings}
+  if (local && data.result) {
+    const r = data.result, cells = grid.active.length
+    const field = a=>ArrayBuffer.isView(a) && a.length===cells
+    const maps = fields=>Object.keys(layers).every(key=>field(fields?.[key]))
+    if (!field(r.fill) || !field(r.density) || !maps(r.fields) || (r.originalFields && !maps(r.originalFields)) ||
+        !(r.mesh?.positions instanceof Float32Array) || !(r.mesh.indices instanceof Uint32Array) ||
+        r.mesh.indices.length!==r.triangles*3 || !r.build?.walls || !r.build.print || !r.build.upright ||
+        !Array.isArray(r.history) || !r.history.length || !Array.isArray(r.frames) || !Array.isArray(r.results) ||
+        ![r.movement,r.volume,r.volumeFraction].every(Number.isFinite)) invalid('Incomplete result.')
+    study.result = r
+  }
+  return study
 }
 
 function restoreStudy(study) {
@@ -257,6 +389,11 @@ function restoreStudy(study) {
 
 function openStudies() {
   const dialog=$('studyDialog')
+  recoveryControls()
+  $('enableRecovery').onclick=()=>recoveryControls('enable')
+  $('forgetRecovery').onclick=()=>recoveryControls('forget')
+  $('recoverSetup').onclick=()=>recoverStudy('setup')
+  $('recoverResult').onclick=()=>recoverStudy('result')
   if (player) setMode('solid')
   $('saveStudy').disabled=!model || !!model.issue || $('run').disabled
   $('studyNote').textContent=$('saveStudy').disabled ? 'Resolve the setup warning before saving.' :

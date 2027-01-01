@@ -765,6 +765,25 @@ class Viewer {
         }
       }
     }
+    if (this.gap && canvas===this.canvas) {
+      const [a,b]=this.gap.map(p=>at(...p))
+      ctx.save()
+      line(a,b,'#fff',6)
+      ctx.setLineDash([5,3])
+      line(a,b,'#c84612',3)
+      ctx.setLineDash([])
+      for (const [x,y] of [a,b]) {
+        ctx.beginPath()
+        ctx.arc(x,y,11,0,2*Math.PI)
+        ctx.strokeStyle='#fff'
+        ctx.lineWidth=6
+        ctx.stroke()
+        ctx.strokeStyle='#c84612'
+        ctx.lineWidth=3
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
     if (canvas === this.canvas) {
       this.cellScale = scale * m.pitch
       this.basis = basis

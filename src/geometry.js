@@ -309,7 +309,26 @@ function checkVertexFans(next,ids,count) {
   }
 }
 
-function validateMesh({positions:p,indices:f}) {
+function shellGap(p,f,faces) {
+  const shell=faces.root(0)
+  let a=f[0]*3,b=a
+  for(let pass=0;pass<4;pass++) {
+    let best=Infinity,nearest=b
+    for(let i=0;i<f.length;i+=3) {
+      if((faces.root(i/3)===shell)!==Boolean(pass%2)) continue
+      for(let j=i;j<i+3;j++) {
+        const k=f[j]*3
+        const distance=(p[k]-p[b])**2+(p[k+1]-p[b+1])**2+(p[k+2]-p[b+2])**2
+        if(distance<best) {best=distance;nearest=k}
+      }
+    }
+    a=b
+    b=nearest
+  }
+  return {shells:faces.count,points:[a,b].map(i=>[p[i],p[i+1],p[i+2]])}
+}
+
+function validateMesh({positions:p,indices:f},locateGap=false) {
   const next=new Int32Array(f.length)
   const nv=p.length/3, faces=components(f.length/3)
   const normals=new Float64Array(f.length)
@@ -367,7 +386,11 @@ function validateMesh({positions:p,indices:f}) {
   }
   if(open) throw Error('Open surface.')
   if(!(volume>0)) throw Error('Invalid mesh volume.')
-  if(faces.count!==1) throw Error('This curve left separate shells. Try a finer grid or keep more volume.')
+  if(faces.count!==1) {
+    const error=Error('This curve left separate shells. Try a finer grid or keep more volume.')
+    if(locateGap) error.gap=shellGap(p,f,faces)
+    throw error
+  }
   checkVertexFans(next,f,nv)
   return {volume,triangles:f.length/3,area,normalVariation:bend/area}
 }

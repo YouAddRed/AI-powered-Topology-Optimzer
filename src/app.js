@@ -946,10 +946,19 @@ function refresh(sample = false) {
   $('gridEstimate').textContent = ''
   $('gridMemory').textContent = ''
   $('wallGrid').textContent = ''
+  $('narrowWall').hidden = true
   $('cells').textContent = ''
   try {
     config = readConfig()
     showGridSize(config)
+    if (!config.build.filament) {
+      const {lineWidthMM,estimatedWidth}=filamentSetup()
+      if (config.build.wall<lineWidthMM) {
+        $('narrowWall').textContent='For filament printing, this target is narrower than one '+
+          (estimatedWidth ? 'estimated ' : '')+precision(lineWidthMM)+' mm line. A rib can disappear in the slicer. Check Filament lines.'
+        $('narrowWall').hidden=false
+      }
+    }
     grid ??= designGrid(config, $('preset').value === 'custom' ? imported : null)
     config.radius = smoothingRadius(grid)
     if (config.build.requireWalls) {
@@ -1113,6 +1122,7 @@ $('addRegion').onclick = () => editRegion(regions.length)
 $('studies').onclick = openStudies
 $('autoFix').onclick = ()=>applyFix(false)
 $('fixRun').onclick = ()=>applyFix(true)
+$('testMaterial').onclick = ()=>runStudy(fixState.trials)
 $('undoFix').onclick = ()=>{
   if (!fixState?.before) return
   if (worker) finish(null)
@@ -1137,6 +1147,7 @@ function finish(solved, error, recovery) {
   if (solved) {
     if (fixState?.kind==='applied') solved.setupChanges = fixState.changes.map(row=>row.text)
     rememberStudy()
+    saveRecovery(recentRuns[0])
     iterationHistory = solved.history
     if (config.build.filament) $('layerHeight').value = config.build.filament.layerHeightMM
   }
@@ -1147,7 +1158,8 @@ function finish(solved, error, recovery) {
   metrics()
   if (error) solveFix(error, recovery)
 }
-$('run').onclick = () => {
+$('run').onclick = () => runStudy()
+function runStudy(trials) {
   if (cancelImport) return cancelImport()
   if (worker) {
     finish(null)
@@ -1155,6 +1167,7 @@ $('run').onclick = () => {
   }
   if (!model || model.issue) return
   if (fixState?.kind !== 'applied') resetFix()
+  saveRecovery()
   message()
   iterationHistory = []
   result = null
@@ -1164,7 +1177,8 @@ $('run').onclick = () => {
   view.tool = null
   setMode('domain')
   if (innerWidth <= 860) $('viewport').scrollIntoView({ block: 'start' })
-  $('state').textContent = 'Setting up the grid'
+  const percent=trials?.[0]
+  $('state').textContent = percent ? 'Testing '+percent+'% material' : 'Setting up the grid'
   let started = performance.now(), coarseSteps = 0
   worker.onmessage = ({ data: p }) => {
     if (p.stage === 'restart') {
@@ -1218,11 +1232,25 @@ $('run').onclick = () => {
       $('state').textContent = 'Checking the original under the same loads'
       $('progress').style.width = '99%'
     }
-    if (p.stage === 'done') finish(p.solved)
-    if (p.stage === 'error') finish(null, p.message, p.recovery)
+    if (p.stage === 'done') {
+      if (!percent) return finish(p.solved)
+      finish(null)
+      $('state').textContent = 'Trial complete'
+      previewFix({fraction:percent},loads,
+        'The tested shape has one connected shell. Your original target stays in place until you accept.',
+        {title:'Connected at '+percent+'%',solved:p.solved})
+    }
+    if (p.stage === 'error') {
+      if (trials?.length>1 && p.recovery?.kind==='shape') {
+        finish(null)
+        return runStudy(trials.slice(1))
+      }
+      if (percent) return finish(null,'Trial at '+percent+'% failed. Your settings are unchanged. '+p.message)
+      finish(null, p.message, p.recovery)
+    }
   }
   worker.onerror = (e) => finish(null, e.message || 'The calculation stopped. Try a coarser grid.')
-  worker.postMessage({ model, config })
+  worker.postMessage({model,config:percent ? {...config,fraction:percent/100} : config})
 }
 for (const id of modes) $(id).onclick = () => {
   if (id === 'compare') setMode(layers[mode.layer] ? mode.layer : 'solid', !mode.compare)
@@ -1913,6 +1941,7 @@ $('help').onclick = () =>
     '<p>Save a study before leaving. The export uses the grid origin and millimeters. This solid model omits infill and layer bonds. It is not certified for safety-critical use. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'
   )
 loadPreset('beam', true)
+recoveryControls()
 if (result) {
   rememberStudy()
   if (location.hash === '#paint') selectTool('paint')

@@ -264,7 +264,8 @@
                   <option value="manual">Millimeters</option>
                   <option value="lines">Filament lines</option>
                 </select></label>
-                <label class="row" id="manualWall">Thickness (mm)<input id="wall" type="number" min="0.01" max="5000" step="any" required /></label>
+                <label class="row" id="manualWall">Thickness (mm)<input id="wall" type="number" min="0.01" max="5000" step="any" aria-describedby="narrowWall" required /></label>
+                <p class="note" id="narrowWall" role="status" hidden></p>
                 <fieldset id="lineSetup" aria-label="Filament setup" disabled hidden>
                   <label class="row">Nozzle (mm)<input id="nozzle" type="number" min="0.01" max="10" step="any" value="0.4" required /></label>
                   <label class="row">Line width (mm)<input id="lineWidth" type="number" min="0.01" max="50" step="any" aria-describedby="widthHint" /></label>
@@ -341,6 +342,7 @@
                   ><select id="secondary">
                     <option value="0">Off</option>
                     <option value="0.25">25% of F1</option>
+                    <option value="0.35">35% of F1</option>
                     <option value="0.5">50% of F1</option>
                     <option value="1">100% of F1</option>
                   </select></label
@@ -438,6 +440,7 @@
               <h3 id="fixTitle"></h3>
               <p id="fixReason"></p>
             </div>
+            <button id="testMaterial" hidden>Test more material</button>
             <div id="fixChanges"></div>
             <div id="fixActions">
               <button id="autoFix" aria-describedby="fixTitle fixReason fixChanges" hidden>Auto-fix</button>
@@ -640,6 +643,15 @@
         <button id="saveStudy">Save study</button>
       </div>
       <p id="studyNote" class="note" role="status"></p>
+      <h3>Local recovery</h3>
+      <p class="note">When on, this browser saves the setup and original STL when you run a study. It keeps the last completed result until another run finishes. Anyone using this browser profile can reopen them. Clearing site data erases these copies.</p>
+      <div class="row">
+        <button id="enableRecovery" disabled>Turn on recovery</button>
+        <button id="recoverSetup" hidden>Restore setup</button>
+        <button id="recoverResult" hidden>Restore result</button>
+        <button id="forgetRecovery" hidden>Forget and turn off</button>
+      </div>
+      <p id="recoveryNote" class="note" role="status"></p>
       <h3>Recent runs</h3>
       <p class="note">The last four results stay in this tab until you reload. Choose a run to restore its controls, shape and maps.</p>
       <div id="recentRuns"></div>
