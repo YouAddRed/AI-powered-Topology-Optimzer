@@ -1,12 +1,32 @@
 # Forma release checkpoint
 
-## Fine-grid memory and next priorities
+## Next to-do list
 
-[The browser measurements](AUDIT.md#memory-on-fine-grids) cover solving, replay and STL export. The high-memory option now fits an 84³ cube. The default budget and verification limits are unchanged. [Repeat the tests](TESTING.md#measuring-memory) before raising the limit again.
+Start with the 80³ memory spike. Keep the high-memory limit at 592,704 cells while we investigate. The [last five runs](AUDIT.md#memory-on-fine-grids) produced identical STLs. Four peaked below 1,530 MiB. One reached 1,916 MiB.
 
-1. Find the cause of the occasional large peak during the solve. Separate matrix assembly, surface generation and the original-part analysis. Repeat the 84³ test with several load cases, an imported part and Auto curves. The highest observed 80³ peak still exceeded 1,900 MiB.
-2. Time full and adaptive verification on Bracket.stl and Braced.stl with one and two load cases. Compare movement, reaction balance and contact stresses before changing the 2,048-cell threshold. Keep the material, loads and supports fixed between checks.
-3. Test thin ribs, holes and tapered walls against finer grids and sliced paths. Flag changes in connectivity or lost holes before recommending a smaller cell size.
+### First session
+
+- [ ] **Find when memory spikes.** Add timing markers for matrix assembly, surface generation, and the original-part solve. Run `python tests/browser-memory.py --size 80` in five fresh Chrome sessions. Match each peak to the active step. Save the traces even if the spike does not recur.
+- [ ] **Test a fix against the same part.** Once the cause is reproducible, alternate five baseline runs with five changed runs. Compare median and worst peak, solve time, STL hashes, and the [solver results](TESTING.md#measuring-memory). Accept the fix if the spikes shrink and the results still match.
+- [ ] **Check the 84³ limit under heavier loads.** Repeat the cube test with Auto curves and two load cases, first separately and then together. Run an imported bracket at 84 cells along its longest side too. Record peak memory, time, and whether each study reopens and exports.
+
+### Print quality and fit
+
+- [ ] **Catch thin ribs that disappear in the slicer.** Compare straight, angled, and tapered ribs at two grid sizes. Save the sliced paths and mark every lost rib that passed Forma's wall check. Add each miss to [the wall tests](tests/spans.cjs).
+- [ ] **Check holes and mating faces after export.** Measure bore diameter, clearance, and face position on the source, STL, and 3MF. Include a curved seat. Report the largest change in millimeters and flag any closed hole.
+- [ ] **Explain disconnected results.** Use [Braced.stl](examples/Braced.stl) with 48 cells, two load cases, and a cubic B-spline. Reproduce the split shells at 40% material and the connected result at 70%. Highlight the gap and offer a tested retry. Keep the original loads, supports, and material target until the user accepts the change.
+
+### Mesh accuracy and speed
+
+- [ ] **Compare full and adaptive checks on sparse parts.** Time [Bracket.stl](examples/Bracket.stl) and Braced.stl with one and two load cases around the 2,048-cell cutoff. Use the same geometry and contacts for each pair. Record movement, reaction balance, and contact stress alongside time.
+- [ ] **Test gradual cell spacing near thin details.** Extend the [beam experiment](AUDIT.md#gradual-spacing-on-a-solid-beam) to the [shifted rib](TESTING.md#where-to-refine-a-finished-part) and a bore. Test growth ratios of 1.10, 1.15, and 1.20 at equal cell counts. Compare each with the current mesh and a fine uniform reference. Reject a faster setting if it breaks a load path or increases the worst movement error.
+- [ ] **Check whether more cells earn their cost.** After the memory and print tests, try 88³ offline on the same parts as 84³. Compare peak memory, solve time, lost features, and movement against the reference. Keep the current limit unless 88³ preserves more detail or improves accuracy without exceeding the worst peak recorded at 84³.
+
+### Study recovery
+
+- [ ] **Recover a study after a failed solve or reload.** Test stopping mid-run, refreshing the tab, and reopening a large imported part. Restore the last valid setup and completed result. Verify that the forces and supports stay in the same positions in millimeters.
+
+Use the [23-item audit](AUDIT.md#current-status) for the status of earlier requests. The sections below record earlier releases.
 
 ## Grid check update
 
