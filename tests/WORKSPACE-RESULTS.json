@@ -1,0 +1,141 @@
+{
+  "browser": "Chrome/159.0.8154.113",
+  "trial": "144 mm cube, 80 cells per side, 10 iterations, 40%, cubic B-spline, one load, multigrid. Fresh Chrome process tree, private commit sampled roughly every 200 ms. Other tasks ran on the host.",
+  "baseline": "3080193",
+  "candidate": "Packed row offsets and shared multigrid and mirror scratch space, with map and progress updates. Before the curved wall changes.",
+  "matched": {
+    "cells": 512000,
+    "triangles": 1066388,
+    "movement": 0.0003457602146539606,
+    "residual": 2.5624666797974386e-7,
+    "volumeFraction": 0.3999959596882669,
+    "stlSHA256": "82a222a6c826a607153460f45114f74a631f811861a57a2d1994e0c934cd2e0c",
+    "stlBytes": 53319484
+  },
+  "tracedBaseline": [
+    {
+      "solveSeconds": 55.22,
+      "peakMiB": 1457.1,
+      "stage": "search solve"
+    },
+    {
+      "solveSeconds": 55.19,
+      "peakMiB": 1453.6,
+      "stage": "search solve"
+    },
+    {
+      "solveSeconds": 759.19,
+      "peakMiB": 1450.8,
+      "stage": "search assemble"
+    },
+    {
+      "solveSeconds": 64.56,
+      "peakMiB": 1450.6,
+      "stage": "search solve"
+    },
+    {
+      "solveSeconds": 59.66,
+      "peakMiB": 1456.6,
+      "stage": "search solve"
+    }
+  ],
+  "pairs": [
+    {
+      "previous": {
+        "solveSeconds": 67.44,
+        "peakMiB": 1463.8
+      },
+      "candidate": {
+        "solveSeconds": 60.53,
+        "peakMiB": 1389.2
+      }
+    },
+    {
+      "candidate": {
+        "solveSeconds": 64.41,
+        "peakMiB": 1384.4
+      },
+      "previous": {
+        "solveSeconds": 67.23,
+        "peakMiB": 1427.7
+      }
+    },
+    {
+      "previous": {
+        "solveSeconds": 66.25,
+        "peakMiB": 1456.3
+      },
+      "candidate": {
+        "solveSeconds": 61.92,
+        "peakMiB": 1379.6
+      }
+    },
+    {
+      "candidate": {
+        "solveSeconds": 71.67,
+        "peakMiB": 1376.4
+      },
+      "previous": {
+        "solveSeconds": 70.03,
+        "peakMiB": 1450.3
+      }
+    },
+    {
+      "previous": {
+        "solveSeconds": 62.45,
+        "peakMiB": 1451
+      },
+      "candidate": {
+        "solveSeconds": 60.44,
+        "peakMiB": 1387.5
+      }
+    }
+  ],
+  "assembledRelease80": {
+    "reopened": true,
+    "traced": true,
+    "peakMiB": 1408.5,
+    "stage": "search assemble",
+    "solveSeconds": 93.92,
+    "overlappedTests": true,
+    "matchedAllBaselineFields": true
+  },
+  "offline96": [
+    {
+      "part": "cube",
+      "cells": 884736,
+      "reopened": true,
+      "solveSeconds": 102.41,
+      "peakPrivateMiB": {
+        "baseline": 463,
+        "solve": 2148.1,
+        "replay": 738.9,
+        "export": 919,
+        "overall": 2148.1
+      },
+      "triangles": 1539140,
+      "movement": 0.0003441563168604078,
+      "residual": 6.71676319232255e-7,
+      "volumeFraction": 0.39999434065272116,
+      "stlSHA256": "abd27127b8cf94332f156ba7c59df77e29323e977ccd01564e48692678319589"
+    },
+    {
+      "part": "bracket",
+      "cells": 124416,
+      "reopened": true,
+      "solveSeconds": 43.25,
+      "peakPrivateMiB": {
+        "baseline": 313.2,
+        "solve": 775.3,
+        "replay": 682.3,
+        "export": 612.4,
+        "overall": 775.3
+      },
+      "triangles": 668144,
+      "movement": 0.013134417002308675,
+      "residual": 4.0546291157777907e-7,
+      "volumeFraction": 0.3999955530407358,
+      "stlSHA256": "df34d473347823659128e3966e3649d5793677df20fe16254d8a8efb71b9b9d5"
+    }
+  ]
+}

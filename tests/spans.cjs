@@ -30,7 +30,9 @@ const legacy={probes:12,thin:0,minimum:null}
 assert.deepEqual(inspectExport(corner,1.2),legacy)
 assert.deepEqual(inspectExport(corner,1.2,false),legacy)
 for(const mesh of variants(corner)) {
-  const {spans,...probes}=inspectExport(mesh,1.2,true)
+  const marks=new Uint8Array(mesh.indices.length/3)
+  const {spans,...probes}=inspectExport(mesh,1.2,true,marks)
+  assert.deepEqual([...marks],[3,3,0,0,0,0,0,0,0,0,3,3])
   assert.deepEqual(probes,legacy)
   assert.equal(spans.pairs,2)
   assert.equal(spans.thin,2)

@@ -6,7 +6,8 @@ const balance=require('./grid-balance.cjs')
 require('./grid-benchmark.cjs')
 globalThis.blockWasm=fs.readFileSync('src/block.wasm').toString('base64')
 
-const fixtures=[['Bracket',19],['Bracket',20],['Braced',21],['Braced',22]]
+const fixtures=[['Bracket',19],['Bracket',20],['Braced',21],['Braced',22],
+  ['Bridge',27],['Bridge',28],['Bore',20],['Bore',21]]
 const methods=['uniform','adaptive']
 function freeze(name,resolution) {
   const stl=readSTL(Uint8Array.from(fs.readFileSync('examples/'+name+'.stl')).buffer)
@@ -47,6 +48,8 @@ function check(method) {
   return {ms,primary,all:hash.digest('hex'),active:s.activeCells,elements:s.elements,
     residual:s.residual,movement:s.movement,contactMPa,faces:patch.length,cases}
 }
+
+if(require.main!==module) { module.exports=freeze; return }
 
 if(process.argv[2]==='check') {
   console.log(JSON.stringify(check(process.argv[3])))

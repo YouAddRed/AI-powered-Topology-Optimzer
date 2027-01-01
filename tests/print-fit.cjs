@@ -61,8 +61,18 @@ async function fit(folder) {
   for(const solid of [body,plate,bore,seat,hole,notch]) solid.delete()
   const source=readSTL(bytes),mesh=sourceSTL(source)
   fs.writeFileSync(path.join(folder,'source.stl'),Buffer.from(bytes))
+  if(process.argv.includes('--source')) return
   let triangle=0
   while(sourceTriangle(mesh,triangle).face!=='-X' || sourceTriangle(mesh,triangle).a[0]!==0) triangle++
+  function wall(x,radius){
+    for(let id=0;id<mesh.indices.length/3;id++){
+      const {a,b,c}=sourceTriangle(mesh,id)
+      if([a,b,c].every(p=>Math.abs(Math.hypot(p[0]-x,p[1]-32)-radius)<1e-4))
+        return {triangle:id,depthMM:2,curved:true}
+    }
+    assert.fail('Missing wall')
+  }
+  const contacts=[{triangle,depthMM:3},wall(32,22),wall(96,16)]
   for(const resolution of [36,60]){
     const grid=voxelize(source,resolution)
     const plan=interfacePlan(mesh,grid,[{triangle,depthMM:3}])
@@ -82,6 +92,22 @@ async function fit(folder) {
     assert.equal(cut.interfaces[0].keptMM2,64*16)
     fs.writeFileSync(path.join(folder,resolution+'.stl'),Buffer.from(stl))
     fs.writeFileSync(path.join(folder,resolution+'.3mf'),Buffer.from(await write3MF(cut).arrayBuffer()))
+
+    // Hold the smoothed design constant to isolate the effect of wall restoration.
+    const protectedPlan=interfacePlan(mesh,grid,contacts)
+    assert.deepEqual(protectedPlan.patches.slice(1).map(p=>p.triangles.length),[192,96])
+    assert(protectedPlan.mask.some((v,i)=>v && !plan.mask[i]))
+    assert.throws(()=>interfacePlan(mesh,grid,[{...contacts[0],curved:true}]),/curved wall/i)
+    const other=protectedPlan.patches[1].triangles.at(-1)
+    assert.throws(()=>interfacePlan(mesh,grid,[...contacts,{triangle:other,depthMM:1}]),/already selected/)
+    const restored=await clipToSource(design,source,protectedPlan)
+    assert.equal(restored.interfaces.length,3)
+    for(const {keptMM2,areaMM2} of restored.interfaces)
+      assert(Math.abs(keptMM2-areaMM2)<=areaMM2*1e-6)
+    const saved=writeSTL(restored)
+    assert.equal(readSTL(saved).shells,null)
+    fs.writeFileSync(path.join(folder,resolution+'-protected.stl'),Buffer.from(saved))
+    fs.writeFileSync(path.join(folder,resolution+'-protected.3mf'),Buffer.from(await write3MF(restored).arrayBuffer()))
   }
 }
 
@@ -103,4 +129,5 @@ async function main(folder){
   console.log('Wall checks passed for',ribs.length,'coupons')
 }
 
-main(process.argv[2]).catch(e=>{console.error(e);process.exitCode=1})
+const run=process.argv.includes('--source')?fit:main
+run(process.argv[2]).catch(e=>{console.error(e);process.exitCode=1})

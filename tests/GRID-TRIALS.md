@@ -11,6 +11,33 @@ node tests/rib-fixture.cjs
 
 Measurements below used Node 24.24.0 on Windows, Core i7-1165G7. Concurrent work on the same machine caused timing noise. Use an idle machine for a timing decision. Neither experiment changes the browser's grid selection or solver.
 
+## Four imported parts
+
+The current paired test includes Bridge and Bore as well as the two original imports. We stopped the other test jobs before this batch. Each row below uses a warmup and five recorded pairs in alternating order, with the same setup and verification procedure described below. Each time is the median in milliseconds. Differences are absolute percentages relative to the full grid. Contact stress is the mean sampled von Mises stress on the loaded faces.
+
+| Part and resolution | Cells in box | Cases | Full ms | Adaptive ms | Movement difference | Contact stress difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bracket 19 | 1862 | 1 | 635 | 401 | 1.006% | 0.052% |
+| Bracket 19 | 1862 | 2 | 1172 | 624 | 0.936% | 0.052% |
+| Bracket 20 | 2400 | 1 | 762 | 445 | 0.836% | 0.020% |
+| Bracket 20 | 2400 | 2 | 1306 | 699 | 0.817% | 0.020% |
+| Braced 21 | 2016 | 1 | 883 | 448 | 0.629% | 0.027% |
+| Braced 21 | 2016 | 2 | 1625 | 737 | 0.847% | 0.016% |
+| Braced 22 | 2464 | 1 | 1061 | 460 | 0.563% | 0.008% |
+| Braced 22 | 2464 | 2 | 2055 | 809 | 0.619% | 0.009% |
+| Bridge 27 | 1944 | 1 | 815 | 378 | 0.353% | 0.171% |
+| Bridge 27 | 1944 | 2 | 1423 | 621 | 0.353% | 0.171% |
+| Bridge 28 | 2520 | 1 | 941 | 442 | 0.204% | 0.170% |
+| Bridge 28 | 2520 | 2 | 1821 | 765 | 0.204% | 0.170% |
+| Bore 20 | 2000 | 1 | 1359 | 790 | 0.306% | 0.004% |
+| Bore 20 | 2000 | 2 | 2703 | 1359 | 0.313% | 0.006% |
+| Bore 21 | 2541 | 1 | 1645 | 913 | 0.295% | 0.036% |
+| Bore 21 | 2541 | 2 | 3227 | 1521 | 0.306% | 0.040% |
+
+The adaptive check finished sooner in all 80 pairs. The largest normalized residual was 9.98 × 10⁻⁷. Maximum relative force and moment errors were 1.29 × 10⁻⁶ and 3.71 × 10⁻⁷. All input hashes and repeated results matched within each method. The two methods have different displacement fields. Lowering the 2,048-cell cutoff would make some small studies faster at the cost of a measured 1.006% movement difference on Bracket 19. Keep full checks for small parts until we have a reliable way to flag sensitive regions.
+
+The earlier two-part batch follows.
+
 ## Sparse parts around 2,048 starting cells
 
 [grid-pairs.cjs](grid-pairs.cjs) imports [Bracket](../examples/Bracket.stl) and [Braced](../examples/Braced.stl). Each size uses ten optimization iterations, a 70% material target and a cubic B-spline. We freeze the finished mesh, design energy and contacts from the 200 N −Z study. Verification uses either that force alone or a second independent 70 N +Y case on the same patch. The opposite end is fixed. This isolates the cost of checking an existing design. Optimizing again for the second case could give a different part.

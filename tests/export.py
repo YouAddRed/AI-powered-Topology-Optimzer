@@ -6,7 +6,7 @@ from browser import main, ROOT
 
 os.environ.setdefault("TEST_TIMEOUT","150")
 
-def verify_archive(path,stl):
+def verify_archive(path,stl,*,curved=False):
     with zipfile.ZipFile(path) as archive:
         assert archive.testzip() is None
         assert set(archive.namelist())=={'[Content_Types].xml','_rels/.rels','3D/3dmodel.model'}
@@ -22,7 +22,8 @@ def verify_archive(path,stl):
     for i,t in enumerate(triangles):
         pts=[coords[int(t.attrib[k])] for k in ['v1','v2','v3']]
         assert tuple(v for p in pts for v in p)==struct.unpack_from('<9f',stl,96+50*i)
-        assert not any(58<x<102 and 18<y<62 for x,y,z in pts)
+        if not curved:
+            assert not any(58<x<102 and 18<y<62 for x,y,z in pts)
     return len(triangles)
 
 def test(cdp,js):

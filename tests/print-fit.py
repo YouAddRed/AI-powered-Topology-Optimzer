@@ -3,7 +3,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
 from math import cos, sin, radians, hypot
-import argparse, json, os, struct, subprocess, tempfile
+import argparse, csv, io, json, os, struct, subprocess, tempfile
 
 
 def triangles(file):
@@ -65,7 +65,7 @@ def hit(edges,x,y,dx,dy):
 heights=[2.13,7.93,13.9]
 
 
-def measure(file):
+def measure(file,datum=True):
     mesh=triangles(file)
     radius=through_radius(mesh)
     data={'closed':radius<1e-6,'throughDiameter':2*radius,'pinRadialClearance':radius-21.5}
@@ -75,20 +75,21 @@ def measure(file):
         for a in range(0,180,5):
             x,y=cos(radians(a)),sin(radians(a))
             bore.append(hit(edges,32,32,x,y)+hit(edges,32,32,-x,-y))
-        for y in [10,32,54]:
-            plane.append(hit(edges,-1,y,1,0)-1)
+        if datum:
+            for y in [10,32,54]:
+                plane.append(hit(edges,-1,y,1,0)-1)
         for a in range(-60,61,5):
             seat.append(hit(edges,96,32,-cos(radians(a)),sin(radians(a))))
     return {**data,'boreDiameter':bore,'planeX':plane,'seatRadius':seat}
 
 
-def compare_fit(folder):
+def compare_fit(folder,suffix=''):
     assert through_radius([((31,31,2),(33,31,2),(32,34,2))])==0
     source=measure(folder/'source.stl')
     assert abs(source['throughDiameter']-44*cos(radians(180/96)))<.00001
     results={}
     for name in ['source','36.stl','36.3mf','60.stl','60.3mf']:
-        values=source if name=='source' else measure(folder/name)
+        values=source if name=='source' else measure(folder/name.replace('.',suffix+'.'))
         row={}
         for k,v in values.items():
             if isinstance(v,list):
@@ -110,7 +111,7 @@ exe=Path(os.environ.get('BAMBU_STUDIO','C:/Program Files/Bambu Studio/bambu-stud
 template=exe.parent/'resources/calib/pressure_advance/auto_pa_line_single.3mf'
 profile='Metadata/project_settings.config'
 
-def slice_rib(stl,work,triangles):
+def slice_part(file,work,triangles):
     def run(*args):
         (work/'result.json').unlink(missing_ok=True)
         subprocess.run([exe,*args],cwd=work,check=True,timeout=240,stdout=subprocess.DEVNULL,
@@ -120,7 +121,7 @@ def slice_rib(stl,work,triangles):
         return result
 
     target=work/'part.3mf'
-    run('--info','--export-3mf',target,stl)
+    run('--info','--export-3mf',target,file)
     configured=work/'configured.3mf'
     with ZipFile(template) as settings,ZipFile(target) as part,ZipFile(configured,'w',ZIP_DEFLATED) as out:
         stats,=ET.fromstring(part.read('Metadata/model_settings.config')).findall('.//mesh_stat')
@@ -236,7 +237,7 @@ def record(folder,ribs):
         print('Slicing',name,flush=True)
         work=folder/name
         work.mkdir()
-        gcode=slice_rib(folder/(name+'.stl'),work,rib['triangles'])
+        gcode=slice_part(folder/(name+'.stl'),work,rib['triangles'])
         data['version']=next(s[2:] for s in gcode.splitlines() if s.startswith('; BambuStudio '))
         count,paths=extrusion(gcode)
         assert count<min(layers) or any(paths),'No extrusion commands recognized'
@@ -244,9 +245,44 @@ def record(folder,ribs):
     return data
 
 
+def coupon_kit(path,folder,ribs):
+    rows=io.StringIO()
+    sheet=csv.writer(rows)
+    sheet.writerow(['File','Root mm','Tip mm','Mesh gap mm','Reference path gap mm',
+                    'Printer','Nozzle mm','Filament','Line width mm','Layer mm',
+                    'Actual gap mm','Measured width mm','Notes'])
+    with ZipFile(path,'w',ZIP_DEFLATED) as out:
+        for r in ribs:
+            name=r['name']+'.stl'
+            out.write(folder/name,name)
+            sheet.writerow([name,r['width'],r['tip'],round(r['meshGapMM'],4),
+                            round(r['pathGapMM'],4)]+['']*8)
+        out.writestr('measurements.csv',rows.getvalue())
+        out.writestr('README.txt','''Forma thin rib coupons
+
+Each file holds one 9 x 3.75 x 3 mm coupon. Keep the scale at 100%.
+The last number in its name is the grid resolution, either 36 or 60.
+Keep the two sets separate so the measurements stay with the right file.
+
+The reference used a Bambu A1, 0.4 mm nozzle, 0.42 mm outer line,
+0.2 mm layers, Arachne and two walls. Check each slice for missing ribs.
+Use your printer's own profile. The archive contains geometry only.
+
+For each coupon, fill in your settings in measurements.csv. Inspect the
+middle 5 mm along the rib, ignoring the last 0.5 mm at either end.
+Record the longest missing length in that window (5 mm for a missing rib,
+0 for continuous). Measure width at the midpoint if possible. Leave
+unknown values blank. Note any lift, merged lines or incomplete layers.
+
+The two reference columns describe the mesh and the extrusion centerline.
+No measurements from physical parts have been filled in.
+''')
+
+
 def main():
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--replay',action='store_true',help='Check the saved paths without Bambu Studio')
+    cli.add_argument('--kit',type=Path,help='Write the ten STLs and a blank measurement sheet to a ZIP')
     args=cli.parse_args()
     pathfile=here/'PRINT-PATHS.json'
     report=here/'PRINT-FIT.json'
@@ -255,12 +291,19 @@ def main():
         subprocess.run(['node',here/'print-fit.cjs',folder],check=True)
         ribs=json.loads((folder/'ribs.json').read_text())
         fit=compare_fit(folder)
+        protected=compare_fit(folder,'-protected')
+        assert not protected['closed'] and protected['worstMM']<.2,protected['maxDeltaMM']
+        for grid in [36,60]:
+            assert protected['measures'][f'{grid}.stl']==protected['measures'][f'{grid}.3mf']
+        print('With curved walls, largest changes (mm)',protected['maxDeltaMM'])
         paths=json.loads(pathfile.read_text()) if args.replay else record(folder,ribs)
         assert paths['layers']==list(layers)
         for rib in ribs:
             name=rib['name']
             rib.update(coverage(rib,folder/(name+'.stl'),paths['coupons'][name]['paths']))
         result={'fit':fit,'ribs':ribs,'misses':{r['name']:r['missedTargets'] for r in ribs if r['missedTargets']}}
+        if args.kit:
+            coupon_kit(args.kit,folder,ribs)
     if args.replay:
         assert result==json.loads(report.read_text()),'Measured geometry or path coverage changed'
     else:

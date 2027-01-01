@@ -202,13 +202,15 @@ def benchmark(cdp, js):
     stats = dict(browser=cdp('Browser.getVersion')['product'], size=args.size, part=args.part,
                  side=args.side, auto=args.auto, html=str(args.html))
     html = args.html.resolve(strict=True)
-    if args.size == 88:
+    if args.size in (88, 96):
         page = html.read_text(encoding='utf8')
-        option = '<option value="84">84 cells</option>'
-        assert page.count('return 84**3') == 1 and page.count(option) == 1
+        assert page.count('return 84**3') == 1
+        if args.size == 88:
+            option = '<option value="84">84 cells</option>'
+            assert page.count(option) == 1
+            page = page.replace(option, '<option value="88">88 cells</option>')
         html = Path(folder, 'offline.html')
-        html.write_text(page.replace('return 84**3','return 88**3')
-                        .replace(option, '<option value="88">88 cells</option>'), encoding='utf8')
+        html.write_text(page.replace('return 84**3', f'return {args.size}**3'), encoding='utf8')
     cdp('Page.navigate', url=html.as_uri())
     wait("document.getElementById('state')?.textContent==='Solved example'")
     if args.part=='bracket':
@@ -298,8 +300,8 @@ def benchmark(cdp, js):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--size', type=int, choices=(32, 64, 80, 84, 88), default=64,
-                        help='88 changes the design budget in a disposable offline copy only')
+    parser.add_argument('--size', type=int, choices=(32, 64, 80, 84, 88, 96), default=64,
+                        help='88 and 96 change the design budget in a disposable offline copy only')
     parser.add_argument('--part', choices=('cube','bracket'), default='cube')
     parser.add_argument('--side', action='store_true', help='Also solve a 25 percent lateral load')
     parser.add_argument('--auto', action='store_true', help='Compare all five surface curves')

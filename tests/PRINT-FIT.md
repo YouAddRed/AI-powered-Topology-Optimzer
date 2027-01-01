@@ -2,7 +2,24 @@
 
 Run `node tests/print-fit.cjs` for the wall regressions. Run `python tests/print-fit.py --replay` for those checks plus fresh export measurements against the [saved paths](PRINT-PATHS.json) and [results](PRINT-FIT.json). Omit `--replay` to replace both records using Bambu Studio (`BAMBU_STUDIO` can point to its executable). These checks use Python 3.10+, Node 24 and the bundled Manifold. They never send a print job.
 
+## Protecting the curved walls
+
+The plate has a 44 mm bore and a separate R16 seat. The source represents a full circle with 96 flat sides. We kept the same smoothed design at each resolution and compared restoring only the left datum with restoring that datum plus both curved walls. The backing depths were 3 mm at the datum and 2 mm behind the walls. The checks use the STL geometry as the reference.
+
+| Largest sampled change across both formats | Only datum | Datum, bore and seat |
+| --- | ---: | ---: |
+| Bore diameter, 36 cells | 1.636 mm | 0.000 mm |
+| Bore diameter, 60 cells | 1.532 mm | 0.000 mm |
+| Seat radius, 36 cells | 0.627 mm | 0.000 mm |
+| Seat radius, 60 cells | 0.729 mm | 0.000 mm |
+
+The 43 mm pin retained 0.4882 mm radial clearance. The protected exports agreed with the source at every probe below. This checks the original faceted STL at the sampled positions. A printed fit also depends on the printer, material and slicer.
+
+Run `python tests/mating.py --curved` for an independent 24-cell Chrome solve with a 65% material budget. The test clicks both walls, removes and restores the bore, changes resolution twice, reloads the setup, exports both formats and checks every vertex and triangle. The worker verified 3,015.39 mm² of contact. Predicted movement changed from 0.06347 mm before trimming to 0.06489 mm afterward. Both downloaded meshes matched the measured bore and seat. Add `--slice` to repeat the Bambu Studio check. Both files yielded one object, 11,968 triangles, no reported repairs and no slice warnings.
+
 ## What survived slicing
+
+Run `python tests/print-fit.py --replay --kit coupons.zip` to package the ten STL coupons with a measurement sheet. The CSV separates the reference mesh and toolpath gaps from physical measurements. Record the printer, nozzle, filament, line width and layer height with each result.
 
 Bambu Studio 02.07.01.62 used the A1 calibration profile from `tests/slicer.py`, Arachne, a 0.4 mm nozzle, 0.42 mm outer line and 0.2 mm layers. Bambu reported no mesh repairs or slice warnings. The 0.42 mm Forma check flagged every loss. A deliberately permissive 0.06 mm target let **three** losses through.
 

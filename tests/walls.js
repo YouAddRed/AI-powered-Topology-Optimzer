@@ -21,6 +21,19 @@
   if(!result.thin || Math.abs(result.minimum-.8)>1e-6 || marks.filter(Boolean).length!==4)
     throw Error('Missed the two thin faces')
   if(wallCheck(sheet(1.5),1.2).thin) throw Error('Reported a thick panel as thin')
+  // Rotate the sheet onto x = 10. The entire wall lies in the last x cell.
+  const outer={indices,positions:Float32Array.of(
+    9.2,0,0, 9.2,10,0, 9.2,10,8, 9.2,0,8, 10,0,0, 10,10,0, 10,10,8, 10,0,8)}
+  const grid={nx:10,ny:10,nz:8,pitch:1,active:new Uint8Array(800).fill(1),keep:new Uint8Array(800)}
+  for(const [panel,inside] of [
+    [outer,i=>i%10===9],
+    [{indices,positions:thin.positions.map((v,i)=>i%3===2?v+7.2:v)},i=>i>=700],
+    [{indices,positions:outer.positions.map((v,i,a)=>[10-a[i+1],a[i-1],v][i%3])},i=>Math.floor(i/10)%10===9]
+  ]) {
+    const spread=wallReinforcement(grid,panel,{wall:1.2},filterTable(grid,1))
+    if(!spread.some(Boolean) || spread.some((v,i)=>v && !inside(i)))
+      throw Error('A boundary wall reinforced the wrong row of cells')
+  }
   for(const [x,y] of [[45,0],[35.26439,45],[0,-65]]) {
     for(const thickness of [.8,1,1.2,1.5]) {
       const plate=bedMesh(sheet(thickness),'+Z',x,y)

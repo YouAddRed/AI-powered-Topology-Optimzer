@@ -32,7 +32,8 @@ module.exports=function gradedSolver({nx,ny,nz,pitch,E,nu,active},widths) {
   for(let e=0;e<active.length;e++) if(active[e]) {
     const {K}=sections[e%nx]
     for(let a=0;a<8;a++) for(let b=a;b<8;b++) {
-      const k=block[14*(elements[8*e+a]/3)+slots[8*a+b]]
+      const row=elements[8*e+a]/3
+      const k=9*full.rows[row]+block[14*row+slots[8*a+b]]
       for(let i=0;i<3;i++) for(let j=0;j<3;j++)
         values[k+3*i+j]+=K[(3*a+i)*24+3*b+j]
     }

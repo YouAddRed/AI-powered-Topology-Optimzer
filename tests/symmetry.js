@@ -24,6 +24,12 @@
 
   const owner=new Elasticity(m,m.fixed), mirror=mirrorRegion(m,undefined,owner)
   const cycle=mirror.fe.gridCycle
+  const bounded=(view,parent,reference)=>view.buffer===parent.buffer &&
+    view.byteOffset===parent.byteOffset && view.length===reference.length
+  if(!bounded(mirror.fe.inv,owner.inv,part.fe.inv) ||
+    !mirror.fe.tmp.every((v,i)=>bounded(v,owner.tmp[i],part.fe.tmp[i])) ||
+    cycle.work!==mirror.fe.tmp[3])
+    throw Error('The mirrored solve needs bounded scratch vectors')
   if(cycle.coarse.values.buffer!==owner.gridCycle.coarse.values.buffer ||
      cycle.work.buffer!==owner.gridCycle.work.buffer || cycle.work.buffer===part.fe.gridCycle.work.buffer ||
      cycle.coarse.values.length!==part.fe.gridCycle.coarse.values.length)
@@ -47,6 +53,11 @@
     compare(mirror.fe,part.fe,part.forces[0],values,mirror.u[0])
     compare(owner,full,f,Float64Array.from(part.fold,i=>values[i]),warm)
   }
+  for(const key of ['rows','columns'])
+    if(!bounded(mirror.fe.indexBuffer[key],owner.indexBuffer[key],part.fe.indexBuffer[key]))
+      throw Error('The compact index buffers should share storage')
+  if(mirror.fe.block.byteLength!==14*mirror.fe.inv.length/3)
+    throw Error('Expected one byte per forward neighbor')
   if(mirrorRegion(problem({...c,secondary:.4}))?.copies!==2)
     throw Error('Side load broke the wrong symmetry')
   for(const key of ['active','keep']) {

@@ -55,6 +55,6 @@ function measure(name,stl,resolution) {
 
 for(const name of ['Bracket','Bore']) {
   const stl=readSTL(Uint8Array.from(readFileSync('examples/'+name+'.stl')).buffer)
-  const rows=[84,88,128].map(n=>measure(name,stl,n))
-  for(const row of rows) console.log(JSON.stringify({...row,relativeError:Math.abs(row.movement/rows[2].movement-1)}))
+  const rows=[84,88,96,128].map(n=>measure(name,stl,n))
+  for(const row of rows) console.log(JSON.stringify({...row,relativeError:Math.abs(row.movement/rows.at(-1).movement-1)}))
 }
