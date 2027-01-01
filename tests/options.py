@@ -17,6 +17,10 @@ def run(cdp, js):
     }
     setOption('y',144);setOption('z',144);setOption('resolution',64)""")
     wait("!model && !$('gridBudget').hidden && $('run').disabled")
+    js("setOption('wall',.06)")
+    wait("!$('narrowWall').hidden && $('narrowWall').textContent.includes('slicer')")
+    js("setOption('wall',1.2)")
+    wait("$('narrowWall').hidden")
     js("setOption('largeGrid','on')")
     wait("model?.total===262144 && !$('run').disabled")
     js("setOption('largeGrid','off')")

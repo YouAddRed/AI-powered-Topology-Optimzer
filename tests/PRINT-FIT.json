@@ -1,0 +1,414 @@
+{
+  "fit": {
+    "measures": {
+      "source": {
+        "closed": false,
+        "throughDiameter": 43.97643919090266,
+        "pinRadialClearance": 0.48821959545133,
+        "boreDiameter": {
+          "min": 43.97905691754089,
+          "max": 44.00000187856828,
+          "maxChange": 0.0,
+          "z": 13.9,
+          "probe": 175
+        },
+        "planeX": {
+          "min": 0.0,
+          "max": 0.0,
+          "maxChange": 0.0,
+          "z": 13.9,
+          "probe": 54
+        },
+        "seatRadius": {
+          "min": 15.992382688198152,
+          "max": 16.00000059898783,
+          "maxChange": 0.0,
+          "z": 13.9,
+          "probe": 60
+        }
+      },
+      "36.stl": {
+        "closed": false,
+        "throughDiameter": 43.97643919090266,
+        "pinRadialClearance": 0.48821959545133,
+        "boreDiameter": {
+          "min": 43.979056570336915,
+          "max": 45.61464970713868,
+          "maxChange": 1.635590958700675,
+          "z": 13.9,
+          "probe": 125
+        },
+        "planeX": {
+          "min": 0.0,
+          "max": 0.0,
+          "maxChange": 0.0,
+          "z": 13.9,
+          "probe": 54
+        },
+        "seatRadius": {
+          "min": 15.992380724947989,
+          "max": 16.619279241822888,
+          "maxChange": 0.6268949400745747,
+          "z": 2.13,
+          "probe": 40
+        }
+      },
+      "36.3mf": {
+        "closed": false,
+        "throughDiameter": 43.97643919090266,
+        "pinRadialClearance": 0.48821959545133,
+        "boreDiameter": {
+          "min": 43.979056570336915,
+          "max": 45.61464970713868,
+          "maxChange": 1.635590958700675,
+          "z": 13.9,
+          "probe": 125
+        },
+        "planeX": {
+          "min": 0.0,
+          "max": 0.0,
+          "maxChange": 0.0,
+          "z": 13.9,
+          "probe": 54
+        },
+        "seatRadius": {
+          "min": 15.992380724947989,
+          "max": 16.619279241822888,
+          "maxChange": 0.6268949400745747,
+          "z": 2.13,
+          "probe": 40
+        }
+      },
+      "60.stl": {
+        "closed": false,
+        "throughDiameter": 43.97643984042008,
+        "pinRadialClearance": 0.4882199202100388,
+        "boreDiameter": {
+          "min": 44.000001878567915,
+          "max": 45.510607958746604,
+          "maxChange": 1.5315509686523612,
+          "z": 7.93,
+          "probe": 170
+        },
+        "planeX": {
+          "min": 0.0,
+          "max": 0.0,
+          "maxChange": 0.0,
+          "z": 13.9,
+          "probe": 54
+        },
+        "seatRadius": {
+          "min": 15.992382908758257,
+          "max": 16.721746297020793,
+          "maxChange": 0.7293636088226414,
+          "z": 13.9,
+          "probe": -50
+        }
+      },
+      "60.3mf": {
+        "closed": false,
+        "throughDiameter": 43.97643984042008,
+        "pinRadialClearance": 0.4882199202100388,
+        "boreDiameter": {
+          "min": 44.000001878567915,
+          "max": 45.510607958746604,
+          "maxChange": 1.5315509686523612,
+          "z": 7.93,
+          "probe": 170
+        },
+        "planeX": {
+          "min": 0.0,
+          "max": 0.0,
+          "maxChange": 0.0,
+          "z": 13.9,
+          "probe": 54
+        },
+        "seatRadius": {
+          "min": 15.992382908758257,
+          "max": 16.721746297020793,
+          "maxChange": 0.7293636088226414,
+          "z": 13.9,
+          "probe": -50
+        }
+      }
+    },
+    "maxDeltaMM": {
+      "throughDiameter": 6.495174176279761e-07,
+      "pinRadialClearance": 3.2475870881398805e-07,
+      "boreDiameter": 1.635590958700675,
+      "seatRadius": 0.7293636088226414,
+      "planeX": 0.0
+    },
+    "worstMM": 1.635590958700675,
+    "closed": []
+  },
+  "ribs": [
+    {
+      "name": "straight-0.08-36",
+      "shape": "straight",
+      "width": 0.08,
+      "tip": 0.08,
+      "resolution": 36,
+      "angle": 0,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": false,
+          "minimum": 0.09220337867736816
+        },
+        "0.06": {
+          "pass": true,
+          "minimum": 0.09220337867736816
+        }
+      },
+      "triangles": 53056,
+      "meshGapMM": 0,
+      "pathGapMM": 5.0,
+      "slicerLossMM": 5.0,
+      "lost": true,
+      "missedTargets": [
+        "0.06"
+      ]
+    },
+    {
+      "name": "straight-0.52-36",
+      "shape": "straight",
+      "width": 0.52,
+      "tip": 0.52,
+      "resolution": 36,
+      "angle": 0,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": true,
+          "minimum": 0.5173425674438477
+        },
+        "0.06": {
+          "pass": true,
+          "minimum": 0.5173425674438477
+        }
+      },
+      "triangles": 54396,
+      "meshGapMM": 0,
+      "pathGapMM": 0,
+      "slicerLossMM": 0,
+      "lost": false,
+      "missedTargets": []
+    },
+    {
+      "name": "angled-0.21-36",
+      "shape": "angled",
+      "width": 0.21,
+      "tip": 0.21,
+      "resolution": 36,
+      "angle": 0.3217505543966422,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": false,
+          "minimum": 0.15828727121029393
+        },
+        "0.06": {
+          "pass": true,
+          "minimum": 0.14935403164743574
+        }
+      },
+      "triangles": 52796,
+      "meshGapMM": 0.52168,
+      "pathGapMM": 3.32071,
+      "slicerLossMM": 2.79903,
+      "lost": true,
+      "missedTargets": [
+        "0.06"
+      ]
+    },
+    {
+      "name": "angled-0.52-36",
+      "shape": "angled",
+      "width": 0.52,
+      "tip": 0.52,
+      "resolution": 36,
+      "angle": 0.3217505543966422,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": true,
+          "minimum": 0.44434492242367973
+        },
+        "0.06": {
+          "pass": true,
+          "minimum": 0.4328144994918775
+        }
+      },
+      "triangles": 54020,
+      "meshGapMM": 0,
+      "pathGapMM": 0,
+      "slicerLossMM": 0,
+      "lost": false,
+      "missedTargets": []
+    },
+    {
+      "name": "tapered-0.52-36",
+      "shape": "tapered",
+      "width": 0.52,
+      "tip": 0.04,
+      "resolution": 36,
+      "angle": 0,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": false,
+          "minimum": 0.07294239888097072
+        },
+        "0.06": {
+          "pass": false,
+          "minimum": 0.0544703888800088
+        }
+      },
+      "triangles": 54180,
+      "meshGapMM": 0,
+      "pathGapMM": 0.488,
+      "slicerLossMM": 0.488,
+      "lost": true,
+      "missedTargets": []
+    },
+    {
+      "name": "straight-0.08-60",
+      "shape": "straight",
+      "width": 0.08,
+      "tip": 0.08,
+      "resolution": 60,
+      "angle": 0,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": false,
+          "minimum": 0.10286447173056555
+        },
+        "0.06": {
+          "pass": true,
+          "minimum": 0.10230288495758266
+        }
+      },
+      "triangles": 152988,
+      "meshGapMM": 0,
+      "pathGapMM": 5.0,
+      "slicerLossMM": 5.0,
+      "lost": true,
+      "missedTargets": [
+        "0.06"
+      ]
+    },
+    {
+      "name": "straight-0.52-60",
+      "shape": "straight",
+      "width": 0.52,
+      "tip": 0.52,
+      "resolution": 60,
+      "angle": 0,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": true,
+          "minimum": 0.5132905563947705
+        },
+        "0.06": {
+          "pass": true,
+          "minimum": 0.5124282418761698
+        }
+      },
+      "triangles": 156740,
+      "meshGapMM": 0,
+      "pathGapMM": 0,
+      "slicerLossMM": 0,
+      "lost": false,
+      "missedTargets": []
+    },
+    {
+      "name": "angled-0.21-60",
+      "shape": "angled",
+      "width": 0.21,
+      "tip": 0.21,
+      "resolution": 60,
+      "angle": 0.3217505543966422,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": false,
+          "minimum": 0.20094193148043243
+        },
+        "0.06": {
+          "pass": true,
+          "minimum": 0.16843826837961662
+        }
+      },
+      "triangles": 152844,
+      "meshGapMM": 0,
+      "pathGapMM": 0,
+      "slicerLossMM": 0,
+      "lost": false,
+      "missedTargets": []
+    },
+    {
+      "name": "angled-0.52-60",
+      "shape": "angled",
+      "width": 0.52,
+      "tip": 0.52,
+      "resolution": 60,
+      "angle": 0.3217505543966422,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": true,
+          "minimum": 0.5096016746529107
+        },
+        "0.06": {
+          "pass": true,
+          "minimum": 0.43623670808799403
+        }
+      },
+      "triangles": 154944,
+      "meshGapMM": 0,
+      "pathGapMM": 0,
+      "slicerLossMM": 0,
+      "lost": false,
+      "missedTargets": []
+    },
+    {
+      "name": "tapered-0.52-60",
+      "shape": "tapered",
+      "width": 0.52,
+      "tip": 0.04,
+      "resolution": 60,
+      "angle": 0,
+      "length": 6,
+      "checks": {
+        "0.42": {
+          "pass": false,
+          "minimum": 0.08105561013190231
+        },
+        "0.06": {
+          "pass": false,
+          "minimum": 0.05524680426262891
+        }
+      },
+      "triangles": 155928,
+      "meshGapMM": 0,
+      "pathGapMM": 0.368,
+      "slicerLossMM": 0.368,
+      "lost": true,
+      "missedTargets": []
+    }
+  ],
+  "misses": {
+    "straight-0.08-36": [
+      "0.06"
+    ],
+    "angled-0.21-36": [
+      "0.06"
+    ],
+    "straight-0.08-60": [
+      "0.06"
+    ]
+  }
+}

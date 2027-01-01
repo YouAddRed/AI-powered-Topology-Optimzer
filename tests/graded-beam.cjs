@@ -28,20 +28,7 @@ const cases=[
 ]
 
 const unit=brickMatrix(1,E,nu)
-function rectangularBrick(dx,h) {
-  const {mu,lambda}=unit, volume=dx*h*h
-  const gradients=unit.gradients.map(g=>g.map(([x,y,z])=>[x/dx,y/h,z/h]))
-  const K=new Float64Array(24*24)
-  for(const g of gradients) for(let a=0;a<24;a++) for(let b=0;b<24;b++) {
-    const u=g[Math.floor(a/3)],v=g[Math.floor(b/3)],i=a%3,j=b%3
-    K[24*a+b]+=volume/8*(lambda*u[i]*v[j]+mu*(u[j]*v[i]+(i===j?dot(u,v):0)))
-  }
-  if(dx===h) {
-    const cube=brickMatrix(h,E,nu).K
-    assert.ok(K.every((k,i)=>Math.abs(k-cube[i])<1e-9))
-  }
-  return {K,gradients,volume}
-}
+const gradedSolver=require('./graded-bricks.cjs')
 
 function meanPatchAxialStress(solver,sections,n,u) {
   const v=new Float64Array(24),nx=sections.length,h=side/n
@@ -71,22 +58,11 @@ function beam(name,widths,cap,n=8) {
   assert.ok(ratios.every(r=>r>=1 && r<=cap+1e-12))
   if(cap>1) assert.ok(widths[0]===1 && widths.at(-1)===2 && Math.abs(maxRatio-cap)<1e-12)
   if(n===8) assert.equal(active.length,4096)
-  const bricks=new Map(Array.from(new Set(widths),dx=>[dx,{dx,...rectangularBrick(dx,h)}]))
-  const sections=widths.map(dx=>bricks.get(dx))
+  const {solver,sections}=gradedSolver({nx,ny:n,nz:n,pitch:h,E,nu,active},widths)
   const volume=sum(sections.map(cell=>cell.volume))*n*n
   assert.ok(relative(volume,L*area)<1e-12)
 
-  const solver=new Elasticity({nx,ny:n,nz:n,pitch:h,E,nu,active,multigrid:true},[])
-  const {block,slots,values,full}=solver, {elements}=solver.cells
-  for(let e=0;e<active.length;e++) {
-    const {K}=sections[e%nx]
-    for(let a=0;a<8;a++) for(let b=a;b<8;b++) {
-      const k=block[14*(elements[8*e+a]/3)+slots[8*a+b]]
-      for(let i=0;i<3;i++) for(let j=0;j<3;j++)
-        values[k+3*i+j]+=K[(3*a+i)*24+3*b+j]
-    }
-  }
-  solver.setMatrix(full,values)
+  const {full,values}=solver
   const node=(x,y,z)=>3*(x+(nx+1)*(y+(n+1)*z))
   function solve(axis) {
     const f=new Float64Array(solver.inv.length),u=new Float64Array(f.length),fixed=[]

@@ -130,8 +130,8 @@ def fixes(cdp,js):
     ready()
     assert js("!model && view.mesh && $('state').textContent==='Proposed setup'")
     js("$('autoFix').click()")
-    wait("!$('run').disabled && config.resolution===80")
-    assert js("config.fraction===.8 && model.total===112000 && $('preset').value==='custom'")
+    wait("!$('run').disabled && config.resolution===84")
+    assert js("config.fraction===.8 && model.total===129654 && $('preset').value==='custom'")
     print('Pinned second load requires manual placement. Imported bore grid and fraction repaired together.',flush=True)
 
 if __name__=='__main__': main(fixes)

@@ -1,0 +1,430 @@
+{
+  "base": "d92f04f",
+  "browser": "Chrome/159.0.8154.113",
+  "fixture": "80 cube",
+  "measures": [
+    "triangles",
+    "movementMM",
+    "fraction",
+    "residual",
+    "bytes",
+    "stlSHA256"
+  ],
+  "common": [
+    1066388,
+    0.0003457602146539606,
+    0.3999959596882669,
+    2.5624666797974386e-7,
+    53319484,
+    "82a222a6c826a607153460f45114f74a631f811861a57a2d1994e0c934cd2e0c"
+  ],
+  "traceMiB": [
+    {
+      "worker start": 363.9,
+      "search setup": 1520.2,
+      "search assemble": 1520.3,
+      "search solve": 1525.6,
+      "design surface": 1503.8,
+      "design validation": 1400.2,
+      "design setup": 1400.2,
+      "design assemble": 1387.1,
+      "design solve": 1387.3,
+      "design fields": 1385.2,
+      "original assemble": 1359.6,
+      "original solve": 1359.4,
+      "original setup": 1360.8,
+      "original fields": 1362.9,
+      "original transfer": 929.3
+    },
+    {
+      "search setup": 1503.4,
+      "search assemble": 1503.4,
+      "search solve": 1514.6,
+      "design surface": 1483.7,
+      "design validation": 1391.7,
+      "design build": 1341.8,
+      "design assemble": 1344.8,
+      "design solve": 1344.9,
+      "design setup": 1388.5,
+      "design walls": 1361.4,
+      "design fields": 1388.2,
+      "original assemble": 1388.6,
+      "original solve": 1392.3,
+      "original setup": 1389,
+      "original fields": 1391.4,
+      "original transfer": 1253.1
+    },
+    {
+      "worker start": 364.5,
+      "search setup": 1514,
+      "search assemble": 1504.1,
+      "search solve": 1518,
+      "design surface": 1440.5,
+      "design validation": 1496.9,
+      "design build": 1325,
+      "design assemble": 1325.5,
+      "design solve": 1325.6,
+      "design setup": 1329.6,
+      "design walls": 1341.9,
+      "design fields": 1365.4,
+      "original assemble": 1365.8,
+      "original solve": 1365.8,
+      "original setup": 1369.8,
+      "original fields": 1363.5,
+      "original transfer": 382.1
+    },
+    {
+      "worker start": 344.2,
+      "search setup": 1510.9,
+      "search assemble": 1511,
+      "search solve": 1519.6,
+      "design surface": 1477.2,
+      "design validation": 1393,
+      "design setup": 1393,
+      "design assemble": 1380.4,
+      "design solve": 1380.4,
+      "design walls": 1396.6,
+      "design fields": 1385.9,
+      "original assemble": 1355.4,
+      "original solve": 1356.5,
+      "original setup": 1357.8,
+      "original fields": 1379.3,
+      "original transfer": 373.1
+    },
+    {
+      "worker start": 340.4,
+      "search setup": 1491.7,
+      "search assemble": 1489.7,
+      "search solve": 1489.7,
+      "design surface": 1453,
+      "design validation": 1540,
+      "design setup": 1544.5,
+      "design assemble": 1536.7,
+      "design solve": 1536.8,
+      "design walls": 1552,
+      "design fields": 1290.6,
+      "original assemble": 1242.6,
+      "original solve": 1245.4,
+      "original setup": 1245.5,
+      "original fields": 1249.5,
+      "original transfer": 341.2
+    }
+  ],
+  "columns": [
+    "solveSeconds",
+    "peakPrivateMiB"
+  ],
+  "released": [
+    [
+      62.61,
+      1510.7
+    ],
+    [
+      51.44,
+      1533
+    ],
+    [
+      51.77,
+      1551
+    ],
+    [
+      52.27,
+      1511
+    ],
+    [
+      51.5,
+      1536.1
+    ]
+  ],
+  "shared": [
+    [
+      53.52,
+      1438.5
+    ],
+    [
+      53.3,
+      1453.7
+    ],
+    [
+      52.44,
+      1459.3
+    ],
+    [
+      52.23,
+      1460.6
+    ],
+    [
+      51.72,
+      1466.9
+    ]
+  ],
+  "capacity": {
+    "84cube": {
+      "size": 84,
+      "part": "cube",
+      "side": false,
+      "auto": false,
+      "cells": 592704,
+      "reopened": true,
+      "preSolveMiB": 385.1,
+      "solveSeconds": 71.83,
+      "triangles": 1176920,
+      "volumeFraction": 0.39999599656077406,
+      "movement": 0.0003443137638924544,
+      "residual": 7.117608641228883e-7,
+      "curve": "Cubic B-spline",
+      "cases": 1,
+      "curves": [
+        "Cubic B-spline"
+      ],
+      "stlBytes": 58846084,
+      "stlSHA256": "34c0d176639b3b784e51605d541de598af7d971bd57f9108ec5d1ea1b3d209ae",
+      "samples": 401,
+      "peakPrivateMiB": {
+        "baseline": 385.1,
+        "solve": 1628.9,
+        "replay": 437.3,
+        "export": 935.8,
+        "overall": 1628.9
+      }
+    },
+    "84bracket": {
+      "size": 84,
+      "part": "bracket",
+      "side": false,
+      "auto": false,
+      "cells": 82026,
+      "reopened": true,
+      "preSolveMiB": 302,
+      "solveSeconds": 28.16,
+      "triangles": 495064,
+      "volumeFraction": 0.39999795247075304,
+      "movement": 0.01343288756234176,
+      "residual": 8.515295900218663e-7,
+      "curve": "Cubic B-spline",
+      "cases": 1,
+      "curves": [
+        "Cubic B-spline"
+      ],
+      "stlBytes": 24753284,
+      "stlSHA256": "7610e44db561ebd242fe925734067e01b2838ec5adb849f7925223b7cdc51c3c",
+      "samples": 165,
+      "peakPrivateMiB": {
+        "baseline": 304.2,
+        "solve": 624.9,
+        "replay": 417.7,
+        "export": 577.6,
+        "overall": 624.9
+      }
+    },
+    "84side": {
+      "size": 84,
+      "part": "cube",
+      "side": true,
+      "auto": false,
+      "cells": 592704,
+      "reopened": true,
+      "preSolveMiB": 447.8,
+      "solveSeconds": 194.64,
+      "triangles": 1213612,
+      "volumeFraction": 0.3999959808051719,
+      "movement": 0.00035057272439611986,
+      "residual": 2.739737498677472e-7,
+      "curve": "Cubic B-spline",
+      "cases": 2,
+      "curves": [
+        "Cubic B-spline"
+      ],
+      "stlBytes": 60680684,
+      "stlSHA256": "17a63b44f277ef62e7ee6fa8a76c21765b83c96217953c4cf7109192680cc523",
+      "samples": 968,
+      "peakPrivateMiB": {
+        "baseline": 449.2,
+        "solve": 1723.2,
+        "replay": 522.3,
+        "export": 980.4,
+        "overall": 1723.2
+      }
+    },
+    "84auto": {
+      "size": 84,
+      "part": "cube",
+      "side": false,
+      "auto": true,
+      "cells": 592704,
+      "reopened": true,
+      "preSolveMiB": 392.8,
+      "solveSeconds": 146.7,
+      "triangles": 1177900,
+      "volumeFraction": 0.3999853183223719,
+      "movement": 0.0003440389572941168,
+      "residual": 7.121783894737718e-7,
+      "curve": "Cubic Bézier",
+      "cases": 1,
+      "curves": [
+        "Catmull-Rom",
+        "Cubic B-spline",
+        "Cubic Bézier",
+        "Cosine",
+        "Gaussian"
+      ],
+      "stlBytes": 58895084,
+      "stlSHA256": "7692c078b065f388eac755b8ee42e27270b09f23ac359dc76d697bf2af3aa447",
+      "samples": 735,
+      "peakPrivateMiB": {
+        "baseline": 394.5,
+        "solve": 1738,
+        "replay": 481.9,
+        "export": 942.5,
+        "overall": 1738
+      }
+    },
+    "84both": {
+      "size": 84,
+      "part": "cube",
+      "side": true,
+      "auto": true,
+      "cells": 592704,
+      "reopened": true,
+      "preSolveMiB": 425.4,
+      "solveSeconds": 278.62,
+      "triangles": 1214500,
+      "volumeFraction": 0.3999851711363201,
+      "movement": 0.00035019785051204616,
+      "residual": 2.670098162358526e-7,
+      "curve": "Cubic Bézier",
+      "cases": 2,
+      "curves": [
+        "Catmull-Rom",
+        "Cubic B-spline",
+        "Cubic Bézier",
+        "Cosine",
+        "Gaussian"
+      ],
+      "stlBytes": 60725084,
+      "stlSHA256": "c64911f55fc0da7828f9312f630eae306ab56fe51aef0f4ca2ecbc223ae1361d",
+      "samples": 1346,
+      "peakPrivateMiB": {
+        "baseline": 426.9,
+        "solve": 1888.6,
+        "replay": 511.5,
+        "export": 998.5,
+        "overall": 1888.6
+      }
+    },
+    "88cube": {
+      "size": 88,
+      "part": "cube",
+      "side": false,
+      "auto": false,
+      "cells": 681472,
+      "reopened": true,
+      "preSolveMiB": 407.9,
+      "solveSeconds": 68.58,
+      "triangles": 1292248,
+      "volumeFraction": 0.399994023080238,
+      "movement": 0.0003444740767137253,
+      "residual": 6.254282998218678e-7,
+      "curve": "Cubic B-spline",
+      "cases": 1,
+      "curves": [
+        "Cubic B-spline"
+      ],
+      "stlBytes": 64612484,
+      "stlSHA256": "d7c2b5b752ce0548ca4fb5cd108935110dbedf4d28bbb1e593a87a893fcff6f9",
+      "samples": 385,
+      "peakPrivateMiB": {
+        "baseline": 407.9,
+        "solve": 1820.5,
+        "replay": 485.4,
+        "export": 987.7,
+        "overall": 1820.5
+      }
+    },
+    "88bracket": {
+      "size": 88,
+      "part": "bracket",
+      "side": false,
+      "auto": false,
+      "cells": 95832,
+      "reopened": true,
+      "preSolveMiB": 306.8,
+      "solveSeconds": 29.39,
+      "triangles": 559068,
+      "volumeFraction": 0.39999635349718876,
+      "movement": 0.013184444103695696,
+      "residual": 4.119426810181135e-7,
+      "curve": "Cubic B-spline",
+      "cases": 1,
+      "curves": [
+        "Cubic B-spline"
+      ],
+      "stlBytes": 27953484,
+      "stlSHA256": "f16ccea27ccd9e542c8846715c812271427bd11ea45aa49bcb0d3d8baaafbe98",
+      "samples": 171,
+      "peakPrivateMiB": {
+        "baseline": 306.8,
+        "solve": 694.2,
+        "replay": 377.1,
+        "export": 586.7,
+        "overall": 694.2
+      }
+    }
+  },
+  "stock": [
+    {
+      "name": "Bracket",
+      "resolution": 84,
+      "featureMM": 40,
+      "errorMM": 0,
+      "movement": 0.008948976305594743,
+      "residual": 1.9449810914170007e-8,
+      "relativeError": 0.012273692947367909
+    },
+    {
+      "name": "Bracket",
+      "resolution": 88,
+      "featureMM": 40,
+      "errorMM": 0,
+      "movement": 0.008813136982960552,
+      "residual": 6.300486389313218e-8,
+      "relativeError": 0.003091927440342257
+    },
+    {
+      "name": "Bracket",
+      "resolution": 128,
+      "featureMM": 40,
+      "errorMM": 0,
+      "movement": 0.008840471078072397,
+      "residual": 2.9161571300779248e-8,
+      "relativeError": 0
+    },
+    {
+      "name": "Bore",
+      "resolution": 84,
+      "featureMM": 40,
+      "errorMM": 0,
+      "movement": 0.0020713766733787002,
+      "residual": 6.624281204122552e-8,
+      "relativeError": 0.0016976362177756332
+    },
+    {
+      "name": "Bore",
+      "resolution": 88,
+      "featureMM": 40,
+      "errorMM": 0,
+      "movement": 0.0020623853433018166,
+      "residual": 3.9156214332397095e-8,
+      "relativeError": 0.0026504836583534086
+    },
+    {
+      "name": "Bore",
+      "resolution": 128,
+      "featureMM": 40,
+      "errorMM": 0,
+      "movement": 0.0020678661888430066,
+      "residual": 2.7720858306924038e-8,
+      "relativeError": 0
+    }
+  ]
+}

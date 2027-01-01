@@ -84,22 +84,9 @@ const {user,system}=process.cpuUsage(cpu),cpuMS=(user+system)/1000
 const {summary:s}=result
 assert.ok(s.residual<=1.05e-6 && Math.abs(2*s.energyNmm/s.compliance-1)<1e-5)
 assert.ok(blockModule!==null && solveMS>0)
-const {nx,ny,nz,pitch,forces:[f],fixed,fill}=measured
+const {forces:[f],fixed,fill}=measured
 const fingerprint=createHash('sha256').update(fill).update(f).update(Uint32Array.from(fixed)).digest('hex')
-const reactions=supportReactions(measured,fill,[displacement]).map(p=>p.cases[0])
-const force=[0,0,0],moment=[0,0,0]
-for(let n=0;n<f.length/3;n++) {
-  const x=[n%(nx+1),Math.floor(n/(nx+1))%(ny+1),Math.floor(n/((nx+1)*(ny+1)))]
-  for(let d=0;d<3;d++){
-    const a=(d+1)%3,b=(d+2)%3
-    force[d]+=f[3*n+d]
-    moment[d]+=pitch*(x[a]*f[3*n+b]-x[b]*f[3*n+a])
-  }
-}
-const imbalance=(key,applied)=>Math.hypot(...applied.map((v,d)=>reactions.reduce((s,r)=>s+r[key][d],v)))
-const forceError=imbalance('force',force)/Math.hypot(...force)
-const momentError=imbalance('moment',moment)/(Math.hypot(...force)*pitch*Math.max(nx,ny,nz))
-assert.ok(forceError<1e-5 && momentError<1e-5,JSON.stringify({forceError,momentError}))
+const [{reactions,forceError,momentError}]=require('./grid-balance.cjs')(measured,[displacement])
 const stress=result.fields?.stress??result.maps.stress
 const patchMPa=patch && patch.reduce((s,i)=>s+stress[i],0)/patch.length
 const mask=result.plan?.split??result.maps?.refinement

@@ -1,5 +1,5 @@
 (() => {
-  const c={...defaults,dimensions:[16,8,6],support:'bridge',face:'+Z',resolution:16,patch:.3}
+  const c={...defaults,dimensions:[16,8,6],support:'bridge',face:'+Z',resolution:16,patch:.3,multigrid:true}
   const m=problem(c), part=mirrorRegion(m)
   if(part?.copies!==4) throw Error('Missed two reflection planes')
   const stiffness=Float64Array.from(part.source,(_,i)=>.2+.7*Math.abs(Math.sin(i)))
@@ -23,6 +23,11 @@
     throw Error('The reflected displacement fails full equilibrium or force work')
 
   const owner=new Elasticity(m,m.fixed), mirror=mirrorRegion(m,undefined,owner)
+  const cycle=mirror.fe.gridCycle
+  if(cycle.coarse.values.buffer!==owner.gridCycle.coarse.values.buffer ||
+     cycle.work.buffer!==owner.gridCycle.work.buffer || cycle.work.buffer===part.fe.gridCycle.work.buffer ||
+     cycle.coarse.values.length!==part.fe.gridCycle.coarse.values.length)
+    throw Error('The mirror needs a bounded view of the shared multigrid workspace')
   if(owner.values.buffer!==mirror.fe.values.buffer || owner.values.byteOffset!==mirror.fe.values.byteOffset ||
     owner.values.buffer===full.values.buffer || mirror.fe.values.buffer===part.fe.values.buffer ||
     mirror.fe.values.length!==part.fe.values.length || !!mirror.fe.workspace!==!!globalThis.blockWasm)

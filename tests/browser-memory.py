@@ -81,6 +81,7 @@ class Monitor:
     def __init__(self):
         self.lock = threading.Lock()
         self.peaks = {}
+        self.samples = []
         self.count = 0
         self.error = None
         self.phase = 'baseline'
@@ -90,6 +91,7 @@ class Monitor:
             if self.error:
                 raise self.error
             size = tree_private_bytes(self.pid)
+            self.samples.append((time.time_ns()//1_000_000, self.phase, mib(size)))
             self.count += 1
             self.peaks[self.phase] = max(self.peaks.get(self.phase, 0), size)
             if next_phase:
@@ -123,6 +125,72 @@ def mib(n):
     return round(n / 2**20, 1)
 
 
+def trace_worker(js):
+    probes = """
+    ;(()=>{
+      const marks=[]
+      let part='search', step='setup'
+      function mark(name) {
+        step=name
+        marks.push([Date.now(),part+' '+name])
+      }
+      const send=self.postMessage.bind(self)
+      self.postMessage=(event,...rest)=>{
+        if(event.stage==='curve' || event.stage==='refine') part='design'
+        if(event.stage==='original') part='original'
+        if(event.stage==='done' || event.stage==='error') {
+          mark('transfer')
+          event.timeline=marks
+        }
+        send(event,...rest)
+      }
+      function trace(name,fn) {
+        return function(...args) {
+          const prior=step
+          mark(name)
+          try { return fn.apply(this,args) } finally { mark(prior) }
+        }
+      }
+      mark('setup')
+      surface=trace('surface',surface)
+      validateMesh=trace('validation',validateMesh)
+      buildCheck=trace('build',buildCheck)
+      wallCheck=trace('walls',wallCheck)
+      for(const name of ['assemble','solve','fields']) {
+        const solver=Elasticity.prototype
+        solver[name]=trace(name,solver[name])
+      }
+    })()
+    """
+    js("""
+      const profiled=URL.createObjectURL(new Blob([source,'\\n',%s],{type:'text/javascript'}))
+      window.Worker=class extends Worker {
+        constructor(url,options) {
+          super(url===workerURL ? profiled : url,options)
+          this.addEventListener('message',e=>{
+            if(e.data.timeline) window.solveTimeline=e.data.timeline
+          })
+        }
+      }
+    """ % json.dumps(probes))
+
+
+def save_trace(js, stats):
+    events = js("window.solveTimeline")
+    assert events and any(name == 'original assemble' for _,name in events)
+    i = 0
+    peaks = {}
+    for stamp, phase, size in memory.samples:
+        if phase != 'solve':
+            continue
+        while i<len(events) and events[i][0]<=stamp:
+            i += 1
+        step = events[i-1][1] if i else 'worker start'
+        peaks[step] = max(peaks.get(step,0), size)
+    stats['stepMiB'] = peaks
+    args.trace.write_text(json.dumps(dict(stats=stats,events=events,samples=memory.samples)), encoding='utf8')
+
+
 def benchmark(cdp, js):
     def wait(expression, seconds=30):
         end = time.monotonic() + seconds
@@ -131,23 +199,50 @@ def benchmark(cdp, js):
                 raise TimeoutError(expression + ' ' + js('document.body.innerText.slice(-400)'))
             time.sleep(.1)
 
-    stats = dict(browser=cdp('Browser.getVersion')['product'], size=args.size, html=str(args.html))
-    cdp('Page.navigate', url=args.html.resolve(strict=True).as_uri())
+    stats = dict(browser=cdp('Browser.getVersion')['product'], size=args.size, part=args.part,
+                 side=args.side, auto=args.auto, html=str(args.html))
+    html = args.html.resolve(strict=True)
+    if args.size == 88:
+        page = html.read_text(encoding='utf8')
+        option = '<option value="84">84 cells</option>'
+        assert page.count('return 84**3') == 1 and page.count(option) == 1
+        html = Path(folder, 'offline.html')
+        html.write_text(page.replace('return 84**3','return 88**3')
+                        .replace(option, '<option value="88">88 cells</option>'), encoding='utf8')
+    cdp('Page.navigate', url=html.as_uri())
     wait("document.getElementById('state')?.textContent==='Solved example'")
+    if args.part=='bracket':
+        doc = cdp('DOM.getDocument')['root']['nodeId']
+        node = cdp('DOM.querySelector', nodeId=doc, selector='#file')['nodeId']
+        cdp('DOM.setFileInputFiles',nodeId=node,files=[str(ROOT/'examples'/'Bracket.stl')])
+        wait("$('preset').value==='custom' && !!model")
     js(f"""
        function setGrid(id,v) {{$(id).value=v; $(id).dispatchEvent(new Event('input',{{bubbles:true}}))}}
-       loadPreset('beam')
-       setGrid('y',144); setGrid('z',144); setGrid('resolution',{args.size})
+       if ($('preset').value!=='custom') {{
+         loadPreset('beam')
+         setGrid('y',144); setGrid('z',144)
+       }}
+       setGrid('resolution',{args.size})
        setGrid('largeGrid','workstation'); setGrid('multigrid','on')
        setGrid('iterations',10); setGrid('goal','volume')
-       setGrid('fraction',40); setGrid('curve','Cubic B-spline')
+       setGrid('fraction',40); setGrid('curve','{'Auto' if args.auto else 'Cubic B-spline'}')
+       setGrid('secondary',{.25 if args.side else 0})
     """)
-    wait(f"model?.total==={args.size**3} && model.multigrid && !$('run').disabled")
-    assert js("config.dimensions.every(v=>v===144) && config.largeGrid==='workstation'")
+    wait(f"model?.nx==={args.size} && model.multigrid && !$('run').disabled")
+    if args.reopen:
+        js("(async()=>{restoreStudy(loadStudyData(JSON.parse(await studyFile())))})()")
+        assert js("config.resolution") == args.size
+    assert js("config.dimensions") == ([144]*3 if args.part=='cube' else [160,60,120])
+    assert js("config.largeGrid==='workstation' && (config.curve==='Auto')") == args.auto
+    stats['cells'] = js('model.total')
+    assert stats['cells']==args.size**3 if args.part=='cube' else 0<stats['cells']<args.size**3
+    stats['reopened'] = args.reopen
+    if args.trace:
+        trace_worker(js)
     stats['preSolveMiB'] = mib(memory.sample('solve'))
     start = time.monotonic()
     js("$('run').click()")
-    wait("!worker", 600)
+    wait("!worker", 1800)
     stats['solveSeconds'] = round(time.monotonic() - start, 2)
     memory.sample('replay')
     assert js("""result?.multigrid?.solves && result.originalFields && result.history.length===10 &&
@@ -155,6 +250,11 @@ def benchmark(cdp, js):
                  result.triangles>0 && result.mesh.indices.length===result.triangles*3"""), js("$('notice').textContent")
     stats.update(js("""(({triangles,volumeFraction,movement,residual,curve})=>
                         ({triangles,volumeFraction,movement,residual,curve}))(result)"""))
+    stats['cases'] = js("result.cases.length")
+    stats['curves'] = js("[...new Set(result.results.map(row=>row.curve))]")
+    assert stats['cases']==(2 if args.side else 1)
+    if args.auto:
+        assert len(stats['curves'])>=5
 
     js("if(!player) $('replay').click()")
     for pos in (160, 460, 650, 920):
@@ -191,15 +291,23 @@ def benchmark(cdp, js):
     stats['samples'] = memory.count
     stats['peakPrivateMiB'] = {k: mib(v) for k,v in memory.peaks.items()}
     stats['peakPrivateMiB']['overall'] = mib(max(memory.peaks.values()))
+    if args.trace:
+        save_trace(js, stats)
     print(json.dumps(stats), flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--size', type=int, choices=(32, 64, 80, 84), default=64)
+    parser.add_argument('--size', type=int, choices=(32, 64, 80, 84, 88), default=64,
+                        help='88 changes the design budget in a disposable offline copy only')
+    parser.add_argument('--part', choices=('cube','bracket'), default='cube')
+    parser.add_argument('--side', action='store_true', help='Also solve a 25 percent lateral load')
+    parser.add_argument('--auto', action='store_true', help='Compare all five surface curves')
+    parser.add_argument('--reopen', action='store_true', help='Round trip the setup before solving')
     parser.add_argument('--html', type=Path, default=ROOT / 'Forma3D.html')
+    parser.add_argument('--trace', type=Path, help='Record worker stages and private memory samples as JSON')
     args = parser.parse_args()
-    os.environ.setdefault('TEST_TIMEOUT', '960')
+    os.environ.setdefault('TEST_TIMEOUT', '2160')
     memory = Monitor()
     with tempfile.TemporaryDirectory() as folder:
         main(benchmark, monitor=memory.track)
