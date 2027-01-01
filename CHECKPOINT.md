@@ -1,8 +1,16 @@
 # Forma release checkpoint
 
+## Fine-grid memory and next priorities
+
+[The browser measurements](AUDIT.md#memory-on-fine-grids) cover solving, replay and STL export. The high-memory option now fits an 84³ cube. The default budget and verification limits are unchanged. [Repeat the tests](TESTING.md#measuring-memory) before raising the limit again.
+
+1. Find the cause of the occasional large peak during the solve. Separate matrix assembly, surface generation and the original-part analysis. Repeat the 84³ test with several load cases, an imported part and Auto curves. The highest observed 80³ peak still exceeded 1,900 MiB.
+2. Time full and adaptive verification on Bracket.stl and Braced.stl with one and two load cases. Compare movement, reaction balance and contact stresses before changing the 2,048-cell threshold. Keep the material, loads and supports fixed between checks.
+3. Test thin ribs, holes and tapered walls against finer grids and sliced paths. Flag changes in connectivity or lost holes before recommending a smaller cell size.
+
 ## Grid check update
 
-[Automatic selection, midpoint contact tests and WebAssembly timings](AUDIT.md#choosing-and-accelerating-grid-checks) cover the three priorities below. Next, measure the crossover on sparse imports and several load cases. Check browser peak memory before changing any grid limits.
+[Automatic selection, midpoint contact tests and WebAssembly timings](AUDIT.md#choosing-and-accelerating-grid-checks) cover the three priorities below. The memory measurements and remaining comparisons are recorded above.
 
 
 ## After the adaptive mesh study
@@ -16,7 +24,7 @@ Next, measure when a full check costs less than adaptive setup and solving. The 
 
 The [23-item audit](AUDIT.md) records the new limits, residuals and timing. #20 is in the production solver. #1 fits an 80³ cube on the high-memory setting. #13 now catches short spans between opposing faces and lets users account for measured wall loss. The remaining work is to compare curved, tapered and angled test pieces against sliced paths and physical coupons. Keep that work separate from the existing density projections.
 
-For the next performance pass, measure the peak memory of the whole browser tab, including replay and export. Compare the hardest thin members with a locally refined analysis. The 512,000 design-cell budget does not raise the 64,000 starting-cell limit for adaptive verification.
+At that release, the design-cell budget was 512,000. Adaptive verification still starts from at most 64,000 cells.
 
 ## Earlier mating-face and load checks
 

@@ -6,7 +6,7 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 
 | # | Status | What to check |
 |---|---|---|
-| 1 | Available within limits | Up to 128 cells on the longest side and 512,000 cells in the bounding box. A 100 mm cube fits at 80³ and 1.25 mm per cell. Features smaller than a cell may be missed in structural analysis. |
+| 1 | Available within limits | Up to 128 cells on the longest side and [592,704 cells in the bounding box](#memory-on-fine-grids) with the high-memory setting. A 100 mm cube fits at 84³ and about 1.19 mm per cell. Features smaller than a cell may be missed in structural analysis. |
 | 2 | Available | Change resolution and confirm that forces and supports stay anchored in millimeters. |
 | 3 | Available | Each load and support needs a face-connected path. The solver removes floating material and flags edge or corner contacts. |
 | 4 | Available | Studies keeps four recent results in this tab. |
@@ -29,6 +29,29 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 | 21 | Available | Optional coarse start followed by full-grid optimization and verification. |
 | 22 | Available | Mass with density, movement, iteration time estimates and early stopping. |
 | 23 | Available | The example and guide explain the metrics and limitations. |
+
+### Memory on fine grids
+
+The default stays at 160,000 design cells. Desktop allows 262,144. High memory now allows 592,704 (84³), up from 512,000 (80³). A long part can still have up to 128 cells on its longest side. The separate verification limits stay the same.
+
+We compared five runs per version in fresh Chrome 159 sessions on Windows with an i7-1165G7 and 16 GB of RAM. The fixture was a 144 mm cube at 80³, ten iterations, 40% volume, cubic B-spline and multigrid. The browser test samples summed private committed memory across the isolated Chrome process tree about every 200 ms. The table shows medians with the observed ranges. Measurements include browser overhead and can miss short spikes.
+
+| Phase | Before (a515c95) | With shared storage |
+|---|---:|---:|
+| Peak during solve (MiB) | 1,878 (1,843 to 1,911) | 1,515 (1,496 to 1,916) |
+| Peak during replay (MiB) | 508 (461 to 627) | 441 (432 to 444) |
+| Peak during export (MiB) | 788 (777 to 869) | 790 (773 to 864) |
+| Solve time (s) | 62.89 (61.81 to 65.86) | 61.02 (59.09 to 63.36) |
+
+Median peak memory fell 19.3%. One new run exceeded the old maximum. Export peaks and solve times overlapped. All ten runs matched in movement, residual, material fraction and every byte of the 1,066,388-triangle STL.
+
+The mirror and full analyses take turns using the same matrix. A switch rebuilds the matrix and restores the grid indices. The smoothing filter stores complete neighborhoods once and allocates only the entries needed at boundaries and holes. Both changes preserve the order of the arithmetic. The on-screen estimate counts the upper triangle of the full grid's neighboring node pairs with nine 64-bit values per pair. It covers only the stiffness values. A part with holes, more load cases, a different search or a larger surface can have a very different total peak.
+
+In one 84³ browser run, the solve took 69.66 s and peaked at 1,683 MiB. The final residual was 7.12e-7. The binary STL contained 1,176,920 triangles and occupied 58,846,084 bytes. This is a capacity test on one machine. See [how to repeat it](TESTING.md#measuring-memory).
+
+A separate browser test saved and reopened the 84³ study, solved it, exported one closed shell, reopened the STL and matched the saved coordinates. The export checks are a first pass. Inspect the sliced part before printing.
+
+Seven paired Node runs matched on geometry, density, fill, iteration history, replay frames and both sets of solved fields. These covered 64³ and 80³ cubes, an offset load, two load cases, an Auto search and two imported parts. On Bracket.stl and Braced.stl, two loads gave peak resident memory of 154 to 153 MiB and 125 to 128 MiB respectively in single paired samples. There was no clear saving on these small imports. Both releases rejected the split shells on Braced.stl at 40% material. Both produced the same connected result at 70%.
 
 ### Choosing and accelerating grid checks
 

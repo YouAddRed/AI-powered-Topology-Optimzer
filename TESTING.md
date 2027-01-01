@@ -26,7 +26,7 @@ node tests/block.cjs
 node build.cjs
 ```
 
-Each solver stores its matrix and working vectors in its own memory. The worker clears the product buffer before calling the kernel and masks constrained directions afterward. Keep the arithmetic order in sync with `BlockSolver.multiply` in [solid.js](src/solid.js). Changing how the terms are grouped can change later iterations. The kernel test compares solution bytes, residuals, step counts and progress with JavaScript. It also exercises changing layouts, two solvers in one worker and the fallback when WebAssembly is unavailable.
+Independent solvers have separate workspaces. A mirror search reuses the full solver’s matrix and WebAssembly buffers. Every switch must reassemble the matrix and restore the right row and column indices. Each grid keeps its previous displacements for the next solve. The symmetry test alternates full, compact and mirrored solves. The worker clears the product buffer before calling the kernel and masks constrained directions afterward. Keep the arithmetic order in sync with `BlockSolver.multiply` in [solid.js](src/solid.js). Changing how the terms are grouped can change later iterations. The kernel test compares solution bytes, residuals, step counts and progress with JavaScript. It also exercises changing layouts, two solvers in one worker and the fallback when WebAssembly is unavailable.
 
 See the [browser comparison](tests/SOLVER-SPEED.md) for the paired benchmark, test inputs and limits.
 
@@ -36,7 +36,25 @@ Rebuild before measuring. Run `node tests/multigrid.cjs`, `node tests/spans.cjs`
 
 For paired timings, run `node tests/solver-grid.cjs 48 3` and `node tests/solver-grid.cjs 64 5` without other tests running. For capacity, run `node tests/solver-grid.cjs 128 1 slender multigrid` and `node tests/solver-grid.cjs 80 1 cube multigrid`. The cube can take gigabytes of RAM.
 
-Run `python tests/fine-grid.py` for the browser checks. Add `--solve` to solve and export the full 80³ cube, reopen the large STL and verify the study coordinates. It prints the temporary output folder.
+Run `python tests/fine-grid.py` for the browser checks. Add `--solve` to solve and export the full 80³ cube, reopen the large STL and verify the study coordinates. Use `python tests/fine-grid.py --size 84 --solve` to test the 592,704-cell limit. Both runs print the temporary output folder.
+
+### Measuring memory
+
+Build first. Save the baseline HTML from `a515c95` outside the working directory. Run each command in a fresh process, once with that file and once with the new build. For a browser comparison, repeat five times per version, alternate versions and keep other heavy tasks idle.
+
+```sh
+node tests/solver-memory.cjs Forma3D.html 80
+node tests/solver-memory.cjs Forma3D.html 48 offset
+node tests/solver-memory.cjs Forma3D.html 48 loads
+node tests/solver-memory.cjs Forma3D.html 48 search
+node tests/solver-memory.cjs Forma3D.html 48 bracket
+node tests/solver-memory.cjs Forma3D.html 48 braced
+python tests/browser-memory.py --html Forma3D.html --size 80
+```
+
+Compare the Node `result` objects, including the digest of geometry, fill, density, history, solved fields and replay frames. Node reports peak resident memory so far at each stage. The browser test uses Windows with Chrome and Python 3.10+. Compare the STL hash and solved values on every run. Report the median and range of the peak summed private commit for the isolated Chrome process tree. Sampling can miss short spikes. Keep the browser and Node measurements separate.
+
+Run `python tests/browser-memory.py --size 84` on the new build alone. This measures one high-memory example. It cannot predict how much memory another part, machine or browser will need.
 
 ## Mating faces, loads and material directions
 

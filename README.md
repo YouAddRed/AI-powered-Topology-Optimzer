@@ -176,7 +176,7 @@ If a solve misses its movement limit, Forma may offer a tested design at a highe
 - **Separate shells after reconstruction**. Choose **Auto · five curves**, use a finer grid or increase the percentage you keep.
 - **Forces cancel**. Equal and opposite loads on the same nodes can cancel completely. Move one patch to a different point to apply a couple.
 - **Slow solve**. Start with a draft grid to check placement. Choosing one curve reduces the final checks. The optional F1 side case adds a solve to each iteration. Independent forces and direction variations cost an extra solve per case. The [solver benchmark](tests/SOLVER-SPEED.md) compares identical studies with and without WebAssembly acceleration.
-- **Grid budget exceeded**. Start with a coarser grid. The 160,000 cell default fits a 54³ cube. On a desktop, choose 262,144 cells for 64³ or 512,000 cells for 80³. The largest setting can take gigabytes of memory. The separate adaptive check still needs a starting grid with 64,000 cells or fewer.
+- **Grid budget exceeded**. Start with a coarser grid. The 160,000 cell default fits a 54³ cube. For a cube, choose **Desktop** for up to 64³ cells or **High memory** for up to 84³ (592,704 cells). The grid estimate shows how much memory the stiffness values alone can take. Allow extra room for loads, replay and STL export. A large solve can use several gigabytes. The separate adaptive check still needs a starting grid with 64,000 cells or fewer.
 
 ## Deploy to Cloudflare Pages
 
