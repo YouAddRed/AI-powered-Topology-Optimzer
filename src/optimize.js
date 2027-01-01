@@ -508,25 +508,52 @@ function filterTable(m,radius) {
   }
   const shift=Int32Array.from(offsets,([x,y,z])=>x+nx*(y+ny*z))
   const weights=Float32Array.from(offsets,o=>o[3])
-  const rows=new Int32Array(n+1), sums=new Float64Array(n)
+  const rows=new Int32Array(2*n), sums=new Float64Array(n)
   const Index=offsets.length<=256 ? Uint8Array : Uint16Array
-  const neighbors=new Index(n*offsets.length)
-  let t=0
-  for(let i=0;i<n;i++){
-    rows[i]=t
-    if(!active[i] || keep[i]) continue
+  const solid=active.every(Boolean), fullSum=offsets.reduce((sum,o)=>sum+o[3],0)
+  function scan(i,entries,start) {
     const x=i%nx,y=Math.floor(i/nx)%ny,z=Math.floor(i/nx/ny)
-    let sum=0
-    for(let k=0;k<offsets.length;k++) {
-      const [a,b,c,w]=offsets[k]
-      if(x+a<0||x+a>=nx||y+b<0||y+b>=ny||z+c<0||z+c>=nz) continue
-      if(!active[i+shift[k]]) continue
-      neighbors[t++]=k
-      sum+=w
+    const inside=x>=r && x<nx-r && y>=r && y<ny-r && z>=r && z<nz-r
+    if(inside && !entries) {
+      let k=solid ? shift.length : 0
+      while(k<shift.length && active[i+shift[k]]) k++
+      if(k===shift.length) {
+        sums[i]=fullSum
+        return shift.length
+      }
     }
-    sums[i]=sum
+    let count=0,sum=0
+    for(let k=0;k<offsets.length;k++) {
+      if(!inside) {
+        const offset=offsets[k],a=x+offset[0],b=y+offset[1],c=z+offset[2]
+        if(a<0||a>=nx||b<0||b>=ny||c<0||c>=nz) continue
+      }
+      if(!active[i+shift[k]]) continue
+      if(entries) entries[start+count]=k
+      else sum+=offsets[k][3]
+      count++
+    }
+    if(!entries) sums[i]=sum
+    return count
   }
-  rows[n]=t
+  let shared=0,partial=0
+  for(let i=0;i<n;i++) if(active[i] && !keep[i]) {
+    const count=scan(i,null,0)
+    rows[2*i+1]=count
+    if(count===offsets.length) shared=count
+    else partial+=count
+  }
+  const neighbors=new Index(shared+partial)
+  for(let k=0;k<shared;k++) neighbors[k]=k
+  let t=shared
+  for(let i=0;i<n;i++) {
+    const count=rows[2*i+1]
+    if(!count || count===offsets.length) continue
+    rows[2*i]=t
+    scan(i,neighbors,t)
+    t+=count
+    rows[2*i+1]=t
+  }
   return {rows,neighbors,shift,weights,sums}
 }
 
@@ -541,7 +568,7 @@ function update(m,filter,rho,energy,target,layers,printed) {
   let high=0
   for(let i=0;i<rho.length;i++) if(active[i] && !keep[i]){
     let sum=0, mass=layers ? 0 : 1
-    for(let k=rows[i];k<rows[i+1];k++) {
+    for(let k=rows[2*i];k<rows[2*i+1];k++) {
       const offset=neighbors[k],j=i+shift[offset],w=Math.fround(weights[offset]/sums[i])
       if(layers) {
         sum+=w*rho[j]*work[j]
@@ -594,7 +621,7 @@ function wallReinforcement(m,mesh,walls,{rows,neighbors,shift,weights,sums}) {
   const weight=new Float32Array(thin.length)
   for(let i=0;i<weight.length;i++) {
     let sum=0
-    for(let j=rows[i];j<rows[i+1];j++) {
+    for(let j=rows[2*i];j<rows[2*i+1];j++) {
       const offset=neighbors[j]
       sum+=Math.fround(weights[offset]/sums[i])*thin[i+shift[offset]]
     }
@@ -618,7 +645,7 @@ function printOrder(a,b) {
 
 // A mirror is usable only when the material, constraints and every load case agree.
 // Even cell counts put the symmetry plane on a layer of nodes.
-function mirrorRegion(m,buildAxis) {
+function mirrorRegion(m,buildAxis,owner) {
   const size=[m.nx,m.ny,m.nz], nodes=size.map(n=>n+1)
   const fixed=new Uint8Array(nodes[0]*nodes[1]*nodes[2])
   for(const i of m.fixed) fixed[i]=1
@@ -671,7 +698,7 @@ function mirrorRegion(m,buildAxis) {
     for(let k=0;k<forces.length;k++) for(let a=0;a<3;a++)
       forces[k][3*j+a]=m.forces[k][3*i+a]/share
   }
-  const fe=new Elasticity({...m,nx,ny,nz,active},locks,Int32Array.from(normal))
+  const fe=new Elasticity({...m,nx,ny,nz,active},locks,Int32Array.from(normal),owner)
   return {fe,source,fold,forces,copies,u:forces.map(f=>new Float64Array(f.length))}
 }
 
@@ -742,13 +769,13 @@ function optimize(m,c,report=()=>{},offer=false) {
     }
   }
   let fe=new Elasticity(m,m.fixed)
-  const filter=filterTable(m,c.radius)
+  let filter=filterTable(m,c.radius)
   const u=m.forces.map(f=>new Float64Array(f.length))
   const stiffness=new Float64Array(n),energy=new Float64Array(n)
   const layers=c.build?.layerFilter===true ? layerFilter(m,c.build) : null
   const reachable=layers ? layers.project(m.active).reduce((a,b)=>a+b,0) : m.available ?? m.total
   const initial=Math.min(1,(target-m.pinned)/(reachable-m.pinned))
-  const region=c.resolution>=48 && !m.weight ? mirrorRegion(m,layers?.axis) : null
+  let region=c.resolution>=48 && !m.weight ? mirrorRegion(m,layers?.axis,fe) : null
   if(start && m.mirror) matchDensity(start,m.mirror)
   let blueprint=start ? fitSeed(m,start,target,layers,region) : Float64Array.from(m.active,(x,i)=>m.keep[i]?1:x*initial)
   let rho=layers ? layers.project(blueprint) : blueprint
@@ -822,6 +849,10 @@ function optimize(m,c,report=()=>{},offer=false) {
     rho=next
   }
   const seedDensity=Float32Array.from(rho)
+  if(!searchMaterial(c)) {
+    region=null
+    if(c.curve!=='Auto') filter=null
+  }
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
   function noShape(message) {
     const reasons=[...new Set(results.map(row=>row.error).filter(Boolean))]
@@ -964,7 +995,7 @@ function optimize(m,c,report=()=>{},offer=false) {
       const adjusted=density.slice()
       for(let i=0;i<n;i++) if(m.active[i] && !m.keep[i]){
         let sum=0, mass=0, average=0
-        for(let j=rows[i];j<rows[i+1];j++){
+        for(let j=rows[2*i];j<rows[2*i+1];j++){
           const offset=neighbors[j],k=i+shift[offset],w=Math.fround(weights[offset]/sums[i])
           sum+=w*work[k]
           mass+=w*fill[k]
@@ -1011,6 +1042,8 @@ function optimize(m,c,report=()=>{},offer=false) {
       if(neighbor!==undefined) testTarget((pivot+neighbor)/2,{stage:'efficiency'})
     }
   }
+  region=null
+  filter=null
   function preferred(reference,strict=best) {
     const ceiling=cost(strict.score)*(1+allowance)
     let selected=strict

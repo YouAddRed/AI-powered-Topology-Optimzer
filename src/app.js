@@ -902,6 +902,38 @@ function busy(running) {
   $('progress').style.width = '0%'
   $('eta').hidden = true
 }
+function showGridSize({dimensions,resolution,largeGrid}) {
+  const length = Math.max(...dimensions)
+  const shapeAt = n => dimensions.map(v=>Math.round(v/(length/n)))
+  const size = ([x,y,z]) => x*y*z
+  const shape = shapeAt(resolution)
+  const thin = Math.min(...shape)<3
+  $('gridBudget').hidden = !thin && resolution<64 && !largeGrid
+  if ($('gridBudget').hidden) return
+  const limit = designCellLimit(largeGrid)
+  $('gridEstimate').textContent = shape.join(' × ') + ' · ' + pretty(size(shape)) +
+    ' cells in the box · ' + precision(length/resolution) + ' mm per cell.'
+  if (thin || size(shape)>limit) {
+    const options = [...$('resolution').options].map(option=>Number(option.value))
+    const fit = (thin ? options : options.reverse()).find(n=>{
+      const dims = shapeAt(n)
+      return Math.min(...dims)>=3 && size(dims)<=limit
+    })
+    if (!fit) $('gridMemory').textContent = 'No grid in this budget fits three cells across the thinnest side.'
+    else $('gridMemory').textContent = thin
+      ? 'Choose ' + fit + ' cells to fit three across the thinnest side.'
+      : 'This budget fits up to ' + fit + ' cells along the longest side.'
+    return
+  }
+  const nodes = size(shape.map(n=>n+1))
+  const adjacentPairs = size(shape.map(n=>3*n+1))
+  const upperBlocks = (nodes+adjacentPairs)/2
+  const mib = Math.ceil(upperBlocks*9*Float64Array.BYTES_PER_ELEMENT/2**20)
+  $('gridMemory').textContent = 'Up to ' + mib + ' MiB for stiffness values alone. ' +
+    (size(shape)>designCellLimit() ? 'Fine grids can use gigabytes. Start smaller on phones.' :
+      'Leave room for loads, replay and export.')
+}
+
 function refresh(sample = false) {
   clearTimeout(refreshId)
   resetFix()
@@ -912,17 +944,12 @@ function refresh(sample = false) {
   iterationHistory = []
   $('state').textContent = 'Ready to solve'
   $('gridEstimate').textContent = ''
+  $('gridMemory').textContent = ''
   $('wallGrid').textContent = ''
-  $('gridBudget').hidden = +$('resolution').value < 64 && $('largeGrid').value === 'off'
   $('cells').textContent = ''
   try {
     config = readConfig()
-    if (!$('gridBudget').hidden) {
-      const pitch = Math.max(...config.dimensions)/config.resolution
-      const shape = config.dimensions.map(v=>Math.round(v/pitch))
-      $('gridEstimate').textContent = shape.join(' × ') + ' · ' + pretty(shape[0]*shape[1]*shape[2]) +
-        ' cells in the box · ' + precision(pitch) + ' mm per cell.'
-    }
+    showGridSize(config)
     grid ??= designGrid(config, $('preset').value === 'custom' ? imported : null)
     config.radius = smoothingRadius(grid)
     if (config.build.requireWalls) {

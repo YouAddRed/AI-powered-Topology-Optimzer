@@ -580,13 +580,17 @@ function sourceTriangles(p,inspect) {
   return data
 }
 
+function designCellLimit(largeGrid) {
+  if(largeGrid==='workstation') return 84**3
+  return largeGrid===true ? 64**3 : 160000
+}
+
 function checkDesignSize(cells,largeGrid) {
-  if(cells>512000) throw Error('This grid exceeds 512,000 cells. Choose a coarser grid.')
-  if(largeGrid==='workstation') return
-  if(cells>262144 && largeGrid===true)
-    throw Error('This grid exceeds 262,144 cells. Choose a coarser grid or the 512,000 cell budget.')
-  if(cells>160000 && largeGrid!==true)
-    throw Error('This grid exceeds 160,000 cells. Choose a coarser grid or raise the grid budget on a desktop.')
+  const limit=designCellLimit(largeGrid)
+  if(cells<=limit) return
+  const advice=cells>designCellLimit('workstation') ? 'Choose a coarser grid.' :
+    'Choose a coarser grid or raise the grid budget on a desktop.'
+  throw Error('This grid exceeds '+limit.toLocaleString('en-US')+' cells. '+advice)
 }
 
 function voxelize({p,min,dims,shells},resolution,largeGrid){

@@ -90,12 +90,24 @@ function blockWorkspace(nodes,blocks) {
     const extra=column+4*blocks-memory.buffer.byteLength
     if(extra>0) memory.grow(Math.ceil(extra/65536))
     const {buffer}=memory
-    return {
-      values:new Float64Array(buffer,k,9*blocks),
-      p:new Float64Array(buffer,x,3*nodes),Ap:new Float64Array(buffer,y,3*nodes),
-      layout:{rows:new Int32Array(buffer,row,nodes+1),columns:new Int32Array(buffer,column,blocks)},
-      multiply:()=>multiply(nodes,row,column,k,x,y)
+    let loaded
+    function view(n,b) {
+      const layout={rows:new Int32Array(buffer,row,n+1),columns:new Int32Array(buffer,column,b)}
+      return {
+        view,layout,
+        values:new Float64Array(buffer,k,9*b),
+        p:new Float64Array(buffer,x,3*n),Ap:new Float64Array(buffer,y,3*n),
+        multiply:()=>multiply(n,row,column,k,x,y),
+        load(next) {
+          if(next!==layout && next!==loaded) {
+            layout.rows.set(next.rows)
+            layout.columns.set(next.columns)
+          }
+          loaded=next
+        }
+      }
     }
+    return view(nodes,blocks)
   } catch {
     blockModule=null
     return null
@@ -549,7 +561,7 @@ class ElasticityMultigrid {
 }
 
 class Elasticity extends BlockSolver {
-  constructor(grid,fixed,normal=null) {
+  constructor(grid,fixed,normal=null,owner=null) {
     const {nx,ny,nz,active}=grid
     const sy=nx+1, sz=sy*(ny+1), count=sz*(nz+1)
     const cells=new GridFields(grid,fixed)
@@ -585,14 +597,16 @@ class Elasticity extends BlockSolver {
       columns[total]=neighbors[i]
       neighbors[i]=9*total++
     }
-    const workspace=blockWorkspace(count,total)
+    if(owner && (count+1>owner.full.rows.length || total>owner.full.columns.length))
+      throw Error('The mirrored grid exceeds the full solver workspace.')
+    const workspace=owner ? owner.workspace?.view(count,total) : blockWorkspace(count,total)
     super(count,normal,workspace)
     this.cells=cells
     this.slots=slots
     this.full={rows,columns}
     this.indexBuffer=workspace?.layout
     this.block=neighbors
-    this.values=workspace?.values ?? new Float64Array(9*total)
+    this.values=workspace?.values ?? owner?.values.subarray(0,9*total) ?? new Float64Array(9*total)
     if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz)
   }
 
@@ -657,10 +671,7 @@ class Elasticity extends BlockSolver {
       }
     }
     const layout=stiffness.includes(0) ? this.compact() : this.full
-    if(this.workspace && layout===this.full && layout!==this.layout) {
-      this.indexBuffer.rows.set(layout.rows)
-      this.indexBuffer.columns.set(layout.columns)
-    }
+    this.workspace?.load(layout)
     this.setMatrix(layout,K)
     if(this.gridCycle) this.cycleReady=this.gridCycle.update(layout,K,this.inv,this.normal)
   }
