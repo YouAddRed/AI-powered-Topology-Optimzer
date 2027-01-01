@@ -56,6 +56,20 @@ Compare the Node `result` objects, including the digest of geometry, fill, densi
 
 Run `python tests/browser-memory.py --size 84` on the new build alone. This measures one high-memory example. It cannot predict how much memory another part, machine or browser will need.
 
+### Check recovery and disconnected shells
+
+Run `python tests/split.py` and `python tests/study-recovery.py` after building. The split test uses Braced.stl at 48 cells, ten iterations, cubic B-spline, a 200 N load and a separate 70 N side case. It checks the split at 40%, the 60% trial, acceptance and undo. The recovery test checks a 524,288-triangle import, cancellation, a failed solve, reload, saved contact coordinates, map recovery, storage failure and deletion.
+
+### Repeat the capacity checks
+
+For five diagnostic runs, give each `python tests/browser-memory.py --size 80 --trace run1.json` a different output path. The instrumented worker records the start and end of assembly, solving, surface generation, validation, print checks and field recovery. Use the raw timestamps to match the worker events to browser memory samples. Short steps can fall between samples.
+
+For the performance comparison, run five pairs **without** `--trace`. Use the released HTML at `d92f04f` and a build with shared multigrid work arrays. Reverse the order after each pair. The [recorded measurements](tests/MEMORY-RESULTS.json) list times and private memory peaks in trial order for each build.
+
+For capacity, use `python tests/browser-memory.py --size 84 --reopen --trace cube.json`. Use fresh trace paths and repeat with `--side`, `--auto`, both options, then `--part bracket` alone. The side load is 25% of the main force. The test reopens the study, solves, scrubs the replay and checks the binary STL download. Use `--size 88` for the offline cube and bracket comparison. It changes only a temporary HTML copy.
+
+Run `node tests/stock-grid.cjs` to compare the original bracket and bore at 84, 88 and 128 cells. The left end is fixed. A 200 N downward load acts over the same 12 mm square on the opposite face. Compare movement with the 128-cell solution. The bracket check measures end thickness and the bore check measures the minimum centerline opening through the part.
+
 ## Mating faces, loads and material directions
 
 Run `node tests/check.cjs --wasm transverse surface-loads weight mirror filter` and repeat without `--wasm`. Run `node tests/clip.cjs` to check backing, overlap, holes and the source boundary.

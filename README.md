@@ -15,7 +15,9 @@ See the [23-item audit](AUDIT.md) for evidence and remaining gaps.
 
 ## Keep a copy of your work
 
-**Studies** keeps the last four solved runs in the current tab. Click one to bring back the geometry, settings and maps. Before you close or reload the tab, choose **Save study**. That JSON includes the setup and any imported STL coordinates. Use **Open JSON** to restore it, then run the solver again.
+**Studies** keeps the last four solved runs in the current tab. Click one to bring back the geometry, settings and maps. For a portable copy, choose **Save study**. The JSON includes the setup and any imported STL coordinates. Use **Open JSON** to restore it, then run the solver again.
+
+To resume after a reload, open **Studies** and select **Turn on recovery** before you run. **Restore setup** brings back the interrupted run's inputs. **Restore result** opens the last completed shape and maps. Recovery does not resume a solver halfway through an iteration. Anyone using this browser profile can reopen the saved part. **Forget and turn off** removes the local copies. Clearing site data also removes them.
 
 A report from **Why this shape?** has measurements and settings. To reopen an imported part from a report, load the original STL first. New reports saved offline or on the live site check its triangle coordinates. Older reports may lack enough information to identify the part, so check your dimensions and contacts before running.
 
@@ -162,6 +164,10 @@ See the [23-item review](AUDIT.md) for the beam and slicer results and the [chec
 ## Fix a rejected study
 
 When the study is blocked, look above **Run optimization**. Each suggested change shows the old value and the proposed one. Select a row to edit that setting yourself. **Auto-fix** applies the changes together. **Fix & run** also starts the solver. **Undo fix** restores the previous setup until you make a new edit. If the solver is still running, Undo stops it first.
+
+If a surface splits, the orange rings mark points on two separate shells. With a fixed volume target, you can test more material without changing the loads or supports. Forma tries the lower percentage first. You can accept a connected result or keep your original target. The trial does not establish a minimum volume.
+
+For filament printing, check **Wall target** against the line width in your slicer. Forma warns if a manual target is narrower than one line. [Ten slice tests](tests/PRINT-FIT.md) show where thin ribs vanished and how much curved seats changed after export.
 
 Try the cantilever with **Design goal → Keep a set percentage** and enter 1%. Forma finds the lowest whole percentage that fits the contacts and protected material on this grid. It can also recover a valid earlier force, choose a grid the part fits, adjust a round contact, or replace a missing CSV guide with generated curves.
 

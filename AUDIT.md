@@ -8,8 +8,8 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 |---|---|---|
 | 1 | Available within limits | Up to 128 cells on the longest side and [592,704 cells in the bounding box](#memory-on-fine-grids) with the high-memory setting. A 100 mm cube fits at 84³ and about 1.19 mm per cell. Features smaller than a cell may be missed in structural analysis. |
 | 2 | Available | Change resolution and confirm that forces and supports stay anchored in millimeters. |
-| 3 | Available | Each load and support needs a face-connected path. The solver removes floating material and flags edge or corner contacts. |
-| 4 | Available | Studies keeps four recent results in this tab. |
+| 3 | Available | Each load and support needs a face-connected path. The solver removes floating material and flags edge or corner contacts. For split shells, review the markers and test a higher volume before accepting it. |
+| 4 | Available | Studies keeps four recent results in this tab. Optional browser recovery saves the interrupted setup and last completed result across reloads. |
 | 5 | Available | Save and reopen a study including its STL. |
 | 6 | Available within limits | Inspect dimensions, units and bad faces. Review a winding repair or a single missing exterior triangle. Larger gaps and separate bodies still need a modeler. |
 | 7 | Available | Pick points on original triangles, including bore walls. The solve transfers them to grid faces. |
@@ -29,6 +29,38 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 | 21 | Available | Optional coarse start followed by full-grid optimization and verification. |
 | 22 | Available | Mass with density, movement, iteration time estimates and early stopping. |
 | 23 | Available | The example and guide explain the metrics and limitations. |
+
+### Fine-grid follow-up
+
+Five instrumented 80³ runs on the released build at `d92f04f` peaked during the search four times and during the wall check once. None reproduced the earlier 1,916 MiB peak. Inspection of the search code showed duplicate allocations. The full solver and its mirror each kept a multigrid workspace even though only one grid can run at a time.
+
+The mirror now borrows bounded views of the same work arrays. It keeps its grid geometry and displacement history separate. The switching test compares every displacement, residual, iteration count, and compliance with independent solvers in JavaScript and WebAssembly.
+
+We ran a separate comparison without the timing markers. Five pairs used fresh Chrome sessions on the same Windows laptop. We alternated the order and held the 144 mm cube, 80³ grid, ten iterations, 40% target, cubic B-spline and load fixed. All ten STL files matched byte for byte. Movement, residual, and volume fraction also matched. [The data](tests/MEMORY-RESULTS.json) includes the measurements and [the procedure](TESTING.md#repeat-the-capacity-checks) explains how to repeat them.
+
+| 80³ result | Released | Shared multigrid arrays |
+|---|---:|---:|
+| Median peak memory | 1,533.0 MiB | 1,459.3 MiB |
+| Highest peak | 1,551.0 MiB | 1,466.9 MiB |
+| Median solve | 51.77 s | 52.44 s |
+
+The median peak fell 4.8%. The median solve took 0.67 s longer. These measurements do not establish the cause of the earlier spike.
+
+Each capacity run reopened its setup, solved, scrubbed the replay and downloaded the STL. The separate side load was 25% of the main load. Auto evaluated five curves. These are single observations on the solver build. Some overlapped with regression tests. Compare accuracy using the fixed parts below.
+
+| Study | Solve time | Peak memory | Triangles |
+|---|---:|---:|---:|
+| 84³ cube | 71.83 s | 1,628.9 MiB | 1,176,920 |
+| 84³ cube, two loads | 194.64 s | 1,723.2 MiB | 1,213,612 |
+| 84³ cube, Auto | 146.70 s | 1,738.0 MiB | 1,177,900 |
+| 84³ cube, Auto and two loads | 278.62 s | 1,888.6 MiB | 1,214,500 |
+| Bracket, 84 cells | 28.16 s | 624.9 MiB | 495,064 |
+| Offline 88³ cube | 68.58 s | 1,820.5 MiB | 1,292,248 |
+| Offline bracket, 88 cells | 29.39 s | 694.2 MiB | 559,068 |
+
+The [fixed-load test](tests/stock-grid.cjs) compares the original parts with a 128-cell reference. At 88 cells, the bracket's movement error fell from 1.227% to 0.309%. The bore's rose from 0.170% to 0.265%. Both grids measured 40 mm at the bracket end and the bore opening. The 88³ cube used more memory than the corresponding 84³ cube. The public limit stays at 84³.
+
+See [the graded rib and bore comparisons](tests/GRID-TRIALS.md) and [the ten sliced ribs and export measurements](tests/PRINT-FIT.md). These tests do not certify a physical print.
 
 ### Memory on fine grids
 

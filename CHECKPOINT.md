@@ -2,31 +2,29 @@
 
 ## Next to-do list
 
-Start with the 80³ memory spike. Keep the high-memory limit at 592,704 cells while we investigate. The [last five runs](AUDIT.md#memory-on-fine-grids) produced identical STLs. Four peaked below 1,530 MiB. One reached 1,916 MiB.
+The [ten tasks from the previous release](https://github.com/YouAddRed/forma-topology/blob/d92f04f/CHECKPOINT.md#next-to-do-list) led to the checks below. Keep the 84³ design limit and the current mesh rules.
 
-### First session
+### Next session
 
-- [ ] **Find when memory spikes.** Add timing markers for matrix assembly, surface generation, and the original-part solve. Run `python tests/browser-memory.py --size 80` in five fresh Chrome sessions. Match each peak to the active step. Save the traces even if the spike does not recur.
-- [ ] **Test a fix against the same part.** Once the cause is reproducible, alternate five baseline runs with five changed runs. Compare median and worst peak, solve time, STL hashes, and the [solver results](TESTING.md#measuring-memory). Accept the fix if the spikes shrink and the results still match.
-- [ ] **Check the 84³ limit under heavier loads.** Repeat the cube test with Auto curves and two load cases, first separately and then together. Run an imported bracket at 84 cells along its longest side too. Record peak memory, time, and whether each study reopens and exports.
+- [ ] Capture an unusually large solve in a trace. Five new traces peaked between 1,515 and 1,552 MiB. None reproduced the earlier 1,916 MiB peak. Save the raw trace and compare it with a normal run on the same input.
+- [ ] Preserve the curved seat and bore against the source geometry. The worst sampled changes reached 0.729 mm at the seat and 1.636 mm in local diameter. Check the pin clearance and rerun the loads after each geometry change.
+- [ ] Repeat the sparse grid timings on an idle machine. Test more imported parts on both sides of the 2,048-cell cutoff before changing it.
+- [ ] Check the sliced rib fixtures against physical coupons. Record the printer, nozzle, filament, line width, and measured gaps. The current tests stop at the slicer.
 
-### Print quality and fit
+### Completed checks
 
-- [ ] **Catch thin ribs that disappear in the slicer.** Compare straight, angled, and tapered ribs at two grid sizes. Save the sliced paths and mark every lost rib that passed Forma's wall check. Add each miss to [the wall tests](tests/spans.cjs).
-- [ ] **Check holes and mating faces after export.** Measure bore diameter, clearance, and face position on the source, STL, and 3MF. Include a curved seat. Report the largest change in millimeters and flag any closed hole.
-- [ ] **Explain disconnected results.** Use [Braced.stl](examples/Braced.stl) with 48 cells, two load cases, and a cubic B-spline. Reproduce the split shells at 40% material and the connected result at 70%. Highlight the gap and offer a tested retry. Keep the original loads, supports, and material target until the user accepts the change.
+1. [x] Recorded five Chrome traces with solver stage markers. Four peaked in the search and one during the wall check. The rare higher peak remains unexplained.
+2. [x] Shared multigrid work arrays. Across five matched pairs, median memory fell from 1,533 to 1,459 MiB. All STL hashes and solved movement values matched.
+3. [x] Tested the larger grid with one or two loads, a fixed curve or Auto, and an imported bracket. See [browser results](AUDIT.md#fine-grid-follow-up).
+4. [x] Compared ten Bambu Studio slices against the wall checks. Added a warning when a manual target falls below one filament line.
+5. [x] Measured [bore, pin, plane, and seat fit](tests/PRINT-FIT.md) on STL and 3MF exports. Both formats agreed.
+6. [x] Marked split shells and tested a higher material target. Braced.stl failed at 40% and passed at 60% and 70%. The user can accept or undo the new target.
+7. [x] Ran [40 paired checks](tests/GRID-TRIALS.md) on two sparse parts with one and two load cases. Kept the current cutoff because the timing runs shared the machine.
+8. [x] Rejected the three proposed growth ratios for this layout. Each increased the worst movement error across the shifted rib and bore.
+9. [x] Compared 84 with 88 cells offline. The finer grid reduced the bracket's movement error and increased the bore's. Both resolved the measured 40 mm features.
+10. [x] Recovered the last completed result and the interrupted setup after reload. The [recovery test](tests/study-recovery.py) preserved contact coordinates on a 524,288-triangle import.
 
-### Mesh accuracy and speed
-
-- [ ] **Compare full and adaptive checks on sparse parts.** Time [Bracket.stl](examples/Bracket.stl) and Braced.stl with one and two load cases around the 2,048-cell cutoff. Use the same geometry and contacts for each pair. Record movement, reaction balance, and contact stress alongside time.
-- [ ] **Test gradual cell spacing near thin details.** Extend the [beam experiment](AUDIT.md#gradual-spacing-on-a-solid-beam) to the [shifted rib](TESTING.md#where-to-refine-a-finished-part) and a bore. Test growth ratios of 1.10, 1.15, and 1.20 at equal cell counts. Compare each with the current mesh and a fine uniform reference. Reject a faster setting if it breaks a load path or increases the worst movement error.
-- [ ] **Check whether more cells earn their cost.** After the memory and print tests, try 88³ offline on the same parts as 84³. Compare peak memory, solve time, lost features, and movement against the reference. Keep the current limit unless 88³ preserves more detail or improves accuracy without exceeding the worst peak recorded at 84³.
-
-### Study recovery
-
-- [ ] **Recover a study after a failed solve or reload.** Test stopping mid-run, refreshing the tab, and reopening a large imported part. Restore the last valid setup and completed result. Verify that the forces and supports stay in the same positions in millimeters.
-
-Use the [23-item audit](AUDIT.md#current-status) for the status of earlier requests. The sections below record earlier releases.
+See the [23-item audit](AUDIT.md#current-status) for the original review. Earlier checkpoints follow.
 
 ## Grid check update
 

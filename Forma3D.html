@@ -1323,7 +1323,8 @@ dialog {
 #studyDialog h2 { font:650 21px var(--display) }
 #studyDialog h3 { margin:22px 0 4px }
 #studyDialog .row { justify-content:flex-start; flex-wrap:wrap; gap:8px }
-#studyNote { margin:10px 0 }
+#studyNote, #recoveryNote { margin:10px 0; overflow-wrap:anywhere }
+#recoveryNote { white-space:pre-line }
 #saveStudy { background:var(--accent); color:white }
 #saveStudy:enabled:hover { background:#164795 }
 #recentRuns button {
@@ -2294,7 +2295,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   <option value="manual">Millimeters</option>
                   <option value="lines">Filament lines</option>
                 </select></label>
-                <label class="row" id="manualWall">Thickness (mm)<input id="wall" type="number" min="0.01" max="5000" step="any" required /></label>
+                <label class="row" id="manualWall">Thickness (mm)<input id="wall" type="number" min="0.01" max="5000" step="any" aria-describedby="narrowWall" required /></label>
+                <p class="note" id="narrowWall" role="status" hidden></p>
                 <fieldset id="lineSetup" aria-label="Filament setup" disabled hidden>
                   <label class="row">Nozzle (mm)<input id="nozzle" type="number" min="0.01" max="10" step="any" value="0.4" required /></label>
                   <label class="row">Line width (mm)<input id="lineWidth" type="number" min="0.01" max="50" step="any" aria-describedby="widthHint" /></label>
@@ -2371,6 +2373,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   ><select id="secondary">
                     <option value="0">Off</option>
                     <option value="0.25">25% of F1</option>
+                    <option value="0.35">35% of F1</option>
                     <option value="0.5">50% of F1</option>
                     <option value="1">100% of F1</option>
                   </select></label
@@ -2468,6 +2471,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
               <h3 id="fixTitle"></h3>
               <p id="fixReason"></p>
             </div>
+            <button id="testMaterial" hidden>Test more material</button>
             <div id="fixChanges"></div>
             <div id="fixActions">
               <button id="autoFix" aria-describedby="fixTitle fixReason fixChanges" hidden>Auto-fix</button>
@@ -2670,6 +2674,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button id="saveStudy">Save study</button>
       </div>
       <p id="studyNote" class="note" role="status"></p>
+      <h3>Local recovery</h3>
+      <p class="note">When on, this browser saves the setup and original STL when you run a study. It keeps the last completed result until another run finishes. Anyone using this browser profile can reopen them. Clearing site data erases these copies.</p>
+      <div class="row">
+        <button id="enableRecovery" disabled>Turn on recovery</button>
+        <button id="recoverSetup" hidden>Restore setup</button>
+        <button id="recoverResult" hidden>Restore result</button>
+        <button id="forgetRecovery" hidden>Forget and turn off</button>
+      </div>
+      <p id="recoveryNote" class="note" role="status"></p>
       <h3>Recent runs</h3>
       <p class="note">The last four results stay in this tab until you reload. Choose a run to restore its controls, shape and maps.</p>
       <div id="recentRuns"></div>
@@ -3965,14 +3978,15 @@ class GridFields {
 // half steps. An odd final interval uses a parent just outside the box, so
 // P still reproduces translations and rotations without stretching a cell.
 class ElasticityMultigrid {
-  constructor(nx,ny,nz,fine=true) {
+  constructor(nx,ny,nz,fine=true,shared) {
     const sy=nx+1,sz=sy*(ny+1),nodes=sz*(nz+1)
-    const vector=()=>new Float64Array(3*nodes)
-    this.inv=vector()
-    if(fine) this.start=vector()
+    const scratch=(buffer,length=3*nodes)=>buffer && buffer.length>=length ?
+      buffer.subarray(0,length) : new Float64Array(length)
+    this.inv=scratch(shared?.inv)
+    if(fine) this.start=scratch(shared?.start)
     else {
-      this.b=vector()
-      this.x=vector()
+      this.b=scratch(shared?.b)
+      this.x=scratch(shared?.x)
       // PᵀAP has the same 27-point stencil. Index its upper blocks by
       // dx + 3 dy + 9 dz, which ranges from 0 to 13 for forward edges.
       this.position=new Int32Array(nodes)
@@ -3992,7 +4006,7 @@ class ElasticityMultigrid {
         rows[n+1]=count
       }
       this.layout={rows,columns}
-      this.values=new Float64Array(9*count)
+      this.values=scratch(shared?.values,9*count)
     }
     if(nodes<=125) {
       this.width=3*(2+sy+sz)
@@ -4000,9 +4014,9 @@ class ElasticityMultigrid {
       this.levels=1
       return
     }
-    this.work=vector()
+    this.work=scratch(shared?.work)
     const cx=Math.ceil(nx/2),cy=Math.ceil(ny/2),cz=Math.ceil(nz/2)
-    this.coarse=new ElasticityMultigrid(cx,cy,cz,false)
+    this.coarse=new ElasticityMultigrid(cx,cy,cz,false,shared?.coarse)
     this.levels=1+this.coarse.levels
     const row=this.row=new Int32Array(nodes+1)
     const size=n=>n+1+Math.ceil(n/2)
@@ -4246,7 +4260,7 @@ class Elasticity extends BlockSolver {
     this.indexBuffer=workspace?.layout
     this.block=neighbors
     this.values=workspace?.values ?? owner?.values.subarray(0,9*total) ?? new Float64Array(9*total)
-    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz)
+    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz,true,owner?.gridCycle)
   }
 
   solve(f,u,tol,limit,onStep) {
@@ -4627,7 +4641,26 @@ function checkVertexFans(next,ids,count) {
   }
 }
 
-function validateMesh({positions:p,indices:f}) {
+function shellGap(p,f,faces) {
+  const shell=faces.root(0)
+  let a=f[0]*3,b=a
+  for(let pass=0;pass<4;pass++) {
+    let best=Infinity,nearest=b
+    for(let i=0;i<f.length;i+=3) {
+      if((faces.root(i/3)===shell)!==Boolean(pass%2)) continue
+      for(let j=i;j<i+3;j++) {
+        const k=f[j]*3
+        const distance=(p[k]-p[b])**2+(p[k+1]-p[b+1])**2+(p[k+2]-p[b+2])**2
+        if(distance<best) {best=distance;nearest=k}
+      }
+    }
+    a=b
+    b=nearest
+  }
+  return {shells:faces.count,points:[a,b].map(i=>[p[i],p[i+1],p[i+2]])}
+}
+
+function validateMesh({positions:p,indices:f},locateGap=false) {
   const next=new Int32Array(f.length)
   const nv=p.length/3, faces=components(f.length/3)
   const normals=new Float64Array(f.length)
@@ -4685,7 +4718,11 @@ function validateMesh({positions:p,indices:f}) {
   }
   if(open) throw Error('Open surface.')
   if(!(volume>0)) throw Error('Invalid mesh volume.')
-  if(faces.count!==1) throw Error('This curve left separate shells. Try a finer grid or keep more volume.')
+  if(faces.count!==1) {
+    const error=Error('This curve left separate shells. Try a finer grid or keep more volume.')
+    if(locateGap) error.gap=shellGap(p,f,faces)
+    throw error
+  }
   checkVertexFans(next,f,nv)
   return {volume,triangles:f.length/3,area,normalVariation:bend/area}
 }
@@ -7020,9 +7057,10 @@ function optimize(m,c,report=()=>{},offer=false) {
     if(c.curve!=='Auto') filter=null
   }
   const results=[], choices=c.curve==='Auto'?curves:[c.curve]
+  let gap
   function noShape(message) {
     const reasons=[...new Set(results.map(row=>row.error).filter(Boolean))]
-    return Object.assign(Error(message),{recovery:{kind:'shape',reasons}})
+    return Object.assign(Error(message),{recovery:{kind:'shape',reasons,gap}})
   }
   const seedEnergy=targets.length>1 ? energy.slice() : null
   function checkProjection(name,space,density,curve,fraction,level) {
@@ -7047,7 +7085,7 @@ function optimize(m,c,report=()=>{},offer=false) {
   function candidate(curve,density,fraction,base,rib) {
     const space=rib?.expand ? ribDomain(m,density) : m
     const {mesh,fill,level,trimmed}=surface(space,density,curve,fraction)
-    const stats=validateMesh(mesh)
+    const stats=validateMesh(mesh,offer && !gap && !best)
     const paths=traceContacts(space,fill)
     if(trimmed) paths.trimmed=true
     const volumeFraction=stats.volume/(m.total*m.pitch**3)
@@ -7108,7 +7146,10 @@ function optimize(m,c,report=()=>{},offer=false) {
       if(score.build?.walls && Number.isFinite(rank) && (!printable || cost(printable.score)>cost(best.score)*(1+allowance) ||
           printOrder(score,printable.score)<0))
         printable=score===best.score ? best : retain(item)
-    } catch(error) {results.push({curve,target,...trial,error:error.message})}
+    } catch(error) {
+      if(error.gap) gap={...error.gap,curve}
+      results.push({curve,target,...trial,error:error.message})
+    }
   }
   function testTarget(fraction,progress) {
     let density=layers ? rho : seedDensity,raw=layers ? blueprint : seedDensity
@@ -8596,6 +8637,25 @@ class Viewer {
         }
       }
     }
+    if (this.gap && canvas===this.canvas) {
+      const [a,b]=this.gap.map(p=>at(...p))
+      ctx.save()
+      line(a,b,'#fff',6)
+      ctx.setLineDash([5,3])
+      line(a,b,'#c84612',3)
+      ctx.setLineDash([])
+      for (const [x,y] of [a,b]) {
+        ctx.beginPath()
+        ctx.arc(x,y,11,0,2*Math.PI)
+        ctx.strokeStyle='#fff'
+        ctx.lineWidth=6
+        ctx.stroke()
+        ctx.strokeStyle='#c84612'
+        ctx.lineWidth=3
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
     if (canvas === this.canvas) {
       this.cellScale = scale * m.pitch
       this.basis = basis
@@ -9542,6 +9602,121 @@ function rememberStudy() {
   if (recentRuns.length>4) recentRuns.pop()
 }
 
+// Keep the small index and both payloads in one transaction. Starting a run
+// must never read the last mesh into memory or overwrite a completed solve.
+const recoveryVersion = 1
+let recoveryEnabled, recoveryRun, recoveryWarning = ''
+
+function recoveryTransaction(mode,action) {
+  return new Promise((resolve,reject)=>{
+    const open = indexedDB.open('Forma recovery '+location.pathname,1)
+    open.onupgradeneeded = ()=>open.result.createObjectStore('study')
+    open.onerror = ()=>reject(open.error)
+    open.onsuccess = ()=>{
+      const db = open.result
+      try {
+        const tx = db.transaction('study',mode)
+        const store = tx.objectStore('study'), index = store.get('index')
+        let response
+        tx.onabort = ()=>reject(tx.error)
+        tx.oncomplete = ()=>resolve(response instanceof IDBRequest ? response.result : response)
+        index.onsuccess = ()=>{
+          try {
+            response = action(store,index.result)
+          } catch(error) {
+            tx.abort()
+            reject(error)
+          }
+        }
+      } catch(error) {
+        reject(error)
+      } finally {
+        db.close()
+      }
+    }
+  })
+}
+
+function recoveryFailure(error) {
+  return error?.name==='QuotaExceededError' ? 'Browser storage is full. Use Save study to keep a file.' :
+    'Local recovery is unavailable. Use Save study to keep a file.'
+}
+
+async function saveRecovery(completed) {
+  if (recoveryEnabled===false) return
+  try {
+    const study = completed || currentStudy()
+    if (!completed) recoveryRun = Date.now()
+    const run = recoveryRun, key = completed ? 'result' : 'setup'
+    await recoveryTransaction('readwrite',(store,index)=>{
+      if (index?.version!==recoveryVersion) return
+      index[key] = {name:study.partName,run}
+      store.put(study,key)
+      if (completed && index.setup?.run===run) {
+        store.delete('setup')
+        delete index.setup
+      }
+      store.put(index,'index')
+    })
+    recoveryWarning = ''
+  } catch(error) {
+    recoveryWarning = recoveryFailure(error)
+  }
+}
+
+async function recoveryControls(change) {
+  const buttons = ['enableRecovery','forgetRecovery','recoverSetup','recoverResult']
+  for (const id of buttons) $(id).disabled = true
+  const note = $('recoveryNote')
+  try {
+    const index = await recoveryTransaction(change ? 'readwrite' : 'readonly',(store,entry)=>{
+      if (change==='forget') {
+        store.clear()
+        return
+      }
+      if (change==='enable' && entry===undefined) {
+        entry = {version:recoveryVersion}
+        store.put(entry,'index')
+      }
+      return entry
+    })
+    if (change) recoveryWarning = ''
+    recoveryEnabled = index?.version===recoveryVersion
+    $('enableRecovery').hidden = index!==undefined
+    $('forgetRecovery').hidden = index===undefined
+    $('recoverSetup').hidden = !recoveryEnabled || !index.setup
+    $('recoverResult').hidden = !recoveryEnabled || !index.result
+    const describe = entry=>entry.name+' · '+new Date(entry.run).toLocaleString()
+    note.textContent = [recoveryWarning,
+      index!==undefined && !recoveryEnabled && 'This copy is incompatible. Forget it to start over.',
+      recoveryEnabled && !index.setup && !index.result && 'Recovery is on for your next run.',
+      recoveryEnabled && index.setup && 'Latest setup · '+describe(index.setup),
+      recoveryEnabled && index.result && 'Last result · '+describe(index.result)
+    ].filter(Boolean).join('\n')
+    for (const id of buttons) $(id).disabled = false
+  } catch(error) {
+    note.textContent = recoveryFailure(error)
+    if (change) for (const id of buttons) $(id).disabled = false
+  }
+}
+
+async function recoverStudy(key) {
+  const dialog = $('studyDialog')
+  $('recoveryNote').textContent = 'Opening local copy…'
+  try {
+    const data = await recoveryTransaction('readonly',(store,index)=>{
+      if (index?.version===recoveryVersion && index[key]) return store.get(key)
+    })
+    if (!dialog.open || worker) return
+    if (!data || !!data.result!==(key==='result')) throw Error()
+    const study = loadStudyData(data,true)
+    restoreStudy(study)
+    dialog.close()
+  } catch {
+    $('recoveryNote').textContent = 'Cannot open this local copy. It may be damaged or from a different version.'
+  }
+}
+
 async function studyFile() {
   const {raw,...study} = currentStudy()
   if (raw) {
@@ -9557,7 +9732,7 @@ async function studyFile() {
   return JSON.stringify(study)
 }
 
-function loadStudyData(data) {
+function loadStudyData(data,local=false) {
   const invalid = reason => { throw Error('Cannot open this study. ' + reason) }
   const c = data?.config
   if (!c || (data.version!==undefined && data.version!==1)) invalid('Choose a Forma study or report.')
@@ -9640,7 +9815,12 @@ function loadStudyData(data) {
   const unit = c.stlUnits ?? 'mm'
   if (preset==='custom') {
     check('stlUnits',unit)
-    if (data.coordinates64 || data.coordinates32) {
+    if (local) {
+      const p = data.raw?.p
+      if (!(p instanceof Float32Array || p instanceof Float64Array) || p.length!==data.sourceTriangles*9)
+        invalid('Missing original STL.')
+      raw = sourceTriangles(p,true)
+    } else if (data.coordinates64 || data.coordinates32) {
       if (data.coordinates64 && data.coordinates32) invalid('Conflicting geometry in the study.')
       const Type = data.coordinates32 ? Float32Array : Float64Array
       const encoded = atob(data.coordinates32 || data.coordinates64)
@@ -9668,7 +9848,7 @@ function loadStudyData(data) {
     if (point.sourceHit!==undefined) {
       if (!part || !point.cell || !vector(point.anchorMM) || !vector(point.sourceHit?.normal) ||
           !matchesSourceHit(part,point)) invalid('A picked point does not match its STL triangle.')
-      if (!data.coordinates64 && !data.coordinates32 && !data.sourceSHA256) invalid('The report is missing its original STL fingerprint.')
+      if (!local && !data.coordinates64 && !data.coordinates32 && !data.sourceSHA256) invalid('The report is missing its original STL fingerprint.')
     }
     if (point.cell) {
       if (!vector(point.cell) || !point.cell.every((n,d)=>Number.isInteger(n) && n>=0 && n<dims[d]) ||
@@ -9702,8 +9882,20 @@ function loadStudyData(data) {
     checkRibSettings(solved,c.ribs)
     if (!Number.isFinite(c.ribs.extra)) invalid('Missing rib limit.')
   }
-  return {preset,raw,partName:String(data.partName || 'Imported STL'),material:data.material,
+  const study = {preset,raw,partName:String(data.partName || 'Imported STL'),material:data.material,
     supportPreset:data.supportPreset,config:settings}
+  if (local && data.result) {
+    const r = data.result, cells = grid.active.length
+    const field = a=>ArrayBuffer.isView(a) && a.length===cells
+    const maps = fields=>Object.keys(layers).every(key=>field(fields?.[key]))
+    if (!field(r.fill) || !field(r.density) || !maps(r.fields) || (r.originalFields && !maps(r.originalFields)) ||
+        !(r.mesh?.positions instanceof Float32Array) || !(r.mesh.indices instanceof Uint32Array) ||
+        r.mesh.indices.length!==r.triangles*3 || !r.build?.walls || !r.build.print || !r.build.upright ||
+        !Array.isArray(r.history) || !r.history.length || !Array.isArray(r.frames) || !Array.isArray(r.results) ||
+        ![r.movement,r.volume,r.volumeFraction].every(Number.isFinite)) invalid('Incomplete result.')
+    study.result = r
+  }
+  return study
 }
 
 function restoreStudy(study) {
@@ -9773,6 +9965,11 @@ function restoreStudy(study) {
 
 function openStudies() {
   const dialog=$('studyDialog')
+  recoveryControls()
+  $('enableRecovery').onclick=()=>recoveryControls('enable')
+  $('forgetRecovery').onclick=()=>recoveryControls('forget')
+  $('recoverSetup').onclick=()=>recoverStudy('setup')
+  $('recoverResult').onclick=()=>recoverStudy('result')
   if (player) setMode('solid')
   $('saveStudy').disabled=!model || !!model.issue || $('run').disabled
   $('studyNote').textContent=$('saveStudy').disabled ? 'Resolve the setup warning before saving.' :
@@ -9846,6 +10043,10 @@ const settingUnit = {
 
 function resetFix() {
   if (!fixState) return
+  if (view.gap) {
+    view.gap=null
+    view.draw()
+  }
   if (fixState.kind==='checking') fixState.job.terminate()
   if (!model && !worker) $('vectors').inert = false
   fixState = null
@@ -9878,6 +10079,9 @@ function showFix(state) {
     state.accepted=fixState.changes
   }
   fixState = state
+  $('testMaterial').hidden = !state.trials
+  if (state.trials) $('testMaterial').textContent='Test '+state.trials.join('%, then ')+'%'+
+    (state.trials.length>1 ? ' if needed' : '')
   const ready = kind==='ready', applied = kind==='applied'
   $('fixPanel').dataset.kind = kind
   $('fixTitle').textContent = title
@@ -9894,7 +10098,8 @@ function showFix(state) {
   }))
   $('fixChanges').hidden = applied || !changes.length
   $('autoFix').hidden = !ready
-  $('autoFix').textContent = state.solved ? 'Use '+state.values.limit+' mm limit' :
+  $('autoFix').textContent = state.solved && state.values.fraction ? 'Use '+state.values.fraction+'% design' :
+    state.solved ? 'Use '+state.values.limit+' mm limit' :
     state.wallOffer ? 'Set '+state.values.wall+' mm' : 'Auto-fix'
   $('fixRun').hidden = !ready || !!state.solved
   $('fixRun').textContent = state.wallOffer ? 'Set & retry' : state.retry ? 'Fix & retry' : 'Fix & run'
@@ -10028,13 +10233,26 @@ function solveFix(error,recovery) {
       {solved:recovery.solved})
   }
   const walls = recovery.kind==='walls'
-  const reason = walls ? 'None of the tested shapes met the '+recovery.wallMM+' mm wall target. It will stay required.' :
+  let reason = walls ? 'None of the tested shapes met the '+recovery.wallMM+' mm wall target. It will stay required.' :
     recovery.reasons[0] || error
-  if (config.curve!=='Auto') return previewFix({curve:'Auto'},loads,reason,{retry:true})
+  const options={retry:true}
+  if (recovery.gap) {
+    view.gap=recovery.gap.points
+    view.draw()
+    options.title=recovery.gap.shells+' separate shells'
+    reason='The orange rings mark two shells in the '+recovery.gap.curve+' design.'
+    const current=Number($('fraction').value), max=model.maxPercent ?? 80
+    if (config.goal==='volume' && current<max) {
+      const first=Math.ceil((current+max)/2)
+      options.trials=first===max ? [max] : [first,Math.ceil((first+max)/2)]
+      reason+=' Testing more material keeps your '+current+'% target until you accept a result.'
+    }
+  }
+  if (config.curve!=='Auto') return previewFix({curve:'Auto'},loads,reason,options)
   if (config.goal==='volume') {
     const values={goal:'efficient'}
     if (config.ribs) values.extraVolume=0
-    return previewFix(values,loads,reason+' Search several material amounts instead of keeping '+$('fraction').value+'%.',{retry:true})
+    return previewFix(values,loads,reason+' Search several material amounts instead of keeping '+$('fraction').value+'%.',options)
   }
   if (walls && recovery.nextWallMM) return previewFix({wall:recovery.nextWallMM},loads,
     'This lowers the required thickness. A tested mesh passed a new scan at this value. Only accept if your process allows it.',
@@ -10088,7 +10306,7 @@ function applyFix(run) {
   const original=plan.before || before
   if (plan.before) original.values={...before.values,...original.values}
   const changes=[...(plan.accepted || []),...plan.changes]
-  showFix({kind:'applied',title:plan.solved ? 'Updated movement limit' : 'Setup checked',
+  showFix({kind:'applied',title:plan.solved && plan.values.limit ? 'Updated movement limit' : 'Setup checked',
     reason:changes.map(c=>c.text).join(' · '),changes,before:original})
   if (plan.solved) finish(plan.solved)
   else if (run) $('run').click()
@@ -11044,10 +11262,19 @@ function refresh(sample = false) {
   $('gridEstimate').textContent = ''
   $('gridMemory').textContent = ''
   $('wallGrid').textContent = ''
+  $('narrowWall').hidden = true
   $('cells').textContent = ''
   try {
     config = readConfig()
     showGridSize(config)
+    if (!config.build.filament) {
+      const {lineWidthMM,estimatedWidth}=filamentSetup()
+      if (config.build.wall<lineWidthMM) {
+        $('narrowWall').textContent='For filament printing, this target is narrower than one '+
+          (estimatedWidth ? 'estimated ' : '')+precision(lineWidthMM)+' mm line. A rib can disappear in the slicer. Check Filament lines.'
+        $('narrowWall').hidden=false
+      }
+    }
     grid ??= designGrid(config, $('preset').value === 'custom' ? imported : null)
     config.radius = smoothingRadius(grid)
     if (config.build.requireWalls) {
@@ -11211,6 +11438,7 @@ $('addRegion').onclick = () => editRegion(regions.length)
 $('studies').onclick = openStudies
 $('autoFix').onclick = ()=>applyFix(false)
 $('fixRun').onclick = ()=>applyFix(true)
+$('testMaterial').onclick = ()=>runStudy(fixState.trials)
 $('undoFix').onclick = ()=>{
   if (!fixState?.before) return
   if (worker) finish(null)
@@ -11235,6 +11463,7 @@ function finish(solved, error, recovery) {
   if (solved) {
     if (fixState?.kind==='applied') solved.setupChanges = fixState.changes.map(row=>row.text)
     rememberStudy()
+    saveRecovery(recentRuns[0])
     iterationHistory = solved.history
     if (config.build.filament) $('layerHeight').value = config.build.filament.layerHeightMM
   }
@@ -11245,7 +11474,8 @@ function finish(solved, error, recovery) {
   metrics()
   if (error) solveFix(error, recovery)
 }
-$('run').onclick = () => {
+$('run').onclick = () => runStudy()
+function runStudy(trials) {
   if (cancelImport) return cancelImport()
   if (worker) {
     finish(null)
@@ -11253,6 +11483,7 @@ $('run').onclick = () => {
   }
   if (!model || model.issue) return
   if (fixState?.kind !== 'applied') resetFix()
+  saveRecovery()
   message()
   iterationHistory = []
   result = null
@@ -11262,7 +11493,8 @@ $('run').onclick = () => {
   view.tool = null
   setMode('domain')
   if (innerWidth <= 860) $('viewport').scrollIntoView({ block: 'start' })
-  $('state').textContent = 'Setting up the grid'
+  const percent=trials?.[0]
+  $('state').textContent = percent ? 'Testing '+percent+'% material' : 'Setting up the grid'
   let started = performance.now(), coarseSteps = 0
   worker.onmessage = ({ data: p }) => {
     if (p.stage === 'restart') {
@@ -11316,11 +11548,25 @@ $('run').onclick = () => {
       $('state').textContent = 'Checking the original under the same loads'
       $('progress').style.width = '99%'
     }
-    if (p.stage === 'done') finish(p.solved)
-    if (p.stage === 'error') finish(null, p.message, p.recovery)
+    if (p.stage === 'done') {
+      if (!percent) return finish(p.solved)
+      finish(null)
+      $('state').textContent = 'Trial complete'
+      previewFix({fraction:percent},loads,
+        'The tested shape has one connected shell. Your original target stays in place until you accept.',
+        {title:'Connected at '+percent+'%',solved:p.solved})
+    }
+    if (p.stage === 'error') {
+      if (trials?.length>1 && p.recovery?.kind==='shape') {
+        finish(null)
+        return runStudy(trials.slice(1))
+      }
+      if (percent) return finish(null,'Trial at '+percent+'% failed. Your settings are unchanged. '+p.message)
+      finish(null, p.message, p.recovery)
+    }
   }
   worker.onerror = (e) => finish(null, e.message || 'The calculation stopped. Try a coarser grid.')
-  worker.postMessage({ model, config })
+  worker.postMessage({model,config:percent ? {...config,fraction:percent/100} : config})
 }
 for (const id of modes) $(id).onclick = () => {
   if (id === 'compare') setMode(layers[mode.layer] ? mode.layer : 'solid', !mode.compare)
@@ -12011,6 +12257,7 @@ $('help').onclick = () =>
     '<p>Save a study before leaving. The export uses the grid origin and millimeters. This solid model omits infill and layer bonds. It is not certified for safety-critical use. Have a load-bearing design checked for strength, buckling and fatigue before use.</p>'
   )
 loadPreset('beam', true)
+recoveryControls()
 if (result) {
   rememberStudy()
   if (location.hash === '#paint') selectTool('paint')
