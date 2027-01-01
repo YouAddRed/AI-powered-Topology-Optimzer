@@ -27,7 +27,9 @@ Open **Keep solid or empty → Add region**. Draw a rectangle on a slice or type
 
 A solid region protects existing material. A clearance also blocks new ribs. A cell that intersects the bore is left empty, so a coarse grid can enlarge a hole. These are whole-cell constraints. Inspect the exported part for rounded corners and measure critical dimensions separately.
 
-For a flat surface that must meet another part, import its STL and choose **Keep solid or empty → Pick mating faces**. Click each face and set how much material to keep behind it. Try all four walls of the square opening in [Bore.stl](examples/Bore.stl). At export, Forma restores that backing inside the source and checks the contact area. Curved seats still need a dimensional check.
+For a surface that must meet another part, import the STL and open **Keep solid or empty → Mating faces**. Choose **Flat face** for a pad or the four walls of the opening in [Bore.stl](examples/Bore.stl). Choose **Curved wall** for a round bore or seat. Set the backing depth, choose **Pick mating faces** and click inside the opening.
+
+Check the green area from both sides. A curved selection follows connected triangles across turns up to 30°, so a fillet can carry it onto another face. Click the green area again to remove it. At export, Forma restores the selected surfaces inside the source and checks each plane. [See the measured fit](tests/PRINT-FIT.md#protecting-the-curved-walls). Check critical clearances on a print too.
 
 ## Choose where a force acts
 
@@ -155,9 +157,9 @@ Use the circular arrow next to **Set up your part** to restore the example. Whil
 
 The analysis assumes solid, uniform material. A slicer with 15% infill puts a shell around a different internal structure. The predicted movement, stress and mass can change. The optional **Yield strength** field estimates a factor against first yield for a ductile, isotropic solid. It does not cover layer separation, buckling or fatigue. Forma does not certify parts for safety-critical use.
 
-For a slender beam, try **Solver settings → Element → Bending enhanced**. Compare movement on two grids. **Stop when stable** can shorten the density search. The time estimate covers that phase only. Forma still checks the final shapes and solves them under load.
+For a slender beam, try **Solver settings → Element → Bending enhanced**. Compare movement on two grids. **Stop when stable** can shorten the density search. The timer estimates the current phase once it has enough completed steps. Shape checks and the final load analysis have their own progress messages.
 
-For an imported part, **Export → Boundary → Intersect with STL** removes material outside the source, including stock in holes and external ribs. Only selected planar mating faces get backing restored. The maps show the design before trimming. Export rechecks the cut shape under the original loads at the design resolution. Review the updated movement and peak stress. Missing contacts, disconnected parts and a failed movement limit block the download. Features smaller than a cell can still be missed.
+For an imported part, **Export → Boundary → Intersect with STL** removes material outside the source, including stock in holes and external ribs. Forma restores backing on the flat faces and curved walls you select. The maps show the design before trimming. Export rechecks the cut shape under the original loads at the design resolution. Review the updated movement and peak stress. Missing contacts, disconnected parts and a failed movement limit block the download. Features smaller than a cell can still be missed.
 
 See the [23-item review](AUDIT.md) for the beam and slicer results and the [checkpoint](CHECKPOINT.md) for remaining work.
 
@@ -165,9 +167,9 @@ See the [23-item review](AUDIT.md) for the beam and slicer results and the [chec
 
 When the study is blocked, look above **Run optimization**. Each suggested change shows the old value and the proposed one. Select a row to edit that setting yourself. **Auto-fix** applies the changes together. **Fix & run** also starts the solver. **Undo fix** restores the previous setup until you make a new edit. If the solver is still running, Undo stops it first.
 
-If a surface splits, the orange rings mark points on two separate shells. With a fixed volume target, you can test more material without changing the loads or supports. Forma tries the lower percentage first. You can accept a connected result or keep your original target. The trial does not establish a minimum volume.
+If a surface splits, the orange rings mark points on two separate shells. With a fixed volume target, you can also test more material after a split or a failed wall check. Forma tries the lower percentage first and keeps your loads, supports and required thickness. You can review a passing design before you accept it, then undo the change. A trial can miss a lighter solution.
 
-For filament printing, check **Wall target** against the line width in your slicer. Forma warns if a manual target is narrower than one line. [Ten slice tests](tests/PRINT-FIT.md) show where thin ribs vanished and how much curved seats changed after export.
+For filament printing, check **Wall target** against the line width in your slicer. Forma warns if a manual target is narrower than one line. [Ten slice tests](tests/PRINT-FIT.md) show where thin ribs vanished and how closely protected bores and seats matched the source STL.
 
 Try the cantilever with **Design goal → Keep a set percentage** and enter 1%. Forma finds the lowest whole percentage that fits the contacts and protected material on this grid. It can also recover a valid earlier force, choose a grid the part fits, adjust a round contact, or replace a missing CSV guide with generated curves.
 

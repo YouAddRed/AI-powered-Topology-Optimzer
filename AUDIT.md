@@ -16,7 +16,7 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 | 8 | Available | The GitHub repository uses forma-topology. The site and product name stay the same. |
 | 9 | Available | Static HTML and a separate plain-text robots.txt ship together. |
 | 10 | Available | Reserve solid and empty regions, pads and bore clearances on the grid. |
-| 11 | Available within limits | Pick planar mating faces on the original STL. Export restores backing inside the source, checks the covered area and solves the cut part. Curved faces have no equivalent guarantee. |
+| 11 | Available within limits | Pick flat faces or connected curved walls on the original STL. Export restores their backing, checks coverage plane by plane and solves the cut part. [Bore and seat measurements](tests/PRINT-FIT.md#protecting-the-curved-walls) cover one fixture. |
 | 12 | Available | Bending-enhanced bricks use nine incompatible modes. See the beam test below. |
 | 13 | Partial | Continuous checks over near-opposite triangle pairs, a measured wall loss in mm, sample rays and three-surface checks. No guarantee for arbitrary geometry, sharp tips or a printed part. |
 | 14 | Available | Pick an axis and angle to cap the search density layer by layer. Check the smoothed result separately. |
@@ -29,6 +29,42 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 | 21 | Available | Optional coarse start followed by full-grid optimization and verification. |
 | 22 | Available | Mass with density, movement, iteration time estimates and early stopping. |
 | 23 | Available | The example and guide explain the metrics and limitations. |
+
+### Fit, material trials and solver memory
+
+A selected flat face used to cover only two triangles on the test bore. **Curved wall** follows shared edges with up to 30° between consecutive normals. Check the highlighted extent, especially around fillets. A wall can include up to 512 planes and 50,000 triangles. Each plane gets backing before intersection with the source. Each must regain its projected contact area to within one part per million before export can proceed. The existing checks for clearance, volume, connectivity, loading and movement still apply. [STL and 3MF measurements](tests/PRINT-FIT.md#protecting-the-curved-walls) compare like-for-like meshes at two pitches and a separate browser study.
+
+The wall repair used to round a triangle on the high X boundary into the first cell of the next row. All three axes now stop at their last valid cell. When detailed inspection detects short spans, the reinforcement step now marks every flagged pair, including the exit face of a short ray. The shortest pair remains in the report. A fixed-budget study that fails a required wall can try up to two larger material targets. In the [24-cell test](tests/wall-trial.py), 40% and 60% failed, then 70% passed the same 6 mm check. Only explicit acceptance changed the target.
+
+The solver now stores block positions as offsets within a row. The largest is 117 doubles. A signed byte can store each offset and a missing-block marker. Full and mirrored solves reuse work vectors while keeping independent displacement histories. During multigrid correction the previous matrix product can serve as scratch space. The switching tests and the [adaptive study](tests/DETAIL-RESULTS.md) cover separate concerns. The new stress-based cell priorities remain experimental because neither improved all six cases.
+
+Five additional 80³ traces of `3080193` peaked between 1,450.6 and 1,457.1 MiB in the search. They did not reproduce the 1,916 MiB outlier. One trace had a 669 s gap in its samples. We excluded all diagnostic runs from the timing comparison.
+
+The [five uninstrumented pairs](tests/WORKSPACE-RESULTS.json) used fresh Chrome processes with alternating order, a 144 mm cube, 80³ cells, one load, a cubic B-spline, ten iterations and a 40% target. We compared `3080193` with the packed solver and progress changes before the curved-wall work. All ten runs matched on movement, residual, volume fraction, triangle count and SHA-256 of the downloaded STL.
+
+| 80³ measurement | Previous | New |
+| --- | ---: | ---: |
+| Median peak private memory | 1,451.0 MiB | 1,384.4 MiB |
+| Largest observed peak | 1,463.8 MiB | 1,389.2 MiB |
+| Median solve | 67.23 s | 61.92 s |
+| Range | 62.45–70.03 s | 60.44–71.67 s |
+
+Median peak memory fell 4.6%. The 7.9% difference in median solve time needs a repeat on a quiet machine. Other tasks shared this host. In particular, one new solve took longer than any previous solve in this batch. The assembled release also matched all baseline fields in a separate 80³ trace, which peaked at 1,408.5 MiB during assembly. We kept the production cell budget and the 0.1% design comparison band.
+
+#### Offline 96-cell studies
+
+Both Chrome studies reopened the setup, ran ten iterations, scrubbed the replay and exported one STL. The cube took 102.41 s and peaked at 2,148.1 MiB during design validation. It used 884,736 cells and produced 1,539,140 triangles. The imported bracket took 43.25 s, peaked at 775.3 MiB, used 124,416 active cells and produced 668,144 triangles. These are single runs. Other tests overlapped the bracket run.
+
+We also ran [the original parts](tests/stock-grid.cjs) with a 200 N load over the same 12 mm square. The reference is the same solver at 128 cells. All grids resolved the measured 40 mm features.
+
+| Cells across longest side | Bracket movement | Difference from reference | Bore movement | Difference from reference |
+| ---: | ---: | ---: | ---: | ---: |
+| 84 | 0.00894898 mm | 1.227% | 0.00207138 mm | 0.170% |
+| 88 | 0.00881314 mm | 0.309% | 0.00206239 mm | 0.265% |
+| 96 | 0.00882104 mm | 0.220% | 0.00206412 mm | 0.181% |
+| 128 | 0.00884047 mm | Reference | 0.00206787 mm | Reference |
+
+The bracket moved closer to the reference at 96 cells. The bore was still slightly closer at 84. A higher limit needs more memory and does not guarantee better agreement on every mesh.
 
 ### Fine-grid follow-up
 

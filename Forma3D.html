@@ -484,7 +484,20 @@ details[open] summary svg:last-child {
   padding: 14px 21px;
   border-top: 1px solid var(--line);
 }
-#eta { margin:0 0 8px }
+#eta {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  translate: -50% 0;
+  text-align: center;
+  color: #354b6d;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  width: max-content;
+  max-width: min(300px, calc(100% - 20px));
+  pointer-events: none;
+}
+#viewport:has(#eta:not([hidden])) :is(#hint, #cells) { display: none }
 #fixPanel {
   --fix-color:#924111;
   display:grid;
@@ -947,6 +960,14 @@ i + i {
   vertical-align: middle;
   margin: 0 5px;
 }
+#heat { text-align: center }
+#heatReadout {
+  font-size: 1.08em;
+  margin-top: 4px;
+  font-weight: 600;
+  color: #203959;
+  font-variant-numeric: tabular-nums;
+}
 #heat b { font-weight: 600 }
 #heat small {
   display: block;
@@ -971,6 +992,8 @@ i + i {
   bottom: 0;
   background: var(--accent);
   height: 3px;
+}
+body:has(#run.running) #progress {
   transition: width 0.16s;
   pointer-events: none;
 }
@@ -1681,9 +1704,7 @@ button:enabled:active { transform: translateY(1px) }
   bottom: 10px;
   left: 50%;
 }
-@media (min-width: 681px) {
-  #viewport:has(#heat:not([hidden])) #comparisonCaption { bottom: 50px }
-}
+#viewport:has(#heat:not([hidden])) #comparisonCaption { display:none }
 #study input:invalid {
   outline: 1px solid #bb4222;
 }
@@ -1730,7 +1751,7 @@ button:enabled:active { transform: translateY(1px) }
   #replay { font-size: 12px }
   #playback { bottom: 8px; padding: 6px 8px; gap: 8px }
   #heat b { font-size: 10px }
-  #heat small { max-width: 158px; white-space: normal; margin-top: 2px }
+  #heat small { margin-top: 2px }
   #viewport:has(#heat:not([hidden])) .tools { bottom: 62px }
   #results .resultHead h2 { font-size: 15px }
   #report { gap: 4px; font-size: 12px }
@@ -1778,19 +1799,12 @@ button:enabled:active { transform: translateY(1px) }
   .tools {
     bottom: 52px;
   }
-  #heat {
+  #heat, #comparison:not([hidden]) ~ #heat {
     bottom: 5px;
-    left: 28%;
+    left: 50%;
     font-size: 11px;
   }
-  #comparison:not([hidden]) ~ #heat {
-    left: auto;
-    right: 14px;
-    transform: none;
-    text-align: center;
-  }
-  #heat b { font-weight: 600 }
-#heat small { font-size: 11px }
+  #heat small { font-size: 11px }
   #metrics > div > span,
   #metrics small {
     font-size: 11px;
@@ -2233,7 +2247,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
               <div class="more">
                 <div id="matingPanel" hidden>
                   <h3>Mating faces</h3>
-                  <p class="note">Pick a flat STL face to keep its outline and the material behind it. Click again to remove it.</p>
+                  <label class="row">Surface<select id="matingKind">
+                    <option value="flat">Flat face</option>
+                    <option value="curve">Curved wall</option>
+                  </select></label>
+                  <p class="note" id="matingHelp">Pick a flat face to keep its outline. Click it again to remove it.</p>
                   <label class="row">Backing (mm)<input id="backingDepth" type="number" step="any" min="0.01" placeholder="Wall target" /></label>
                   <button type="button" id="pickMating" aria-pressed="false">Pick mating faces</button>
                   <div id="matingList"></div>
@@ -2480,7 +2498,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
               <button id="undoFix" hidden>Undo fix</button>
             </div>
           </section>
-          <p id="eta" class="note" hidden></p>
           <button id="run">
             <span class="play"></span><span id="runLabel">Run optimization</span>
           </button>
@@ -2586,8 +2603,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             </div>
             <button id="skip" title="Show the selected design">Skip</button>
           </div>
-          <div id="heat" hidden>0 <span></span> <b id="heatMax"></b><small id="heatLabel"></small></div>
+          <div id="heat" hidden>
+            0 <span></span> <b id="heatMax"></b>
+            <small id="heatLabel"></small>
+            <div id="heatReadout"></div>
+          </div>
           <div id="notice" role="alert" hidden></div>
+          <div id="eta" hidden></div>
           <div id="progress"></div>
         </div>
         <section id="results">
@@ -2929,7 +2951,7 @@ function addBacking({Manifold,Mesh64},mesh,{triangles,normal,depthMM},joints,sol
   })))
 }
 
-function checkInterface(CrossSection,mesh,output,{triangle,triangles,areaMM2,depthMM},tolerance){
+function checkInterface(CrossSection,mesh,output,{triangle,triangles,areaMM2},tolerance){
   const seed=sourceTriangle(mesh,triangle)
   const {axis,normal}=seed
   const i=(axis+1)%3,j=(axis+2)%3
@@ -2948,7 +2970,7 @@ function checkInterface(CrossSection,mesh,output,{triangle,triangles,areaMM2,dep
     const keptMM2=overlap.area()/Math.abs(normal[axis])
     if(!(Math.abs(keptMM2-areaMM2)<=areaMM2*1e-6))
       throw Error('A mating face lost contact area. Check the source STL and backing depth.')
-    return {areaMM2,keptMM2,depthMM}
+    return keptMM2
   } finally {
     overlap?.delete()
     contact?.delete()
@@ -2970,7 +2992,8 @@ async function clipToSource(mesh,stl,plan){
     part=new Manifold(design)
     if(plan?.patches.length){
       const joints=new Map()
-      for(const patch of plan.patches) addBacking(lib,original,patch,joints,backing)
+      for(const patch of plan.patches) for(const face of patch.facets ?? [patch])
+        addBacking(lib,original,{...face,depthMM:patch.depthMM},joints,backing)
       combined=Manifold.union([part,...backing])
     }
     cut=(combined || part).intersect(body)
@@ -2983,7 +3006,12 @@ async function clipToSource(mesh,stl,plan){
     validateMesh(clipped)
     if(combined){
       const tolerance=xyz.reduce((s,v)=>Math.max(s,v),0)*2e-7
-      clipped.interfaces=plan.patches.map(p=>checkInterface(lib.CrossSection,original,clipped,p,tolerance))
+      clipped.interfaces=plan.patches.map(p=>{
+        let keptMM2=0
+        for(const face of p.facets ?? [p])
+          keptMM2+=checkInterface(lib.CrossSection,original,clipped,face,tolerance)
+        return {areaMM2:p.areaMM2,keptMM2,depthMM:p.depthMM}
+      })
     }
     return clipped
   } finally {
@@ -3767,12 +3795,15 @@ function blockWorkspace(nodes,blocks) {
 }
 
 class BlockSolver {
-  constructor(count,normal=null,workspace=null) {
+  constructor(count,normal=null,workspace=null,owner=null) {
     this.normal=normal
     this.workspace=workspace
-    const vector=()=>new Float64Array(3*count)
-    this.inv=vector()
-    this.tmp=[vector(),vector(),workspace?.p ?? vector(),workspace?.Ap ?? vector()]
+    // Full and mirrored solves alternate. Assembly resets inv and each
+    // solve overwrites its scratch vectors before reading them.
+    const vector=buffer=>buffer?.subarray(0,3*count) ?? new Float64Array(3*count)
+    this.inv=vector(owner?.inv)
+    this.tmp=[vector(owner?.tmp[0]),vector(owner?.tmp[1]),
+      workspace?.p ?? vector(owner?.tmp[2]),workspace?.Ap ?? vector(owner?.tmp[3])]
   }
 
   setMatrix(layout,values) {
@@ -3818,8 +3849,10 @@ class BlockSolver {
     let rz=0,rr=0,steps=0
     for(let i=0;i<f.length;i++){
       r[i]=f[i]-Ap[i]
-      z[i]=p[i]=inv[i]*r[i]
-      rz+=r[i]*z[i]
+      if(!cycle) {
+        z[i]=p[i]=inv[i]*r[i]
+        rz+=r[i]*z[i]
+      }
       rr+=r[i]*r[i]
     }
     if(cycle && rr>norm*tol*tol) {
@@ -3842,16 +3875,20 @@ class BlockSolver {
         u[i]+=alpha*p[i]
         r[i]-=alpha*Ap[i]
         rr+=r[i]*r[i]
-        z[i]=inv[i]*r[i]
-        next+=r[i]*z[i]
+        if(!cycle) {
+          z[i]=inv[i]*r[i]
+          next+=r[i]*z[i]
+        }
       }
-      if(cycle && rr>norm*tol*tol) {
-        cycle.apply(r,z)
-        next=dot(r,z)
+      if(rr>norm*tol*tol) {
+        if(cycle) {
+          cycle.apply(r,z)
+          next=dot(r,z)
+        }
+        const beta=next/rz
+        for(let i=0;i<f.length;i++) p[i]=z[i]+beta*p[i]
+        rz=next
       }
-      const beta=next/rz
-      for(let i=0;i<f.length;i++) p[i]=z[i]+beta*p[i]
-      rz=next
       steps++
       if(onStep && steps%100===0) onStep(steps)
     }
@@ -3978,13 +4015,13 @@ class GridFields {
 // half steps. An odd final interval uses a parent just outside the box, so
 // P still reproduces translations and rotations without stretching a cell.
 class ElasticityMultigrid {
-  constructor(nx,ny,nz,fine=true,shared) {
+  constructor(nx,ny,nz,fine=true,shared,work) {
     const sy=nx+1,sz=sy*(ny+1),nodes=sz*(nz+1)
     const scratch=(buffer,length=3*nodes)=>buffer && buffer.length>=length ?
       buffer.subarray(0,length) : new Float64Array(length)
-    this.inv=scratch(shared?.inv)
     if(fine) this.start=scratch(shared?.start)
     else {
+      this.inv=scratch(shared?.inv)
       this.b=scratch(shared?.b)
       this.x=scratch(shared?.x)
       // PᵀAP has the same 27-point stencil. Index its upper blocks by
@@ -4010,11 +4047,11 @@ class ElasticityMultigrid {
     }
     if(nodes<=125) {
       this.width=3*(2+sy+sz)
-      this.factor=new Float64Array(3*nodes*this.width)
+      this.factor=scratch(shared?.factor,3*nodes*this.width)
       this.levels=1
       return
     }
-    this.work=scratch(shared?.work)
+    this.work=work ?? scratch(shared?.work)
     const cx=Math.ceil(nx/2),cy=Math.ceil(ny/2),cz=Math.ceil(nz/2)
     this.coarse=new ElasticityMultigrid(cx,cy,cz,false,shared?.coarse)
     this.levels=1+this.coarse.levels
@@ -4035,8 +4072,12 @@ class ElasticityMultigrid {
     this.layout=layout
     this.values=values
     this.normal=normal
-    this.inv.set(inv)
-    if(normal) for(const i of normal) this.inv[i]=0
+    this.inv=inv
+    if(normal) {
+      this.inv=this.masked ??= new Float64Array(inv.length)
+      this.inv.set(inv)
+      for(const i of normal) this.inv[i]=0
+    }
     return this.project()
   }
 
@@ -4226,41 +4267,45 @@ class Elasticity extends BlockSolver {
     const slots=new Int32Array(64)
     for(let a=0;a<8;a++) for(let b=a;b<8;b++)
       slots[a*8+b]=offsets.indexOf(shifts[b]-shifts[a])
-    const neighbors=new Int32Array(count*14).fill(-1)
+    // A row has at most 14 blocks. Store the offset within the row
+    // (0..117 doubles) in one byte, reserving -1 for missing blocks.
+    const neighbors=new Int8Array(count*14).fill(-1)
     for(let e=0;e<active.length;e++) if(active[e]) {
       for(let a=0;a<8;a++) {
         const i=elements[8*e+a]
         if(i<0) continue
         for(let b=a;b<8;b++) {
           const j=elements[8*e+b]
-          if(j>=0) neighbors[14*(i/3)+slots[8*a+b]]=j
+          if(j>=0) neighbors[14*(i/3)+slots[8*a+b]]=0
         }
       }
     }
     const rows=new Int32Array(count+1)
     let total=0
-    for(let i=0;i<neighbors.length;i++) {
-      if(i%14===0) rows[i/14]=total
-      if(neighbors[i]>=0) total++
+    for(let i=0;i<count;i++) {
+      rows[i]=total
+      for(let s=0;s<14;s++) if(neighbors[14*i+s]>=0) total++
     }
     rows[count]=total
     const columns=new Int32Array(total)
     total=0
-    for(let i=0;i<neighbors.length;i++) if(neighbors[i]>=0){
-      columns[total]=neighbors[i]
-      neighbors[i]=9*total++
+    for(let i=0;i<count;i++) for(let s=0;s<14;s++) if(neighbors[14*i+s]>=0) {
+      neighbors[14*i+s]=9*(total-rows[i])
+      columns[total++]=3*(i+offsets[s])
     }
     if(owner && (count+1>owner.full.rows.length || total>owner.full.columns.length))
       throw Error('The mirrored grid exceeds the full solver workspace.')
     const workspace=owner ? owner.workspace?.view(count,total) : blockWorkspace(count,total)
-    super(count,normal,workspace)
+    super(count,normal,workspace,owner)
     this.cells=cells
     this.slots=slots
     this.full={rows,columns}
     this.indexBuffer=workspace?.layout
+    this.indices=owner?.indices ?? {nodes:count,blocks:total}
     this.block=neighbors
     this.values=workspace?.values ?? owner?.values.subarray(0,9*total) ?? new Float64Array(9*total)
-    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz,true,owner?.gridCycle)
+    // Ap is dead between the residual update and the next multiply.
+    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz,true,owner?.gridCycle,this.tmp[3])
   }
 
   solve(f,u,tol,limit,onStep) {
@@ -4284,7 +4329,14 @@ class Elasticity extends BlockSolver {
   // Pack the occupied blocks in place. Assembly always starts from the full grid layout.
   compact() {
     const {rows,columns}=this.full, K=this.values
-    const layout=this.indexBuffer ??= {rows:new Int32Array(rows.length),columns:new Int32Array(columns.length)}
+    if(!this.indexBuffer) {
+      // Lazily reserve one compact layout for both JavaScript solves.
+      const store=this.indices
+      store.rows ??= new Int32Array(store.nodes+1)
+      store.columns ??= new Int32Array(store.blocks)
+      this.indexBuffer={rows:store.rows.subarray(0,rows.length),columns:store.columns.subarray(0,columns.length)}
+    }
+    const layout=this.indexBuffer
     let next=0
     for(let i=0;i<rows.length-1;i++) {
       for(let j=rows[i];j<rows[i+1];j++) {
@@ -4303,7 +4355,7 @@ class Elasticity extends BlockSolver {
 
   assemble(stiffness) {
     const {elements,local}=this.cells
-    const {block,slots,values:K}=this
+    const {block,slots,values:K,full:{rows}}=this
     K.fill(0)
     for(let e=0;e<stiffness.length;e++) {
       const scale=stiffness[e]
@@ -4311,9 +4363,11 @@ class Elasticity extends BlockSolver {
       for(let a=0;a<8;a++){
         const i=elements[e*8+a]
         if(i<0) continue
+        const base=9*rows[i/3]
         for(let b=a;b<8;b++){
-          const k=block[14*(i/3)+slots[8*a+b]]
-          if(k<0) continue
+          const offset=block[14*(i/3)+slots[8*a+b]]
+          if(offset<0) continue
+          const k=base+offset
           for(let p=0;p<3;p++){
             const u=k+3*p,v=72*a+3*b+24*p
             K[u]+=scale*local[v]
@@ -4823,7 +4877,7 @@ function missingSTLFace(p,id,boundary) {
   return face
 }
 
-function checkSTLEdges(p,inspect=false) {
+function stlAdjacency(p,inspect=false) {
   const n=p.length/3
   const order=new Uint32Array(n)
   for(let i=0;i<n;i++) order[i]=i
@@ -4835,7 +4889,6 @@ function checkSTLEdges(p,inspect=false) {
     if(i && compare(order[i-1],order[i])) vertex++
     id[order[i]]=vertex
   }
-  const faces=components(n/3)
   const edges=new Float64Array(n), next=new Int32Array(n)
   for(let i=0;i<n;i++){
     const a=id[i],b=id[i%3===2?i-2:i+1]
@@ -4871,6 +4924,12 @@ function checkSTLEdges(p,inspect=false) {
     const flips=windingRepairs(p,next,id)
     if(flips.length) throw Object.assign(Error('The STL has reversed triangles. You can correct their orientation without moving any vertices.'),{bad:flips,canOrient:true})
   }
+  return {order,id,next,vertex}
+}
+
+function checkSTLEdges(p,inspect=false) {
+  const n=p.length/3,faces=components(n/3)
+  const {order,id,next,vertex}=stlAdjacency(p,inspect)
   for(let i=0;i<n;i+=2) {
     const a=order[i],b=order[i+1]
     next[a]=nextCorner(b)
@@ -5069,6 +5128,43 @@ function planarPatch(mesh,triangle,tolerance){
   return {triangle,triangles,areaMM2,normal:seed.normal,face:seed.face}
 }
 
+// Original STL corners stay in triangle order even when a shell is flipped.
+// Reuse the exact edge pairing from import. Never jump a gap or a point contact.
+const wallNeighbors=new WeakMap()
+function curvedPatch(mesh,triangle,tolerance){
+  if(!wallNeighbors.has(mesh)) wallNeighbors.set(mesh,stlAdjacency(mesh.positions).next)
+  const next=wallNeighbors.get(mesh),limit=Math.cos(Math.PI/6)-1e-7
+  const facets=[],seen=new Set(),pending=new Set([triangle])
+  let areaMM2=0
+  for(const start of pending){
+    if(seen.has(start)) continue
+    if(facets.length>=512) throw Error('This wall spans over 512 planes. Simplify the STL or pick a flat face.')
+    const seed=sourceTriangle(mesh,start)
+    const facet={triangle:start,triangles:[start],normal:seed.normal,areaMM2:0}
+    seen.add(start)
+    for(const id of facet.triangles){
+      const tri=sourceTriangle(mesh,id)
+      facet.areaMM2+=tri.areaMM2
+      for(let k=0;k<3;k++){
+        const other=Math.floor(next[3*id+k]/3)
+        if(seen.has(other)) continue
+        const {a,b,c,normal}=sourceTriangle(mesh,other)
+        if(tri.normal.reduce((s,n,d)=>s+n*normal[d],0)<limit) continue
+        if(normal.every((n,d)=>Math.abs(n-seed.normal[d])<1e-5) &&
+           [a,b,c].every(p=>Math.abs(planeGap(seed,p))<=tolerance)){
+          seen.add(other)
+          if(seen.size>50000) throw Error('Too many wall triangles. Simplify the STL first.')
+          facet.triangles.push(other)
+        } else pending.add(other)
+      }
+    }
+    facets.push(facet)
+    areaMM2+=facet.areaMM2
+  }
+  if(facets.length<2) throw Error('Pick a curved wall with turns up to 30° or switch to Flat face.')
+  return {triangle,triangles:[...seen],curved:true,facets,areaMM2}
+}
+
 function pinBacking({nx,ny,nz,active,pitch},mask,{a,b,c},normal,depthMM){
   // A center-sampled grid can miss the first half cell of a thin backing.
   const step=normal.map(v=>-v*Math.max(depthMM,pitch/2))
@@ -5117,18 +5213,19 @@ function interfacePlan(mesh,grid,selections){
   const diagonal=Math.hypot(...max), claimed=new Set()
   let checks=0
   for(const selection of selections){
-    const {triangle,depthMM}=selection || {}
+    const {triangle,depthMM,curved=false}=selection || {}
+    if(typeof curved!=='boolean') throw Error('Choose a flat face or curved wall.')
     if(!Number.isInteger(triangle) || triangle<0 || triangle>=mesh.indices.length/3)
       throw Error('Select a triangle on the imported STL.')
     if(!Number.isFinite(depthMM) || depthMM<=0 || depthMM>diagonal)
       throw Error('Mating depth must be positive and no larger than the part diagonal.')
     if(claimed.has(triangle)) throw Error('This mating face is already selected.')
-    const patch=planarPatch(mesh,triangle,diagonal*1e-7)
+    const patch=(curved ? curvedPatch : planarPatch)(mesh,triangle,diagonal*1e-7)
     let hit=false
-    for(const id of patch.triangles){
+    for(const facet of patch.facets ?? [patch]) for(const id of facet.triangles){
       if(claimed.has(id)) throw Error('Mating faces overlap. Choose separate faces.')
       claimed.add(id)
-      const cells=pinBacking(grid,mask,sourceTriangle(mesh,id),patch.normal,depthMM)
+      const cells=pinBacking(grid,mask,sourceTriangle(mesh,id),facet.normal,depthMM)
       checks+=cells.tested
       if(checks>32000000) throw Error('Too many mating cells to test. Simplify the STL or use a coarser grid.')
       if(cells.hit) hit=true
@@ -5801,7 +5898,7 @@ function reserveRegions(grid,keep,regions) {
 
 // Run on the validated, indexed export surface. The same tree culls face pairs
 // for self-intersection, short inward rays and optional opposing face spans.
-function inspectExport({positions:p,indices:f},wall,spans=false) {
+function inspectExport({positions:p,indices:f},wall,spans=false,marks) {
   const count=f.length/3, order=new Uint32Array(count)
   const center=new Float64Array(f.length), normal=new Float64Array(f.length)
   const low=new Float64Array(f.length), high=new Float64Array(f.length)
@@ -5968,6 +6065,7 @@ function inspectExport({positions:p,indices:f},wall,spans=false) {
     report.pairs++
     if(distance>=wall-tolerance) return
     report.thin++
+    if(marks) marks[i/3]=marks[j/3]=3
     if(report.minimum===null || distance<report.minimum) {
       report.minimum=distance
       report.faces[0]=i/3
@@ -5991,7 +6089,7 @@ function inspectExport({positions:p,indices:f},wall,spans=false) {
 
   // Use the first exit, including oblique hits that block a ray from
   // continuing across a gap to a different wall.
-  let nearest,alignment
+  let nearest,alignment,exitFace
   function intersectRayTriangle(i,j) {
     if(i===j) return
     const x=-normal[i],y=-normal[i+1],z=-normal[i+2]
@@ -6011,6 +6109,7 @@ function inspectExport({positions:p,indices:f},wall,spans=false) {
     if(v < -1e-9 || u+v > 1+1e-9) return
     const distance=(cx*qx+cy*qy+cz*qz)/det
     if(distance>epsilon && distance<=nearest+epsilon) {
+      if(distance<nearest-epsilon || cosine>alignment) exitFace=j/3
       alignment=distance<nearest-epsilon ? cosine : Math.max(alignment,cosine)
       nearest=Math.min(nearest,distance)
     }
@@ -6043,6 +6142,7 @@ function inspectExport({positions:p,indices:f},wall,spans=false) {
     probe(i,root)
     if(alignment>=.9 && nearest<wall*(1-1e-6)) {
       thin++
+      if(marks) marks[i/3]=marks[exitFace]=3
       minimum=Math.min(minimum,nearest)
     }
   }
@@ -6810,16 +6910,17 @@ function supportTrial(m,density,direction,angle) {
 }
 
 function wallReinforcement(m,mesh,walls,{rows,neighbors,shift,weights,sums}) {
-  const {indices,positions}=mesh, {nx,ny,pitch}=m
+  const {indices,positions}=mesh, {nx,ny,nz,pitch}=m
   const marks=new Uint8Array(indices.length/3)
-  wallCheck(mesh,walls.wall,marks)
-  if(walls.spans) for(const face of walls.spans.faces) marks[face]=3
+  // The detailed scan runs only when the first wall samples passed.
+  if(walls.spans) inspectExport(mesh,walls.wall,true,marks)
+  else wallCheck(mesh,walls.wall,marks)
   // Mark both sides of a short crossing, then spread its influence across the local filter.
   const thin=new Uint8Array(m.active.length)
   for(let t=0;t<marks.length;t++) if(marks[t]){
     const a=indices[3*t]*3,b=indices[3*t+1]*3,c=indices[3*t+2]*3
-    const coord=d=>Math.floor((positions[a+d]+positions[b+d]+positions[c+d])/(3*pitch))
-    thin[coord(0)+nx*(coord(1)+ny*coord(2))]=1
+    const coord=(d,n)=>clamp(Math.floor((positions[a+d]+positions[b+d]+positions[c+d])/(3*pitch)),0,n-1)
+    thin[coord(0,nx)+nx*(coord(1,ny)+ny*coord(2,nz))]=1
   }
   const weight=new Float32Array(thin.length)
   for(let i=0;i<weight.length;i++) {
@@ -7731,12 +7832,14 @@ function refinementPlan(model,grid,cells,progress) {
 'use strict'
 
 function fieldSummary(fields) {
-  const peak=values=>values.reduce((a,b)=>Math.max(a,b),0)
-  return {
-    energyNmm:fields.energy.reduce((a,b)=>a+b,0),
-    maxVonMisesMPa:peak(fields.stress),
-    maxAbsolutePrincipalMicrostrain:peak(fields.strain)
+  const {energy,stress,strain}=fields
+  let energyNmm=0,maxVonMisesMPa=0,maxAbsolutePrincipalMicrostrain=0
+  for(let i=0;i<energy.length;i++) {
+    energyNmm+=energy[i]
+    maxVonMisesMPa=Math.max(maxVonMisesMPa,stress[i])
+    maxAbsolutePrincipalMicrostrain=Math.max(maxAbsolutePrincipalMicrostrain,strain[i])
   }
+  return {energyNmm,maxVonMisesMPa,maxAbsolutePrincipalMicrostrain}
 }
 
 function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') {
@@ -7980,10 +8083,20 @@ function vertexNormals({ positions: p, indices: f, voxels, flat, transient }) {
   return normals
 }
 
+// Solved maps and their masks are immutable. Reopening a view should not
+// sort the same cells again or keep a discarded study alive.
+const colorLimits = new WeakMap()
 function fieldLimit(field, active) {
   if (!field) return 0
-  const values = field.filter((_, i) => active[i]).sort()
-  return values[Math.floor(values.length * 0.995)] || values.at(-1)
+  const prior = colorLimits.get(field)
+  if (prior && prior.active === active) return prior.limit
+  const buffer = field instanceof Float32Array ? new Float32Array(field.length) : new Float64Array(field.length)
+  let n = 0
+  for (let i = 0; i < field.length; i++) if (active[i]) buffer[n++] = field[i]
+  const values = buffer.subarray(0, n).sort()
+  const limit = values[Math.floor(n * 0.995)] || values.at(-1) || 0
+  colorLimits.set(field, { active, limit })
+  return limit
 }
 
 function fieldColors({ nx, ny, nz, pitch }, p, values, max, fill) {
@@ -9192,10 +9305,21 @@ function matingIndex(triangle) {
   return grid?.interfaces?.patches.findIndex(p=>p.triangles.includes(triangle)) ?? -1
 }
 
+function selectingWall() {
+  return $('matingKind').value === 'curve'
+}
+
+function matingHelp() {
+  $('matingHelp').textContent = selectingWall()
+    ? 'Click inside a bore or seat. The selection follows turns up to 30°. Check the green area and click again to remove it.'
+    : 'Pick a flat face to keep its outline. Click it again to remove it.'
+  if (view.tool === 'mating') matingHint()
+}
+
 function matingHint(point) {
   const index = matingIndex(point?.sourceHit?.triangle)
   $('pickHint').textContent = index>=0 ? 'Remove mating face ' + (index+1) :
-    'Pick a flat face · Drag to rotate · ' + matingFaces.length + ' kept'
+    (selectingWall() ? 'Pick a curved wall' : 'Pick a flat face') + ' · Drag to rotate · ' + matingFaces.length + ' kept'
 }
 
 function setMating(next) {
@@ -9226,19 +9350,22 @@ function pickMating(point) {
   const input = $('backingDepth')
   if (!input.reportValidity()) return
   const depthMM = input.value ? input.valueAsNumber : wallTarget(config.build)
-  setMating([...matingFaces,{triangle,depthMM}])
+  const next = {triangle,depthMM}
+  if (selectingWall()) next.curved = true
+  setMating([...matingFaces,next])
 }
 
 function showMating() {
   const custom = $('preset').value==='custom'
   $('matingPanel').hidden = !custom
+  if (custom) matingHelp()
   $('pickMating').disabled = !model
   $('backingDepth').disabled = !custom
   $('matingList').replaceChildren(...matingFaces.map(({depthMM},i)=>{
     const button = document.createElement('button')
     const patch = grid?.interfaces?.patches[i]
     button.type = 'button'
-    const name = 'Face ' + (i+1) + (patch ? ' · ' + pretty(patch.areaMM2) + ' mm²' : '')
+    const name = (patch?.curved ? 'Wall ' : 'Face ') + (i+1) + (patch ? ' · ' + pretty(patch.areaMM2) + ' mm²' : '')
     button.setAttribute('aria-label','Remove mating face ' + (i+1))
     button.textContent = name + ' · ' + precision(depthMM) + ' mm'
     const action = document.createElement('span')
@@ -9253,7 +9380,7 @@ function showMating() {
 
 function matingReport() {
   if (!model.interfaces) return ''
-  const rows = model.interfaces.patches.map((p,i)=>'<li>Face ' + (i+1) + ' · ' +
+  const rows = model.interfaces.patches.map((p,i)=>'<li>' + (p.curved ? 'Wall ' : 'Face ') + (i+1) + ' · ' +
     pretty(p.areaMM2) + ' mm² · ' + precision(p.depthMM) + ' mm backing</li>')
   return '<h3>Mating faces</h3><ul>' + rows.join('') +
     '</ul><p>The maps show the grid design. Open Export to check the restored surfaces and their movement.</p>'
@@ -10241,6 +10368,8 @@ function solveFix(error,recovery) {
     view.draw()
     options.title=recovery.gap.shells+' separate shells'
     reason='The orange rings mark two shells in the '+recovery.gap.curve+' design.'
+  }
+  if (walls || recovery.gap) {
     const current=Number($('fraction').value), max=model.maxPercent ?? 80
     if (config.goal==='volume' && current<max) {
       const first=Math.ceil((current+max)/2)
@@ -10252,7 +10381,7 @@ function solveFix(error,recovery) {
   if (config.goal==='volume') {
     const values={goal:'efficient'}
     if (config.ribs) values.extraVolume=0
-    return previewFix(values,loads,reason+' Search several material amounts instead of keeping '+$('fraction').value+'%.',options)
+    return previewFix(values,loads,reason+' Auto-fix will search a range of material amounts.',options)
   }
   if (walls && recovery.nextWallMM) return previewFix({wall:recovery.nextWallMM},loads,
     'This lowers the required thickness. A tested mesh passed a new scan at this value. Only accept if your process allows it.',
@@ -10319,9 +10448,9 @@ function applyFix(run) {
 const $ = (id) => document.getElementById(id)
 const view = new Viewer($('scene'), $('original'), $('vectors'))
 const layers = {
-  energy: { name: 'Strain energy per cell', unit: 'N·mm' },
-  stress: { name: 'von Mises stress', unit: 'MPa' },
-  strain: { name: 'Principal strain magnitude', unit: 'µε' },
+  energy: { name: 'Strain energy per cell', unit: 'N·mm', key: 'energyNmm' },
+  stress: { name: 'von Mises stress', unit: 'MPa', key: 'maxVonMisesMPa' },
+  strain: { name: 'Principal strain magnitude', unit: 'µε', key: 'maxAbsolutePrincipalMicrostrain' },
 }
 const modes = ['solid', ...Object.keys(layers), 'domain', 'compare']
 const presets = {
@@ -10454,6 +10583,7 @@ function fields(c) {
   regions = []
   matingFaces = structuredClone(c.interfaces || [])
   $('backingDepth').value = ''
+  $('matingKind').value = 'flat'
   $('goal').value = 'efficient'
   $('limit').value = ''
   goalFields()
@@ -11005,7 +11135,12 @@ function setMode(id, compare = false) {
     const after = result.fields[id], before = result.originalFields?.[id]
     const limit = Math.max(fieldLimit(after, result.fill), fieldLimit(before, grid.active))
     map = { after, before, beforeFill:grid.active, limit: limit || 1, fill: id === 'energy' ? null : result.fill }
-    $('heatLabel').textContent = layer.name
+    const measure = fields => precision(fieldSummary(fields)[layer.key])
+    const pair = compare && before
+    const value = id === 'energy' ? 'Total' : 'Peak'
+    $('heatLabel').textContent = layer.name + (pair ? ' · shared scale' : '')
+    $('heatReadout').textContent = value + ' · ' + (pair ? 'Original ' + measure(result.originalFields) +
+      ' → Optimized ' : '') + measure(result.fields) + ' ' + layer.unit
     $('heatMax').textContent = (limit ? '≥ ' + precision(limit) : '0') + ' ' + layer.unit
   }
   let original = compare ? originalMesh() : null
@@ -11362,6 +11497,10 @@ function loadPreset(name, sample = false) {
 }
 $('study').oninput = (e) => {
   if (e.target.id === 'backingDepth') return
+  if (e.target.id === 'matingKind') {
+    matingHelp()
+    return
+  }
   resetFix()
   if (player) setMode('solid')
   const id = e.target.id
@@ -11455,7 +11594,40 @@ $('loadSetup').onclick = () => {
 }
 $('restore').onclick = () => loadPreset('beam', true)
 
+// The bar tracks milestones. Only like-for-like completed work informs a time estimate.
+function studyProgress() {
+  const started = performance.now()
+  let phase, first, since, estimate, width = 0
+  const duration = seconds => seconds >= 60 ? Math.ceil(seconds / 60) + ' min' : seconds + ' s'
+  const refresh = () => {
+    const now = performance.now()
+    const left = Math.ceil((estimate - now) / 1000)
+    const elapsed = Math.floor((now - started) / 1000)
+    const label = (elapsed < 60 ? elapsed + ' s' : Math.floor(elapsed / 60) + ' min ' + elapsed % 60 + ' s') +
+      ' elapsed' + (left >= 2 ? ' · About ' + duration(left) + ' of ' + phase + ' left' : '')
+    $('eta').hidden = elapsed < 1
+    if ($('eta').textContent !== label) $('eta').textContent = label
+  }
+  const clock = setInterval(refresh, 1000)
+  refresh()
+  function advance(percent, name, index, count) {
+    const now = performance.now()
+    if (phase !== name) {
+      phase = name
+      first = index
+      since = now
+    }
+    const completed = index - first
+    estimate = completed >= 2 && index < count ? now + (now - since) * (count - index) / completed : 0
+    width = Math.max(width, percent)
+    $('progress').style.width = width + '%'
+    refresh()
+  }
+  return { advance, clock }
+}
+
 function finish(solved, error, recovery) {
+  clearInterval(worker?.clock)
   worker?.terminate()
   worker = null
   busy(false)
@@ -11495,69 +11667,68 @@ function runStudy(trials) {
   if (innerWidth <= 860) $('viewport').scrollIntoView({ block: 'start' })
   const percent=trials?.[0]
   $('state').textContent = percent ? 'Testing '+percent+'% material' : 'Setting up the grid'
-  let started = performance.now(), coarseSteps = 0
-  worker.onmessage = ({ data: p }) => {
+  const job = worker
+  const { advance, clock } = studyProgress()
+  job.clock = clock
+  job.onmessage = ({ data: p }) => {
+    if (job !== worker) return
     if (p.stage === 'restart') {
       iterationHistory = []
-      coarseSteps = 0
+      advance(0)
       $('state').textContent = 'Restarting on the full grid. ' + p.reason
-      started = performance.now()
     }
-    if (p.stage!=='density' && p.stage!=='equilibrium') $('eta').hidden = true
     if (p.stage === 'equilibrium') {
       $('state').textContent = p.phase + ' · case ' + p.load + ' · step ' + p.steps
     }
     if (p.stage === 'density') {
       iterationHistory.push(p.compliance)
-      if (p.coarse) {
-        coarseSteps = p.iter
-        started = performance.now()
-      }
-      const steps = p.iter-coarseSteps
-      const seconds = steps ? Math.ceil((performance.now()-started)/1000/steps*(config.iterations-p.iter)) : 0
-      $('eta').hidden = steps<3 || seconds<2
-      $('eta').textContent = 'About ' + (seconds>=60 ? Math.ceil(seconds/60)+' min' : seconds+' s') +
-        ' of iterations left. Surface checks follow.'
+      const count = p.coarse ? Math.floor(config.iterations / 2) : config.iterations
+      advance(60 * p.iter / config.iterations, p.coarse ? 'coarse iterations' : 'iterations', p.iter, count)
       $('state').textContent = 'Iteration ' + p.iter + ' of ' + config.iterations +
         (p.coarse ? ' · coarse grid' : p.searchCells<(model.available ?? model.total) ? ' · ' + pretty(p.searchCells) + ' cells by symmetry' : '')
-      $('progress').style.width = (60 * p.iter) / config.iterations + '%'
       plotCompliance(iterationHistory)
     }
     if (p.stage === 'curve') {
-      $('state').textContent = (p.index + 1) + ' of ' + p.count + ' · ' + Math.round(100 * p.fraction) + '% · ' + p.curve
-      $('progress').style.width = 60 + ((config.goal === 'movement' && config.curve === 'Auto' ? 24 : 36) * p.index) / p.count + '%'
+      $('state').textContent = 'Shape ' + (p.index + 1) + ' of ' + p.count + ' · ' + Math.round(100 * p.fraction) + '% · ' + p.curve
+      const span = config.goal === 'movement' && config.curve === 'Auto' ? 24 : 36
+      advance(60 + span * p.index / p.count, 'shape tests', p.index, p.count)
     }
     if (p.stage === 'narrow') {
       $('state').textContent = 'Checking lighter shapes · ' + pretty(100 * p.fraction) + '% · ' + p.curve
-      $('progress').style.width = 84 + p.round + '%'
+      advance(84 + p.round)
     }
-    if (p.stage === 'ribLimit') $('state').textContent = 'Testing a lighter rib · ' + pretty(100*p.fraction) + '% kept'
+    if (p.stage === 'ribLimit') {
+      advance(99)
+      $('state').textContent = 'Testing a lighter rib · ' + pretty(100*p.fraction) + '% kept'
+    }
     if (p.stage === 'efficiency') {
       $('state').textContent = 'Checking efficiency at ' + pretty(100*p.fraction) + '% · ' + p.curve
-      $('progress').style.width = '98%'
+      advance(98)
     }
     if (p.stage === 'refine') {
       $('state').textContent = p.variant === 'rib' ? 'Testing curved ribs · ' + (p.index+1) + ' of ' + p.count :
         p.variant === 'wall' ? 'Reinforcing thin wall samples' :
         p.variant === 'smooth' ? 'Checking a smoother contour' :
         p.variant === 'support' ? 'Checking layers with ' + p.direction + ' up' : 'Redistributing material'
-      $('progress').style.width = p.variant === 'rib' ? '99%' :
-        p.variant === 'support' || p.variant === 'wall' ? '98%' : p.variant === 'smooth' ? '97%' : '96%'
+      if (p.variant === 'rib') advance(98 + p.index / p.count, 'rib tests', p.index, p.count)
+      else advance(p.variant === 'support' || p.variant === 'wall' ? 98 : p.variant === 'smooth' ? 97 : 96)
     }
     if (p.stage === 'original') {
       $('state').textContent = 'Checking the original under the same loads'
-      $('progress').style.width = '99%'
+      advance(99)
     }
     if (p.stage === 'done') {
       if (!percent) return finish(p.solved)
       finish(null)
       $('state').textContent = 'Trial complete'
-      previewFix({fraction:percent},loads,
-        'The tested shape has one connected shell. Your original target stays in place until you accept.',
-        {title:'Connected at '+percent+'%',solved:p.solved})
+      const walls = config.build.requireWalls
+        ? ' It passed the '+precision(wallTarget(config.build))+' mm wall checks.' : ''
+      previewFix({fraction:percent},loads,'The tested shape has one connected shell.'+walls+
+        ' Your original target stays in place until you accept.',
+        {title:'Passed at '+percent+'% material',solved:p.solved})
     }
     if (p.stage === 'error') {
-      if (trials?.length>1 && p.recovery?.kind==='shape') {
+      if (trials?.length>1 && ['shape','walls'].includes(p.recovery?.kind)) {
         finish(null)
         return runStudy(trials.slice(1))
       }
@@ -11565,7 +11736,7 @@ function runStudy(trials) {
       finish(null, p.message, p.recovery)
     }
   }
-  worker.onerror = (e) => finish(null, e.message || 'The calculation stopped. Try a coarser grid.')
+  job.onerror = (e) => job === worker && finish(null, e.message || 'The calculation stopped. Try a coarser grid.')
   worker.postMessage({model,config:percent ? {...config,fraction:percent/100} : config})
 }
 for (const id of modes) $(id).onclick = () => {

@@ -64,11 +64,27 @@ Run `python tests/split.py` and `python tests/study-recovery.py` after building.
 
 For five diagnostic runs, give each `python tests/browser-memory.py --size 80 --trace run1.json` a different output path. The instrumented worker records the start and end of assembly, solving, surface generation, validation, print checks and field recovery. Use the raw timestamps to match the worker events to browser memory samples. Short steps can fall between samples.
 
-For the performance comparison, run five pairs **without** `--trace`. Use the released HTML at `d92f04f` and a build with shared multigrid work arrays. Reverse the order after each pair. The [recorded measurements](tests/MEMORY-RESULTS.json) list times and private memory peaks in trial order for each build.
+For a performance comparison, run five pairs **without** `--trace`. Use `--html previous.html` with the released HTML at `3080193` for the baseline and the rebuilt HTML for the candidate. Reverse the order after each pair. See [the new results](tests/WORKSPACE-RESULTS.json) and the [earlier multigrid comparison](tests/MEMORY-RESULTS.json).
 
-For capacity, use `python tests/browser-memory.py --size 84 --reopen --trace cube.json`. Use fresh trace paths and repeat with `--side`, `--auto`, both options, then `--part bracket` alone. The side load is 25% of the main force. The test reopens the study, solves, scrubs the replay and checks the binary STL download. Use `--size 88` for the offline cube and bracket comparison. It changes only a temporary HTML copy.
+For capacity, use `python tests/browser-memory.py --size 84 --reopen --trace cube.json`. Use fresh trace paths and repeat with `--side`, `--auto`, both options, then `--part bracket` alone. The side load is 25% of the main force. The test reopens the study, solves, scrubs the replay and checks the binary STL download. Use `--size 88` or `--size 96` for offline cube and bracket comparisons. Both change the grid limit only in a temporary HTML copy.
 
-Run `node tests/stock-grid.cjs` to compare the original bracket and bore at 84, 88 and 128 cells. The left end is fixed. A 200 N downward load acts over the same 12 mm square on the opposite face. Compare movement with the 128-cell solution. The bracket check measures end thickness and the bore check measures the minimum centerline opening through the part.
+Run `node tests/stock-grid.cjs` to compare the original bracket and bore at 84, 88, 96 and 128 cells. The left end is fixed. A 200 N downward load acts over the same 12 mm square on the opposite face. Compare movement with the 128-cell solution. The bracket check measures end thickness and the bore check measures the minimum centerline opening through the part.
+
+## Curved walls and wall recovery
+
+After rebuilding, run these checks from the repository root.
+
+```sh
+python tests/mating.py --curved
+python tests/print-fit.py --replay --kit coupons.zip
+python tests/wall-trial.py
+python tests/progress-maps.py
+node tests/check.cjs walls printing
+node tests/spans.cjs
+node tests/detail.cjs
+```
+
+The [fit measurements](tests/PRINT-FIT.md) compare both formats. Add `--slice` to the curved mating test for a local Bambu Studio check. The wall trial requires 6 mm throughout two changes in material allowance, acceptance and undo. The UI test covers shared units, active masks, time estimates, restarts and cancellation at widths between 320 and 1440 px. [Local stress measurements](tests/DETAIL-RESULTS.md) compare two experimental grid priorities with the current rule and a uniform reference.
 
 ## Mating faces, loads and material directions
 

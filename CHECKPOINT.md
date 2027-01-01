@@ -1,10 +1,28 @@
 # Forma release checkpoint
 
-## Next to-do list
+## Current checkpoint
+
+### Shipped and measured
+
+- [x] Protect flat faces, curved bores and seats. [Measured STL and 3MF fit](tests/PRINT-FIT.md#protecting-the-curved-walls) matched the source at every probe. Both Chrome downloads sliced without repair warnings in Bambu Studio.
+- [x] Fix thin-wall reinforcement at the grid boundaries and include all flagged pairs. Test more material after a required-wall failure, with explicit acceptance and undo.
+- [x] Compare peak stress, peak strain and total strain energy on shared scales. Reuse computed limits. Show elapsed time and estimate each phase once enough steps finish.
+- [x] Reduce solver memory. [Five paired 80³ trials](AUDIT.md#fit-material-trials-and-solver-memory) showed a 4.6% drop in median peak memory and identical downloads. A separate trace of the complete release matched too.
+- [x] Run [96 cells offline](AUDIT.md#offline-96-cell-studies) and compare the two original parts with 128-cell references. Keep the high-memory budget at 84³ cells.
+- [x] Repeat [80 pairs on four imports](tests/GRID-TRIALS.md#four-imported-parts) without other test jobs. Keep the cutoff at 2,048. Two [stress-based priorities](tests/DETAIL-RESULTS.md) improved some regions and worsened others.
+
+### Next session
+
+1. Test a local error check for the region around the Bracket 19 clamp. Compare movement and the highest-stress cells with the uniform solution. Leave the current mesh rule in place until both improve across the fixture set.
+2. Exercise curved selection with blended rims, countersinks, adjoining flats and dense imports. A smooth fillet can carry a selection onto a neighboring face. Use the green preview to verify the extent.
+3. Trace validation on multi-load studies. The offline 96³ cube peaked at 2,148 MiB there. Five more baseline traces missed the earlier 1,916 MiB spike at 80³. Repeat the solve timings without competing work.
+4. [Make the rib kit](tests/PRINT-FIT.md#what-survived-slicing) and compare printed coupons with the saved slicer gaps. Physical measurements are still open.
+
+## Previous to-do list
 
 The [ten tasks from the previous release](https://github.com/YouAddRed/forma-topology/blob/d92f04f/CHECKPOINT.md#next-to-do-list) led to the checks below. Keep the 84³ design limit and the current mesh rules.
 
-### Next session
+### Earlier priorities
 
 - [ ] Capture an unusually large solve in a trace. Five new traces peaked between 1,515 and 1,552 MiB. None reproduced the earlier 1,916 MiB peak. Save the raw trace and compare it with a normal run on the same input.
 - [ ] Preserve the curved seat and bore against the source geometry. The worst sampled changes reached 0.729 mm at the seat and 1.636 mm in local diameter. Check the pin clearance and rerun the loads after each geometry change.
