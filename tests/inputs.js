@@ -13,12 +13,19 @@
     const settings={...defaults,resolution:64,dimensions:[100,100,100]}
     check(designGrid({...settings,largeGrid:true},stl).total===262144,'large grid count')
     check(designGrid({...settings,largeGrid:'workstation',resolution:80},stl).total===512000,'workstation cube count')
+    check(designGrid({...settings,largeGrid:'workstation',resolution:84},stl).total===592704,'84 cell cube rejected')
     for(const extra of [{},{largeGrid:1},{largeGrid:true,resolution:65},{largeGrid:'512000',resolution:80},
-                         {largeGrid:'workstation',resolution:81}]){
+                         {largeGrid:'workstation',resolution:85}]){
       let rejected=false
       try { designGrid({...settings,...extra},stl) } catch(e) { rejected=/exceeds/.test(e.message) }
       check(rejected,'grid budget bypass')
     }
+  }
+  for(const [size,mode] of [[160000,undefined],[262144,true],[592704,'workstation']]){
+    checkDesignSize(size,mode)
+    let rejected=false
+    try {checkDesignSize(size+1,mode)} catch(e){rejected=/exceeds/.test(e.message)}
+    check(rejected,'budget exceeded by one cell')
   }
   function proposal(indices) {
     try { readSTL(writeSTL({...box,indices}),true) }

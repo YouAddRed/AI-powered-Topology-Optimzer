@@ -1,5 +1,5 @@
 """Exercise the export gate, grid budgets and saved solver choices in Chrome."""
-import os, sys, time, tempfile
+import argparse, os, time, tempfile
 from pathlib import Path
 from browser import ROOT, main
 
@@ -21,13 +21,23 @@ def run(cdp,js):
     js("""$('closeExport').click();loadPreset('beam')
         setGrid('y',144);setGrid('z',144);setGrid('resolution',80);setGrid('largeGrid','on')""")
     wait("!model && $('run').disabled && $('gridEstimate').textContent.includes('512,000')")
+    assert js("$('gridMemory').textContent.includes('64 cells')")
     js("""setGrid('largeGrid','workstation');setGrid('iterations',10);setGrid('goal','volume')
       setGrid('fraction',40);setGrid('curve','Cubic B-spline')""")
     wait("model?.total===512000 && model.multigrid && !$('run').disabled")
     js("reopen()")
     assert js("model.total===512000 && config.largeGrid==='workstation' && $('multigrid').value==='auto'")
+    assert js("$('gridMemory').textContent.includes('499 MiB')")
+    js("setGrid('resolution',84)")
+    wait("model?.total===592704 && !$('run').disabled")
+    assert js("$('gridMemory').textContent.includes('578 MiB')")
+    js("reopen()")
+    assert js("model.total===592704 && config.resolution===84")
+    if args.size==80:
+        js("setGrid('resolution',80)")
+        wait("model?.total===512000 && !$('run').disabled")
     print("Export blocked at 2.7963 mm and large study reopened",flush=True)
-    if '--solve' in sys.argv:
+    if args.solve:
         start=time.monotonic()
         js("$('run').click()")
         wait("!worker")
@@ -63,6 +73,13 @@ def run(cdp,js):
         js("loadPreset('beam');setGrid('y',144);setGrid('z',144);setGrid('largeGrid','workstation')")
     js("setGrid('resolution',112)")
     wait("!model && $('run').disabled")
+    assert js("$('gridMemory').textContent.includes('84 cells')")
+    js("setGrid('resolution',64);setGrid('y',5)")
+    wait("!model && $('gridMemory').textContent.includes('Choose 72 cells')")
+    js("setGrid('largeGrid','off');setGrid('resolution',32)")
+    wait("!model && !$('gridBudget').hidden && $('gridMemory').textContent.includes('Choose 72 cells')")
+    js("setGrid('y',1)")
+    wait("!model && $('gridMemory').textContent.includes('No grid')")
     js("""loadPreset('beam');setGrid('resolution',128)""")
     wait("!model && $('run').disabled")
     js("setGrid('largeGrid','on')")
@@ -80,8 +97,12 @@ def run(cdp,js):
     assert js("['Multigrid used','measured print loss','continuous span'].every(s=>$('contents').textContent.includes(s))")
     js("$('close').click();setGrid('wallRule','prefer');setGrid('multigrid','off')")
     wait("model && !model.multigrid && $('wallLoss').disabled && !config.build.wallLossMM")
-    print('Export gate, 80 cube, 128 beam, saved wall loss and solver options passed')
+    print('Export gate, 80 and 84 cubes, 128 beam, saved wall loss and solver options passed')
 
 if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--solve',action='store_true')
+    parser.add_argument('--size',type=int,choices=(80,84),default=80)
+    args=parser.parse_args()
     os.environ.setdefault('TEST_TIMEOUT','380')
     main(run)

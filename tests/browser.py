@@ -1,10 +1,11 @@
 """Run checks in a separate headless Chrome profile. Uses only Python 3.10+ on Windows."""
 import json, os, subprocess, tempfile, sys, msvcrt, threading
 from pathlib import Path
+from contextlib import nullcontext
 
 ROOT = Path(__file__).resolve().parents[1]
 CHROME = os.getenv("CHROME", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
-def main(work):
+def main(work, *, monitor=None):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         rd, write = os.pipe()
         read, wr = os.pipe()
@@ -48,7 +49,8 @@ def main(work):
                 tab = next(t for t in cdp('Target.getTargets')['targetInfos'] if t['type']=='page')
                 session.update(cdp('Target.attachToTarget',targetId=tab['targetId'],flatten=True))
                 cdp('Runtime.enable')
-                work(cdp, js)
+                with monitor(proc.pid) if monitor else nullcontext():
+                    work(cdp, js)
                 session.clear()
                 try: cdp('Browser.close')
                 except Exception: pass

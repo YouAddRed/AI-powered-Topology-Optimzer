@@ -21,6 +21,27 @@
   for(let i=0;i<f.length;i++) load[i]-=f[i]
   if(Math.sqrt(dot(load,load)/dot(f,f))>2.1e-9 || Math.abs(dot(u,f)/result.compliance-4)>1e-8)
     throw Error('The reflected displacement fails full equilibrium or force work')
+
+  const owner=new Elasticity(m,m.fixed), mirror=mirrorRegion(m,undefined,owner)
+  if(owner.values.buffer!==mirror.fe.values.buffer || owner.values.byteOffset!==mirror.fe.values.byteOffset ||
+    owner.values.buffer===full.values.buffer || mirror.fe.values.buffer===part.fe.values.buffer ||
+    mirror.fe.values.length!==part.fe.values.length || !!mirror.fe.workspace!==!!globalThis.blockWasm)
+    throw Error('Incorrect matrix sharing between full and mirrored solvers')
+  function compare(fe,reference,force,values,displacement) {
+    const expected=displacement.slice()
+    reference.assemble(values)
+    fe.assemble(values)
+    const a=reference.solve(force,expected,1e-8),b=fe.solve(force,displacement,1e-8)
+    if(a.steps!==b.steps || a.residual!==b.residual || a.compliance!==b.compliance ||
+      !expected.every((v,i)=>Object.is(v,displacement[i])))
+      throw Error('Sharing matrix storage changed equilibrium')
+  }
+  const warm=new Float64Array(f.length)
+  for(const [step,hole] of [-1,-1,25,-1].entries()) {
+    const values=stiffness.map((v,i)=>i===hole ? 0 : v+.1*step)
+    compare(mirror.fe,part.fe,part.forces[0],values,mirror.u[0])
+    compare(owner,full,f,Float64Array.from(part.fold,i=>values[i]),warm)
+  }
   if(mirrorRegion(problem({...c,secondary:.4}))?.copies!==2)
     throw Error('Side load broke the wrong symmetry')
   for(const key of ['active','keep']) {
@@ -31,5 +52,5 @@
   if(mirrorRegion({...m,fixed:m.fixed.slice(1)})) throw Error('Ignored asymmetric support')
   const paint=[[6*(5+m.nx*(2+m.ny*(m.nz-1)))+5,255,0]]
   if(mirrorRegion(problem({...c,loads:[{paint,vector:[0,0,-200]}]}))) throw Error('Mirrored an off-center stroke')
-  return 'Full equilibrium, work, secondary loads, supports, material and asymmetric paint passed'
+  return 'Full equilibrium, alternating shared matrices, work, secondary loads, supports, material and asymmetric paint passed'
 })()
