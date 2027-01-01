@@ -1,12 +1,14 @@
 'use strict'
 
 function fieldSummary(fields) {
-  const peak=values=>values.reduce((a,b)=>Math.max(a,b),0)
-  return {
-    energyNmm:fields.energy.reduce((a,b)=>a+b,0),
-    maxVonMisesMPa:peak(fields.stress),
-    maxAbsolutePrincipalMicrostrain:peak(fields.strain)
+  const {energy,stress,strain}=fields
+  let energyNmm=0,maxVonMisesMPa=0,maxAbsolutePrincipalMicrostrain=0
+  for(let i=0;i<energy.length;i++) {
+    energyNmm+=energy[i]
+    maxVonMisesMPa=Math.max(maxVonMisesMPa,stress[i])
+    maxAbsolutePrincipalMicrostrain=Math.max(maxAbsolutePrincipalMicrostrain,strain[i])
   }
+  return {energyNmm,maxVonMisesMPa,maxAbsolutePrincipalMicrostrain}
 }
 
 function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') {

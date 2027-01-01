@@ -1,6 +1,6 @@
 // Run on the validated, indexed export surface. The same tree culls face pairs
 // for self-intersection, short inward rays and optional opposing face spans.
-function inspectExport({positions:p,indices:f},wall,spans=false) {
+function inspectExport({positions:p,indices:f},wall,spans=false,marks) {
   const count=f.length/3, order=new Uint32Array(count)
   const center=new Float64Array(f.length), normal=new Float64Array(f.length)
   const low=new Float64Array(f.length), high=new Float64Array(f.length)
@@ -167,6 +167,7 @@ function inspectExport({positions:p,indices:f},wall,spans=false) {
     report.pairs++
     if(distance>=wall-tolerance) return
     report.thin++
+    if(marks) marks[i/3]=marks[j/3]=3
     if(report.minimum===null || distance<report.minimum) {
       report.minimum=distance
       report.faces[0]=i/3
@@ -190,7 +191,7 @@ function inspectExport({positions:p,indices:f},wall,spans=false) {
 
   // Use the first exit, including oblique hits that block a ray from
   // continuing across a gap to a different wall.
-  let nearest,alignment
+  let nearest,alignment,exitFace
   function intersectRayTriangle(i,j) {
     if(i===j) return
     const x=-normal[i],y=-normal[i+1],z=-normal[i+2]
@@ -210,6 +211,7 @@ function inspectExport({positions:p,indices:f},wall,spans=false) {
     if(v < -1e-9 || u+v > 1+1e-9) return
     const distance=(cx*qx+cy*qy+cz*qz)/det
     if(distance>epsilon && distance<=nearest+epsilon) {
+      if(distance<nearest-epsilon || cosine>alignment) exitFace=j/3
       alignment=distance<nearest-epsilon ? cosine : Math.max(alignment,cosine)
       nearest=Math.min(nearest,distance)
     }
@@ -242,6 +244,7 @@ function inspectExport({positions:p,indices:f},wall,spans=false) {
     probe(i,root)
     if(alignment>=.9 && nearest<wall*(1-1e-6)) {
       thin++
+      if(marks) marks[i/3]=marks[exitFace]=3
       minimum=Math.min(minimum,nearest)
     }
   }

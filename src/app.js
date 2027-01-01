@@ -3,9 +3,9 @@
 const $ = (id) => document.getElementById(id)
 const view = new Viewer($('scene'), $('original'), $('vectors'))
 const layers = {
-  energy: { name: 'Strain energy per cell', unit: 'N·mm' },
-  stress: { name: 'von Mises stress', unit: 'MPa' },
-  strain: { name: 'Principal strain magnitude', unit: 'µε' },
+  energy: { name: 'Strain energy per cell', unit: 'N·mm', key: 'energyNmm' },
+  stress: { name: 'von Mises stress', unit: 'MPa', key: 'maxVonMisesMPa' },
+  strain: { name: 'Principal strain magnitude', unit: 'µε', key: 'maxAbsolutePrincipalMicrostrain' },
 }
 const modes = ['solid', ...Object.keys(layers), 'domain', 'compare']
 const presets = {
@@ -138,6 +138,7 @@ function fields(c) {
   regions = []
   matingFaces = structuredClone(c.interfaces || [])
   $('backingDepth').value = ''
+  $('matingKind').value = 'flat'
   $('goal').value = 'efficient'
   $('limit').value = ''
   goalFields()
@@ -689,7 +690,12 @@ function setMode(id, compare = false) {
     const after = result.fields[id], before = result.originalFields?.[id]
     const limit = Math.max(fieldLimit(after, result.fill), fieldLimit(before, grid.active))
     map = { after, before, beforeFill:grid.active, limit: limit || 1, fill: id === 'energy' ? null : result.fill }
-    $('heatLabel').textContent = layer.name
+    const measure = fields => precision(fieldSummary(fields)[layer.key])
+    const pair = compare && before
+    const value = id === 'energy' ? 'Total' : 'Peak'
+    $('heatLabel').textContent = layer.name + (pair ? ' · shared scale' : '')
+    $('heatReadout').textContent = value + ' · ' + (pair ? 'Original ' + measure(result.originalFields) +
+      ' → Optimized ' : '') + measure(result.fields) + ' ' + layer.unit
     $('heatMax').textContent = (limit ? '≥ ' + precision(limit) : '0') + ' ' + layer.unit
   }
   let original = compare ? originalMesh() : null
@@ -1046,6 +1052,10 @@ function loadPreset(name, sample = false) {
 }
 $('study').oninput = (e) => {
   if (e.target.id === 'backingDepth') return
+  if (e.target.id === 'matingKind') {
+    matingHelp()
+    return
+  }
   resetFix()
   if (player) setMode('solid')
   const id = e.target.id
@@ -1139,7 +1149,40 @@ $('loadSetup').onclick = () => {
 }
 $('restore').onclick = () => loadPreset('beam', true)
 
+// The bar tracks milestones. Only like-for-like completed work informs a time estimate.
+function studyProgress() {
+  const started = performance.now()
+  let phase, first, since, estimate, width = 0
+  const duration = seconds => seconds >= 60 ? Math.ceil(seconds / 60) + ' min' : seconds + ' s'
+  const refresh = () => {
+    const now = performance.now()
+    const left = Math.ceil((estimate - now) / 1000)
+    const elapsed = Math.floor((now - started) / 1000)
+    const label = (elapsed < 60 ? elapsed + ' s' : Math.floor(elapsed / 60) + ' min ' + elapsed % 60 + ' s') +
+      ' elapsed' + (left >= 2 ? ' · About ' + duration(left) + ' of ' + phase + ' left' : '')
+    $('eta').hidden = elapsed < 1
+    if ($('eta').textContent !== label) $('eta').textContent = label
+  }
+  const clock = setInterval(refresh, 1000)
+  refresh()
+  function advance(percent, name, index, count) {
+    const now = performance.now()
+    if (phase !== name) {
+      phase = name
+      first = index
+      since = now
+    }
+    const completed = index - first
+    estimate = completed >= 2 && index < count ? now + (now - since) * (count - index) / completed : 0
+    width = Math.max(width, percent)
+    $('progress').style.width = width + '%'
+    refresh()
+  }
+  return { advance, clock }
+}
+
 function finish(solved, error, recovery) {
+  clearInterval(worker?.clock)
   worker?.terminate()
   worker = null
   busy(false)
@@ -1179,69 +1222,68 @@ function runStudy(trials) {
   if (innerWidth <= 860) $('viewport').scrollIntoView({ block: 'start' })
   const percent=trials?.[0]
   $('state').textContent = percent ? 'Testing '+percent+'% material' : 'Setting up the grid'
-  let started = performance.now(), coarseSteps = 0
-  worker.onmessage = ({ data: p }) => {
+  const job = worker
+  const { advance, clock } = studyProgress()
+  job.clock = clock
+  job.onmessage = ({ data: p }) => {
+    if (job !== worker) return
     if (p.stage === 'restart') {
       iterationHistory = []
-      coarseSteps = 0
+      advance(0)
       $('state').textContent = 'Restarting on the full grid. ' + p.reason
-      started = performance.now()
     }
-    if (p.stage!=='density' && p.stage!=='equilibrium') $('eta').hidden = true
     if (p.stage === 'equilibrium') {
       $('state').textContent = p.phase + ' · case ' + p.load + ' · step ' + p.steps
     }
     if (p.stage === 'density') {
       iterationHistory.push(p.compliance)
-      if (p.coarse) {
-        coarseSteps = p.iter
-        started = performance.now()
-      }
-      const steps = p.iter-coarseSteps
-      const seconds = steps ? Math.ceil((performance.now()-started)/1000/steps*(config.iterations-p.iter)) : 0
-      $('eta').hidden = steps<3 || seconds<2
-      $('eta').textContent = 'About ' + (seconds>=60 ? Math.ceil(seconds/60)+' min' : seconds+' s') +
-        ' of iterations left. Surface checks follow.'
+      const count = p.coarse ? Math.floor(config.iterations / 2) : config.iterations
+      advance(60 * p.iter / config.iterations, p.coarse ? 'coarse iterations' : 'iterations', p.iter, count)
       $('state').textContent = 'Iteration ' + p.iter + ' of ' + config.iterations +
         (p.coarse ? ' · coarse grid' : p.searchCells<(model.available ?? model.total) ? ' · ' + pretty(p.searchCells) + ' cells by symmetry' : '')
-      $('progress').style.width = (60 * p.iter) / config.iterations + '%'
       plotCompliance(iterationHistory)
     }
     if (p.stage === 'curve') {
-      $('state').textContent = (p.index + 1) + ' of ' + p.count + ' · ' + Math.round(100 * p.fraction) + '% · ' + p.curve
-      $('progress').style.width = 60 + ((config.goal === 'movement' && config.curve === 'Auto' ? 24 : 36) * p.index) / p.count + '%'
+      $('state').textContent = 'Shape ' + (p.index + 1) + ' of ' + p.count + ' · ' + Math.round(100 * p.fraction) + '% · ' + p.curve
+      const span = config.goal === 'movement' && config.curve === 'Auto' ? 24 : 36
+      advance(60 + span * p.index / p.count, 'shape tests', p.index, p.count)
     }
     if (p.stage === 'narrow') {
       $('state').textContent = 'Checking lighter shapes · ' + pretty(100 * p.fraction) + '% · ' + p.curve
-      $('progress').style.width = 84 + p.round + '%'
+      advance(84 + p.round)
     }
-    if (p.stage === 'ribLimit') $('state').textContent = 'Testing a lighter rib · ' + pretty(100*p.fraction) + '% kept'
+    if (p.stage === 'ribLimit') {
+      advance(99)
+      $('state').textContent = 'Testing a lighter rib · ' + pretty(100*p.fraction) + '% kept'
+    }
     if (p.stage === 'efficiency') {
       $('state').textContent = 'Checking efficiency at ' + pretty(100*p.fraction) + '% · ' + p.curve
-      $('progress').style.width = '98%'
+      advance(98)
     }
     if (p.stage === 'refine') {
       $('state').textContent = p.variant === 'rib' ? 'Testing curved ribs · ' + (p.index+1) + ' of ' + p.count :
         p.variant === 'wall' ? 'Reinforcing thin wall samples' :
         p.variant === 'smooth' ? 'Checking a smoother contour' :
         p.variant === 'support' ? 'Checking layers with ' + p.direction + ' up' : 'Redistributing material'
-      $('progress').style.width = p.variant === 'rib' ? '99%' :
-        p.variant === 'support' || p.variant === 'wall' ? '98%' : p.variant === 'smooth' ? '97%' : '96%'
+      if (p.variant === 'rib') advance(98 + p.index / p.count, 'rib tests', p.index, p.count)
+      else advance(p.variant === 'support' || p.variant === 'wall' ? 98 : p.variant === 'smooth' ? 97 : 96)
     }
     if (p.stage === 'original') {
       $('state').textContent = 'Checking the original under the same loads'
-      $('progress').style.width = '99%'
+      advance(99)
     }
     if (p.stage === 'done') {
       if (!percent) return finish(p.solved)
       finish(null)
       $('state').textContent = 'Trial complete'
-      previewFix({fraction:percent},loads,
-        'The tested shape has one connected shell. Your original target stays in place until you accept.',
-        {title:'Connected at '+percent+'%',solved:p.solved})
+      const walls = config.build.requireWalls
+        ? ' It passed the '+precision(wallTarget(config.build))+' mm wall checks.' : ''
+      previewFix({fraction:percent},loads,'The tested shape has one connected shell.'+walls+
+        ' Your original target stays in place until you accept.',
+        {title:'Passed at '+percent+'% material',solved:p.solved})
     }
     if (p.stage === 'error') {
-      if (trials?.length>1 && p.recovery?.kind==='shape') {
+      if (trials?.length>1 && ['shape','walls'].includes(p.recovery?.kind)) {
         finish(null)
         return runStudy(trials.slice(1))
       }
@@ -1249,7 +1291,7 @@ function runStudy(trials) {
       finish(null, p.message, p.recovery)
     }
   }
-  worker.onerror = (e) => finish(null, e.message || 'The calculation stopped. Try a coarser grid.')
+  job.onerror = (e) => job === worker && finish(null, e.message || 'The calculation stopped. Try a coarser grid.')
   worker.postMessage({model,config:percent ? {...config,fraction:percent/100} : config})
 }
 for (const id of modes) $(id).onclick = () => {

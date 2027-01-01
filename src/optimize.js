@@ -607,16 +607,17 @@ function supportTrial(m,density,direction,angle) {
 }
 
 function wallReinforcement(m,mesh,walls,{rows,neighbors,shift,weights,sums}) {
-  const {indices,positions}=mesh, {nx,ny,pitch}=m
+  const {indices,positions}=mesh, {nx,ny,nz,pitch}=m
   const marks=new Uint8Array(indices.length/3)
-  wallCheck(mesh,walls.wall,marks)
-  if(walls.spans) for(const face of walls.spans.faces) marks[face]=3
+  // The detailed scan runs only when the first wall samples passed.
+  if(walls.spans) inspectExport(mesh,walls.wall,true,marks)
+  else wallCheck(mesh,walls.wall,marks)
   // Mark both sides of a short crossing, then spread its influence across the local filter.
   const thin=new Uint8Array(m.active.length)
   for(let t=0;t<marks.length;t++) if(marks[t]){
     const a=indices[3*t]*3,b=indices[3*t+1]*3,c=indices[3*t+2]*3
-    const coord=d=>Math.floor((positions[a+d]+positions[b+d]+positions[c+d])/(3*pitch))
-    thin[coord(0)+nx*(coord(1)+ny*coord(2))]=1
+    const coord=(d,n)=>clamp(Math.floor((positions[a+d]+positions[b+d]+positions[c+d])/(3*pitch)),0,n-1)
+    thin[coord(0,nx)+nx*(coord(1,ny)+ny*coord(2,nz))]=1
   }
   const weight=new Float32Array(thin.length)
   for(let i=0;i<weight.length;i++) {

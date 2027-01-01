@@ -36,7 +36,7 @@ function addBacking({Manifold,Mesh64},mesh,{triangles,normal,depthMM},joints,sol
   })))
 }
 
-function checkInterface(CrossSection,mesh,output,{triangle,triangles,areaMM2,depthMM},tolerance){
+function checkInterface(CrossSection,mesh,output,{triangle,triangles,areaMM2},tolerance){
   const seed=sourceTriangle(mesh,triangle)
   const {axis,normal}=seed
   const i=(axis+1)%3,j=(axis+2)%3
@@ -55,7 +55,7 @@ function checkInterface(CrossSection,mesh,output,{triangle,triangles,areaMM2,dep
     const keptMM2=overlap.area()/Math.abs(normal[axis])
     if(!(Math.abs(keptMM2-areaMM2)<=areaMM2*1e-6))
       throw Error('A mating face lost contact area. Check the source STL and backing depth.')
-    return {areaMM2,keptMM2,depthMM}
+    return keptMM2
   } finally {
     overlap?.delete()
     contact?.delete()
@@ -77,7 +77,8 @@ async function clipToSource(mesh,stl,plan){
     part=new Manifold(design)
     if(plan?.patches.length){
       const joints=new Map()
-      for(const patch of plan.patches) addBacking(lib,original,patch,joints,backing)
+      for(const patch of plan.patches) for(const face of patch.facets ?? [patch])
+        addBacking(lib,original,{...face,depthMM:patch.depthMM},joints,backing)
       combined=Manifold.union([part,...backing])
     }
     cut=(combined || part).intersect(body)
@@ -90,7 +91,12 @@ async function clipToSource(mesh,stl,plan){
     validateMesh(clipped)
     if(combined){
       const tolerance=xyz.reduce((s,v)=>Math.max(s,v),0)*2e-7
-      clipped.interfaces=plan.patches.map(p=>checkInterface(lib.CrossSection,original,clipped,p,tolerance))
+      clipped.interfaces=plan.patches.map(p=>{
+        let keptMM2=0
+        for(const face of p.facets ?? [p])
+          keptMM2+=checkInterface(lib.CrossSection,original,clipped,face,tolerance)
+        return {areaMM2:p.areaMM2,keptMM2,depthMM:p.depthMM}
+      })
     }
     return clipped
   } finally {

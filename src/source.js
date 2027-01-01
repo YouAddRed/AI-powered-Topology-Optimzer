@@ -82,6 +82,43 @@ function planarPatch(mesh,triangle,tolerance){
   return {triangle,triangles,areaMM2,normal:seed.normal,face:seed.face}
 }
 
+// Original STL corners stay in triangle order even when a shell is flipped.
+// Reuse the exact edge pairing from import. Never jump a gap or a point contact.
+const wallNeighbors=new WeakMap()
+function curvedPatch(mesh,triangle,tolerance){
+  if(!wallNeighbors.has(mesh)) wallNeighbors.set(mesh,stlAdjacency(mesh.positions).next)
+  const next=wallNeighbors.get(mesh),limit=Math.cos(Math.PI/6)-1e-7
+  const facets=[],seen=new Set(),pending=new Set([triangle])
+  let areaMM2=0
+  for(const start of pending){
+    if(seen.has(start)) continue
+    if(facets.length>=512) throw Error('This wall spans over 512 planes. Simplify the STL or pick a flat face.')
+    const seed=sourceTriangle(mesh,start)
+    const facet={triangle:start,triangles:[start],normal:seed.normal,areaMM2:0}
+    seen.add(start)
+    for(const id of facet.triangles){
+      const tri=sourceTriangle(mesh,id)
+      facet.areaMM2+=tri.areaMM2
+      for(let k=0;k<3;k++){
+        const other=Math.floor(next[3*id+k]/3)
+        if(seen.has(other)) continue
+        const {a,b,c,normal}=sourceTriangle(mesh,other)
+        if(tri.normal.reduce((s,n,d)=>s+n*normal[d],0)<limit) continue
+        if(normal.every((n,d)=>Math.abs(n-seed.normal[d])<1e-5) &&
+           [a,b,c].every(p=>Math.abs(planeGap(seed,p))<=tolerance)){
+          seen.add(other)
+          if(seen.size>50000) throw Error('Too many wall triangles. Simplify the STL first.')
+          facet.triangles.push(other)
+        } else pending.add(other)
+      }
+    }
+    facets.push(facet)
+    areaMM2+=facet.areaMM2
+  }
+  if(facets.length<2) throw Error('Pick a curved wall with turns up to 30° or switch to Flat face.')
+  return {triangle,triangles:[...seen],curved:true,facets,areaMM2}
+}
+
 function pinBacking({nx,ny,nz,active,pitch},mask,{a,b,c},normal,depthMM){
   // A center-sampled grid can miss the first half cell of a thin backing.
   const step=normal.map(v=>-v*Math.max(depthMM,pitch/2))
@@ -130,18 +167,19 @@ function interfacePlan(mesh,grid,selections){
   const diagonal=Math.hypot(...max), claimed=new Set()
   let checks=0
   for(const selection of selections){
-    const {triangle,depthMM}=selection || {}
+    const {triangle,depthMM,curved=false}=selection || {}
+    if(typeof curved!=='boolean') throw Error('Choose a flat face or curved wall.')
     if(!Number.isInteger(triangle) || triangle<0 || triangle>=mesh.indices.length/3)
       throw Error('Select a triangle on the imported STL.')
     if(!Number.isFinite(depthMM) || depthMM<=0 || depthMM>diagonal)
       throw Error('Mating depth must be positive and no larger than the part diagonal.')
     if(claimed.has(triangle)) throw Error('This mating face is already selected.')
-    const patch=planarPatch(mesh,triangle,diagonal*1e-7)
+    const patch=(curved ? curvedPatch : planarPatch)(mesh,triangle,diagonal*1e-7)
     let hit=false
-    for(const id of patch.triangles){
+    for(const facet of patch.facets ?? [patch]) for(const id of facet.triangles){
       if(claimed.has(id)) throw Error('Mating faces overlap. Choose separate faces.')
       claimed.add(id)
-      const cells=pinBacking(grid,mask,sourceTriangle(mesh,id),patch.normal,depthMM)
+      const cells=pinBacking(grid,mask,sourceTriangle(mesh,id),facet.normal,depthMM)
       checks+=cells.tested
       if(checks>32000000) throw Error('Too many mating cells to test. Simplify the STL or use a coarser grid.')
       if(cells.hit) hit=true

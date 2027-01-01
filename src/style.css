@@ -472,7 +472,20 @@ details[open] summary svg:last-child {
   padding: 14px 21px;
   border-top: 1px solid var(--line);
 }
-#eta { margin:0 0 8px }
+#eta {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  translate: -50% 0;
+  text-align: center;
+  color: #354b6d;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  width: max-content;
+  max-width: min(300px, calc(100% - 20px));
+  pointer-events: none;
+}
+#viewport:has(#eta:not([hidden])) :is(#hint, #cells) { display: none }
 #fixPanel {
   --fix-color:#924111;
   display:grid;
@@ -935,6 +948,14 @@ i + i {
   vertical-align: middle;
   margin: 0 5px;
 }
+#heat { text-align: center }
+#heatReadout {
+  font-size: 1.08em;
+  margin-top: 4px;
+  font-weight: 600;
+  color: #203959;
+  font-variant-numeric: tabular-nums;
+}
 #heat b { font-weight: 600 }
 #heat small {
   display: block;
@@ -959,6 +980,8 @@ i + i {
   bottom: 0;
   background: var(--accent);
   height: 3px;
+}
+body:has(#run.running) #progress {
   transition: width 0.16s;
   pointer-events: none;
 }
@@ -1669,9 +1692,7 @@ button:enabled:active { transform: translateY(1px) }
   bottom: 10px;
   left: 50%;
 }
-@media (min-width: 681px) {
-  #viewport:has(#heat:not([hidden])) #comparisonCaption { bottom: 50px }
-}
+#viewport:has(#heat:not([hidden])) #comparisonCaption { display:none }
 #study input:invalid {
   outline: 1px solid #bb4222;
 }
@@ -1718,7 +1739,7 @@ button:enabled:active { transform: translateY(1px) }
   #replay { font-size: 12px }
   #playback { bottom: 8px; padding: 6px 8px; gap: 8px }
   #heat b { font-size: 10px }
-  #heat small { max-width: 158px; white-space: normal; margin-top: 2px }
+  #heat small { margin-top: 2px }
   #viewport:has(#heat:not([hidden])) .tools { bottom: 62px }
   #results .resultHead h2 { font-size: 15px }
   #report { gap: 4px; font-size: 12px }
@@ -1766,19 +1787,12 @@ button:enabled:active { transform: translateY(1px) }
   .tools {
     bottom: 52px;
   }
-  #heat {
+  #heat, #comparison:not([hidden]) ~ #heat {
     bottom: 5px;
-    left: 28%;
+    left: 50%;
     font-size: 11px;
   }
-  #comparison:not([hidden]) ~ #heat {
-    left: auto;
-    right: 14px;
-    transform: none;
-    text-align: center;
-  }
-  #heat b { font-weight: 600 }
-#heat small { font-size: 11px }
+  #heat small { font-size: 11px }
   #metrics > div > span,
   #metrics small {
     font-size: 11px;

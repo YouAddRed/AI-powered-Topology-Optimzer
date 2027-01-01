@@ -222,6 +222,8 @@ function solveFix(error,recovery) {
     view.draw()
     options.title=recovery.gap.shells+' separate shells'
     reason='The orange rings mark two shells in the '+recovery.gap.curve+' design.'
+  }
+  if (walls || recovery.gap) {
     const current=Number($('fraction').value), max=model.maxPercent ?? 80
     if (config.goal==='volume' && current<max) {
       const first=Math.ceil((current+max)/2)
@@ -233,7 +235,7 @@ function solveFix(error,recovery) {
   if (config.goal==='volume') {
     const values={goal:'efficient'}
     if (config.ribs) values.extraVolume=0
-    return previewFix(values,loads,reason+' Search several material amounts instead of keeping '+$('fraction').value+'%.',options)
+    return previewFix(values,loads,reason+' Auto-fix will search a range of material amounts.',options)
   }
   if (walls && recovery.nextWallMM) return previewFix({wall:recovery.nextWallMM},loads,
     'This lowers the required thickness. A tested mesh passed a new scan at this value. Only accept if your process allows it.',

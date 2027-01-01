@@ -115,12 +115,15 @@ function blockWorkspace(nodes,blocks) {
 }
 
 class BlockSolver {
-  constructor(count,normal=null,workspace=null) {
+  constructor(count,normal=null,workspace=null,owner=null) {
     this.normal=normal
     this.workspace=workspace
-    const vector=()=>new Float64Array(3*count)
-    this.inv=vector()
-    this.tmp=[vector(),vector(),workspace?.p ?? vector(),workspace?.Ap ?? vector()]
+    // Full and mirrored solves alternate. Assembly resets inv and each
+    // solve overwrites its scratch vectors before reading them.
+    const vector=buffer=>buffer?.subarray(0,3*count) ?? new Float64Array(3*count)
+    this.inv=vector(owner?.inv)
+    this.tmp=[vector(owner?.tmp[0]),vector(owner?.tmp[1]),
+      workspace?.p ?? vector(owner?.tmp[2]),workspace?.Ap ?? vector(owner?.tmp[3])]
   }
 
   setMatrix(layout,values) {
@@ -166,8 +169,10 @@ class BlockSolver {
     let rz=0,rr=0,steps=0
     for(let i=0;i<f.length;i++){
       r[i]=f[i]-Ap[i]
-      z[i]=p[i]=inv[i]*r[i]
-      rz+=r[i]*z[i]
+      if(!cycle) {
+        z[i]=p[i]=inv[i]*r[i]
+        rz+=r[i]*z[i]
+      }
       rr+=r[i]*r[i]
     }
     if(cycle && rr>norm*tol*tol) {
@@ -190,16 +195,20 @@ class BlockSolver {
         u[i]+=alpha*p[i]
         r[i]-=alpha*Ap[i]
         rr+=r[i]*r[i]
-        z[i]=inv[i]*r[i]
-        next+=r[i]*z[i]
+        if(!cycle) {
+          z[i]=inv[i]*r[i]
+          next+=r[i]*z[i]
+        }
       }
-      if(cycle && rr>norm*tol*tol) {
-        cycle.apply(r,z)
-        next=dot(r,z)
+      if(rr>norm*tol*tol) {
+        if(cycle) {
+          cycle.apply(r,z)
+          next=dot(r,z)
+        }
+        const beta=next/rz
+        for(let i=0;i<f.length;i++) p[i]=z[i]+beta*p[i]
+        rz=next
       }
-      const beta=next/rz
-      for(let i=0;i<f.length;i++) p[i]=z[i]+beta*p[i]
-      rz=next
       steps++
       if(onStep && steps%100===0) onStep(steps)
     }
@@ -326,13 +335,13 @@ class GridFields {
 // half steps. An odd final interval uses a parent just outside the box, so
 // P still reproduces translations and rotations without stretching a cell.
 class ElasticityMultigrid {
-  constructor(nx,ny,nz,fine=true,shared) {
+  constructor(nx,ny,nz,fine=true,shared,work) {
     const sy=nx+1,sz=sy*(ny+1),nodes=sz*(nz+1)
     const scratch=(buffer,length=3*nodes)=>buffer && buffer.length>=length ?
       buffer.subarray(0,length) : new Float64Array(length)
-    this.inv=scratch(shared?.inv)
     if(fine) this.start=scratch(shared?.start)
     else {
+      this.inv=scratch(shared?.inv)
       this.b=scratch(shared?.b)
       this.x=scratch(shared?.x)
       // PᵀAP has the same 27-point stencil. Index its upper blocks by
@@ -358,11 +367,11 @@ class ElasticityMultigrid {
     }
     if(nodes<=125) {
       this.width=3*(2+sy+sz)
-      this.factor=new Float64Array(3*nodes*this.width)
+      this.factor=scratch(shared?.factor,3*nodes*this.width)
       this.levels=1
       return
     }
-    this.work=scratch(shared?.work)
+    this.work=work ?? scratch(shared?.work)
     const cx=Math.ceil(nx/2),cy=Math.ceil(ny/2),cz=Math.ceil(nz/2)
     this.coarse=new ElasticityMultigrid(cx,cy,cz,false,shared?.coarse)
     this.levels=1+this.coarse.levels
@@ -383,8 +392,12 @@ class ElasticityMultigrid {
     this.layout=layout
     this.values=values
     this.normal=normal
-    this.inv.set(inv)
-    if(normal) for(const i of normal) this.inv[i]=0
+    this.inv=inv
+    if(normal) {
+      this.inv=this.masked ??= new Float64Array(inv.length)
+      this.inv.set(inv)
+      for(const i of normal) this.inv[i]=0
+    }
     return this.project()
   }
 
@@ -574,41 +587,45 @@ class Elasticity extends BlockSolver {
     const slots=new Int32Array(64)
     for(let a=0;a<8;a++) for(let b=a;b<8;b++)
       slots[a*8+b]=offsets.indexOf(shifts[b]-shifts[a])
-    const neighbors=new Int32Array(count*14).fill(-1)
+    // A row has at most 14 blocks. Store the offset within the row
+    // (0..117 doubles) in one byte, reserving -1 for missing blocks.
+    const neighbors=new Int8Array(count*14).fill(-1)
     for(let e=0;e<active.length;e++) if(active[e]) {
       for(let a=0;a<8;a++) {
         const i=elements[8*e+a]
         if(i<0) continue
         for(let b=a;b<8;b++) {
           const j=elements[8*e+b]
-          if(j>=0) neighbors[14*(i/3)+slots[8*a+b]]=j
+          if(j>=0) neighbors[14*(i/3)+slots[8*a+b]]=0
         }
       }
     }
     const rows=new Int32Array(count+1)
     let total=0
-    for(let i=0;i<neighbors.length;i++) {
-      if(i%14===0) rows[i/14]=total
-      if(neighbors[i]>=0) total++
+    for(let i=0;i<count;i++) {
+      rows[i]=total
+      for(let s=0;s<14;s++) if(neighbors[14*i+s]>=0) total++
     }
     rows[count]=total
     const columns=new Int32Array(total)
     total=0
-    for(let i=0;i<neighbors.length;i++) if(neighbors[i]>=0){
-      columns[total]=neighbors[i]
-      neighbors[i]=9*total++
+    for(let i=0;i<count;i++) for(let s=0;s<14;s++) if(neighbors[14*i+s]>=0) {
+      neighbors[14*i+s]=9*(total-rows[i])
+      columns[total++]=3*(i+offsets[s])
     }
     if(owner && (count+1>owner.full.rows.length || total>owner.full.columns.length))
       throw Error('The mirrored grid exceeds the full solver workspace.')
     const workspace=owner ? owner.workspace?.view(count,total) : blockWorkspace(count,total)
-    super(count,normal,workspace)
+    super(count,normal,workspace,owner)
     this.cells=cells
     this.slots=slots
     this.full={rows,columns}
     this.indexBuffer=workspace?.layout
+    this.indices=owner?.indices ?? {nodes:count,blocks:total}
     this.block=neighbors
     this.values=workspace?.values ?? owner?.values.subarray(0,9*total) ?? new Float64Array(9*total)
-    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz,true,owner?.gridCycle)
+    // Ap is dead between the residual update and the next multiply.
+    if(grid.multigrid===true && count>125) this.gridCycle=new ElasticityMultigrid(nx,ny,nz,true,owner?.gridCycle,this.tmp[3])
   }
 
   solve(f,u,tol,limit,onStep) {
@@ -632,7 +649,14 @@ class Elasticity extends BlockSolver {
   // Pack the occupied blocks in place. Assembly always starts from the full grid layout.
   compact() {
     const {rows,columns}=this.full, K=this.values
-    const layout=this.indexBuffer ??= {rows:new Int32Array(rows.length),columns:new Int32Array(columns.length)}
+    if(!this.indexBuffer) {
+      // Lazily reserve one compact layout for both JavaScript solves.
+      const store=this.indices
+      store.rows ??= new Int32Array(store.nodes+1)
+      store.columns ??= new Int32Array(store.blocks)
+      this.indexBuffer={rows:store.rows.subarray(0,rows.length),columns:store.columns.subarray(0,columns.length)}
+    }
+    const layout=this.indexBuffer
     let next=0
     for(let i=0;i<rows.length-1;i++) {
       for(let j=rows[i];j<rows[i+1];j++) {
@@ -651,7 +675,7 @@ class Elasticity extends BlockSolver {
 
   assemble(stiffness) {
     const {elements,local}=this.cells
-    const {block,slots,values:K}=this
+    const {block,slots,values:K,full:{rows}}=this
     K.fill(0)
     for(let e=0;e<stiffness.length;e++) {
       const scale=stiffness[e]
@@ -659,9 +683,11 @@ class Elasticity extends BlockSolver {
       for(let a=0;a<8;a++){
         const i=elements[e*8+a]
         if(i<0) continue
+        const base=9*rows[i/3]
         for(let b=a;b<8;b++){
-          const k=block[14*(i/3)+slots[8*a+b]]
-          if(k<0) continue
+          const offset=block[14*(i/3)+slots[8*a+b]]
+          if(offset<0) continue
+          const k=base+offset
           for(let p=0;p<3;p++){
             const u=k+3*p,v=72*a+3*b+24*p
             K[u]+=scale*local[v]

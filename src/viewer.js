@@ -108,10 +108,20 @@ function vertexNormals({ positions: p, indices: f, voxels, flat, transient }) {
   return normals
 }
 
+// Solved maps and their masks are immutable. Reopening a view should not
+// sort the same cells again or keep a discarded study alive.
+const colorLimits = new WeakMap()
 function fieldLimit(field, active) {
   if (!field) return 0
-  const values = field.filter((_, i) => active[i]).sort()
-  return values[Math.floor(values.length * 0.995)] || values.at(-1)
+  const prior = colorLimits.get(field)
+  if (prior && prior.active === active) return prior.limit
+  const buffer = field instanceof Float32Array ? new Float32Array(field.length) : new Float64Array(field.length)
+  let n = 0
+  for (let i = 0; i < field.length; i++) if (active[i]) buffer[n++] = field[i]
+  const values = buffer.subarray(0, n).sort()
+  const limit = values[Math.floor(n * 0.995)] || values.at(-1) || 0
+  colorLimits.set(field, { active, limit })
+  return limit
 }
 
 function fieldColors({ nx, ny, nz, pitch }, p, values, max, fill) {

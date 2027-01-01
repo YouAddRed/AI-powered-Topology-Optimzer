@@ -202,7 +202,11 @@
               <div class="more">
                 <div id="matingPanel" hidden>
                   <h3>Mating faces</h3>
-                  <p class="note">Pick a flat STL face to keep its outline and the material behind it. Click again to remove it.</p>
+                  <label class="row">Surface<select id="matingKind">
+                    <option value="flat">Flat face</option>
+                    <option value="curve">Curved wall</option>
+                  </select></label>
+                  <p class="note" id="matingHelp">Pick a flat face to keep its outline. Click it again to remove it.</p>
                   <label class="row">Backing (mm)<input id="backingDepth" type="number" step="any" min="0.01" placeholder="Wall target" /></label>
                   <button type="button" id="pickMating" aria-pressed="false">Pick mating faces</button>
                   <div id="matingList"></div>
@@ -449,7 +453,6 @@
               <button id="undoFix" hidden>Undo fix</button>
             </div>
           </section>
-          <p id="eta" class="note" hidden></p>
           <button id="run">
             <span class="play"></span><span id="runLabel">Run optimization</span>
           </button>
@@ -555,8 +558,13 @@
             </div>
             <button id="skip" title="Show the selected design">Skip</button>
           </div>
-          <div id="heat" hidden>0 <span></span> <b id="heatMax"></b><small id="heatLabel"></small></div>
+          <div id="heat" hidden>
+            0 <span></span> <b id="heatMax"></b>
+            <small id="heatLabel"></small>
+            <div id="heatReadout"></div>
+          </div>
           <div id="notice" role="alert" hidden></div>
+          <div id="eta" hidden></div>
           <div id="progress"></div>
         </div>
         <section id="results">

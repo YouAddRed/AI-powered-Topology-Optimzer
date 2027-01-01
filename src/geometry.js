@@ -491,7 +491,7 @@ function missingSTLFace(p,id,boundary) {
   return face
 }
 
-function checkSTLEdges(p,inspect=false) {
+function stlAdjacency(p,inspect=false) {
   const n=p.length/3
   const order=new Uint32Array(n)
   for(let i=0;i<n;i++) order[i]=i
@@ -503,7 +503,6 @@ function checkSTLEdges(p,inspect=false) {
     if(i && compare(order[i-1],order[i])) vertex++
     id[order[i]]=vertex
   }
-  const faces=components(n/3)
   const edges=new Float64Array(n), next=new Int32Array(n)
   for(let i=0;i<n;i++){
     const a=id[i],b=id[i%3===2?i-2:i+1]
@@ -539,6 +538,12 @@ function checkSTLEdges(p,inspect=false) {
     const flips=windingRepairs(p,next,id)
     if(flips.length) throw Object.assign(Error('The STL has reversed triangles. You can correct their orientation without moving any vertices.'),{bad:flips,canOrient:true})
   }
+  return {order,id,next,vertex}
+}
+
+function checkSTLEdges(p,inspect=false) {
+  const n=p.length/3,faces=components(n/3)
+  const {order,id,next,vertex}=stlAdjacency(p,inspect)
   for(let i=0;i<n;i+=2) {
     const a=order[i],b=order[i+1]
     next[a]=nextCorner(b)
