@@ -261,6 +261,7 @@ function applyContacts(grid,c,sourcePads) {
   }
   if(sourcePads) {
     // Split the actual contacts in place. Searching for the nearest face would change the load case.
+    let missing=0,first
     for(const pad of sourcePads) for(let q=0;q<4;q++) {
       const {d,center,code,loadIndex}=pad, high=code&1
       const corners=pad.lo===undefined ? null : paintWeights(pad,q)
@@ -270,10 +271,20 @@ function applyContacts(grid,c,sourcePads) {
       pos[(d+1)%3]+=q&1
       pos[(d+2)%3]+=q>>1
       const i=pos[0]+nx*(pos[1]+ny*pos[2]), step=high?1:-1
-      if(!active[i] || (pos[d]+step>=0 && pos[d]+step<dims[d] && active[i+step*stride[d]]))
-        throw Error('A contact is missing on the finer grid. Check the supports and forces.')
+      if(!active[i] || (pos[d]+step>=0 && pos[d]+step<dims[d] && active[i+step*stride[d]])) {
+        if(++missing===1) {
+          const target=pad.clamped?'support':'load '+(loadIndex+1)
+          const face=(high?'+':'-')+'XYZ'[d]
+          const point=pos.map((v,k)=>'XYZ'[k]+' '+Number(((v+(k===d?high:.5))*grid.pitch).toPrecision(6)))
+          first=target+' on '+face+' at '+point.join(', ')+' mm. '+
+            (active[i]?'That face is inside the part.':'That cell is empty.')
+        }
+        continue
+      }
       addFace(i,pos,d,high,loads[loadIndex],corners && pad,corners,q)
     }
+    if(missing) throw Error('The finer grid cannot use '+missing+' contact face'+(missing===1?'':'s')+
+      '. Check the '+first+' No contacts were moved.')
   } else for(const point of supports) addPatch(point)
   let left=0,right=nx-1,front=0,back=ny-1,base=0
   if(!sourcePads && !supports.length && total!==active.length){

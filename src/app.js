@@ -1529,7 +1529,7 @@ function showGridResult(method) {
     ' puts peak stress above the entered yield strength of ' + config.yieldMPa + ' MPa.'))
   $('gridDetail').textContent = gridSizeText(fine) + ' · residual ' + fine.residual.toExponential(2) +
     '. ' + (adaptive ? 'Cells narrow to ' + precision(fine.cellSizeMM) + ' mm near contacts and where forces were out of balance. ' : '') +
-    'Stress and strain use sampled peaks.'
+    'Stress and strain use sampled peaks. Contacts use grid faces. A rounded surface may stop short of a support.'
   $('gridLayer').value = 'difference'
   gridView.reset(view.yaw,view.el)
   gridView.fitPending = true
