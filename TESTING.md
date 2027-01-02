@@ -84,7 +84,9 @@ node tests/spans.cjs
 node tests/detail.cjs
 ```
 
-The [fit measurements](tests/PRINT-FIT.md) compare both formats. Add `--slice` to the curved mating test for a local Bambu Studio check. The wall trial requires 6 mm throughout two changes in material allowance, acceptance and undo. The UI test covers shared units, active masks, time estimates, restarts and cancellation at widths between 320 and 1440 px. [Local stress measurements](tests/DETAIL-RESULTS.md) compare two experimental grid priorities with the current rule and a uniform reference.
+The [fit measurements](tests/PRINT-FIT.md) compare both formats. Add `--slice` to the curved mating test for a local Bambu Studio check. The wall trial requires 6 mm throughout two changes in material allowance, acceptance and undo. The UI test covers shared units, active masks, time estimates, restarts and cancellation at widths between 320 and 1440 px. [Local stress measurements](tests/DETAIL-RESULTS.md) compare the two fixed-budget experiments and the optional high-detail check with the standard check and a uniform reference.
+
+Run `node tests/mating-features.cjs` for detection of cylindrical and conical faces, flat pads, ambiguous fillets and dense input. Run `python tests/gridcheck.py` to check all three grid results, a stress crossing the entered yield strength, the mobile view, saved reports and cache invalidation. Run `python tests/confidence.py` for missing inputs, grid deltas and saved design exports, including a canceled preview and a blocked save. Run `python tests/mating.py --countersink` to export a countersunk washer through the preview and compare 361 bore and seat measurements. Add `--slice` for the local Bambu Studio check.
 
 ## Mating faces, loads and material directions
 
@@ -288,7 +290,7 @@ The input checks distinguish separate bodies across a sub-cell gap from a hollow
 
 The replay test cancels force placement during playback and checks that the timeline remains usable. It also checks distinct intermediate shapes, pause, scrubbing, skip, full playback and the three shared color scales. It stops a run after several iterations, then solves a real imported STL, checks that playback begins on its source triangles and ends on its selected mesh, edits the load, and repeats a run with reduced motion.
 
-The comparison test switches between alternatives, checks both sets of solved fields against the shared color scale and downloads an independent STL. The filament test switches wall modes, reloads stored settings, checks invalid inputs and sends the derived thickness through the optimizer. It checks layer height and the solid mass estimate after solving.
+The comparison test switches between alternatives, checks both sets of solved fields against the shared color scale and downloads an independent STL. It also checks named designs and verifies matching trimmed STL and 3MF triangles, including refusal when the trimmed movement exceeds the limit. The filament test switches wall modes, reloads stored settings, checks invalid inputs and sends the derived thickness through the optimizer. It checks layer height and the solid mass estimate after solving.
 
 The manufacturing test opens `#print-check`, compares the two footprint diagrams, changes direction without starting a solver, checks the 320 and 390 pixel layouts and reads the binary download. It checks an off-axis export against the preview bounds, a single-point contact and the return to an axial print position. It also solves a freestanding study, switches direction over thin spots and checks that an edit clears the result. To validate the downloaded copy independently, append `-- "%TEMP%/FormaTests/Oriented.stl"` to the Blender command below in Command Prompt.
 

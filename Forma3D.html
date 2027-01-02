@@ -1093,6 +1093,14 @@ strong small {
 #compareTrials { margin-bottom: 12px; color: var(--accent) }
 #trialDialog .stack { margin-top: 16px }
 #trialStatus { font-size: 14px }
+#trialActions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: end; flex-shrink: 0 }
+#trialActions select { height: 38px }
+#trialDialog #trialDelta { color: var(--ink); margin-top: 10px }
+#trialExportStatus:empty { display: none }
+@media (max-width: 740px) {
+  #trialActions { width: 100%; flex-shrink: 1 }
+  #trialActions select { flex: 1 1 auto }
+}
 #trialPane { --split: 50%; --bar: 40px }
 #trialPane:has(#trialScale:not([hidden])) { --bar: 72px }
 #trialPane canvas { inset: 0; height: calc(100% - var(--bar)) }
@@ -1324,6 +1332,11 @@ dialog {
 #matingList:empty { display:none }
 #matingList button { justify-content:space-between; height:auto; padding:8px; text-align:left; font-size:12px; gap:4px }
 #pickMating[aria-pressed="true"] { color:white; background:#087769 }
+#matingDialog[open] { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+#matingDialog h2 { font:650 21px var(--display) }
+#matingDialog .row { flex-wrap:wrap; gap:8px }
+#acceptMating { background:var(--accent); color:white }
+#acceptMating:enabled:hover { background:#164795 }
 #regionList:not(:empty), #regionForm { display:grid; gap:12px }
 #regionList:empty { display:none }
 #regionList button { height:auto; min-height:34px; text-align:left; justify-content:start; padding:8px }
@@ -1391,6 +1404,15 @@ dialog::backdrop {
 #contents ul { padding-left: 18px }
 #contents summary { padding: 9px 0; color: var(--accent) }
 #contents details { margin-bottom: 14px }
+#resultChecks { display:grid; grid-template-columns:9.5em 1fr; font-variant-numeric:tabular-nums; line-height:1.45 }
+#resultChecks dt, #resultChecks dd { margin:0; padding:7px 0; border-top:1px solid var(--line) }
+#resultChecks dt { color:var(--ink); font-weight:600; padding-right:10px }
+#resultChecks .risk { color:#97441a }
+@media (max-width:500px) {
+  #resultChecks { display:block }
+  #resultChecks dt { padding-bottom:1px }
+  #resultChecks dd { padding-top:0; border:0 }
+}
 #json { color: white; background: var(--accent); border: none }
 #close {
   font-size: 24px;
@@ -2254,6 +2276,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   <p class="note" id="matingHelp">Pick a flat face to keep its outline. Click it again to remove it.</p>
                   <label class="row">Backing (mm)<input id="backingDepth" type="number" step="any" min="0.01" placeholder="Wall target" /></label>
                   <button type="button" id="pickMating" aria-pressed="false">Pick mating faces</button>
+                  <button type="button" id="previewMating" aria-haspopup="dialog">Preview detected features</button>
+                  <dialog id="matingDialog" aria-labelledby="matingTitle">
+                    <h2 id="matingTitle">Review mating features</h2>
+                    <p class="note">Check the orange area before protecting it. Drag to rotate. Green surfaces already have backing.</p>
+                    <label class="stack">Possible match<select id="matingChoice"></select></label>
+                    <div class="sectionPlot"><canvas id="matingScene" aria-label="Rotate the imported part to inspect the orange surface"></canvas></div>
+                    <p class="note" id="matingDetails" role="status"></p>
+                    <div class="row"><button type="button" id="cancelMating">Cancel</button>
+                      <button type="button" id="acceptMating">Protect feature</button></div>
+                  </dialog>
                   <div id="matingList"></div>
                   <p class="note" id="matingStatus" role="status" hidden></p>
                 </div>
@@ -2749,7 +2781,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <h2 id="trialTitle">Compare designs</h2>
         <button id="closeTrial" aria-label="Close design comparison">×</button>
       </div>
-      <label class="stack">Compare the selected shape with<select id="trialPick"></select></label>
+      <label class="stack"><span id="trialSelected">Compare the selected shape with</span><select id="trialPick"></select></label>
+      <p id="trialCriteria" class="note" hidden>Among passing shapes under the same loads, Lightest uses the least material, Stiffest has the lowest work and Balanced minimizes work × volume. Print-friendly ranks shapes that balance on the bed and have wall samples by thin spots, overhang share and smoothness.</p>
       <p id="trialStatus" role="status"></p>
       <div class="buildGrid" id="trialResults" hidden>
         <div class="inspection" id="trialPane">
@@ -2770,13 +2803,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <thead><tr><th>Measure</th><th>Selected</th><th>Alternative</th></tr></thead>
             <tbody id="trialRows"></tbody>
           </table>
+          <p id="trialDelta" class="note"></p>
           <p class="note" id="trialPrint"></p>
         </div>
       </div>
       <div class="printFooter">
         <p class="note" id="trialHint"></p>
-        <button id="saveTrial" disabled>Save alternative STL</button>
+        <div id="trialActions">
+          <select id="trialBoundary" aria-label="Alternative boundary" hidden>
+            <option value="solved">As solved</option>
+            <option value="source">Intersect with STL</option>
+          </select>
+          <select id="trialFormat" aria-label="Alternative file format">
+            <option value="stl">STL</option>
+            <option value="3mf">3MF</option>
+          </select>
+          <button id="saveTrial" disabled>Save alternative</button>
+        </div>
       </div>
+      <p id="trialExportStatus" role="status" class="note"></p>
     </dialog>
     <dialog id="gridDialog" aria-labelledby="gridTitle">
       <div class="resultHead">
@@ -2804,6 +2849,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <p id="gridAgreement" hidden></p>
           <p id="gridLegend"></p>
           <p id="gridDetail" class="note"></p>
+          <button type="button" id="detailCheck" hidden>Check high detail</button>
         </div>
       </div>
       <div class="printFooter">
@@ -5131,14 +5177,14 @@ function planarPatch(mesh,triangle,tolerance){
 // Original STL corners stay in triangle order even when a shell is flipped.
 // Reuse the exact edge pairing from import. Never jump a gap or a point contact.
 const wallNeighbors=new WeakMap()
-function curvedPatch(mesh,triangle,tolerance){
+function curvedPatch(mesh,triangle,tolerance,scan=false){
   if(!wallNeighbors.has(mesh)) wallNeighbors.set(mesh,stlAdjacency(mesh.positions).next)
   const next=wallNeighbors.get(mesh),limit=Math.cos(Math.PI/6)-1e-7
   const facets=[],seen=new Set(),pending=new Set([triangle])
   let areaMM2=0
   for(const start of pending){
     if(seen.has(start)) continue
-    if(facets.length>=512) throw Error('This wall spans over 512 planes. Simplify the STL or pick a flat face.')
+    if(!scan && facets.length>=512) throw Error('This wall spans over 512 planes. Simplify the STL or pick a flat face.')
     const seed=sourceTriangle(mesh,start)
     const facet={triangle:start,triangles:[start],normal:seed.normal,areaMM2:0}
     seen.add(start)
@@ -5161,8 +5207,105 @@ function curvedPatch(mesh,triangle,tolerance){
     facets.push(facet)
     areaMM2+=facet.areaMM2
   }
-  if(facets.length<2) throw Error('Pick a curved wall with turns up to 30° or switch to Flat face.')
+  if(!scan && facets.length<2) throw Error('Pick a curved wall with turns up to 30° or switch to Flat face.')
   return {triangle,triangles:[...seen],curved:true,facets,areaMM2}
+}
+
+// A smooth strip alone could be a fillet running into a flat face. Require two
+// closed circular rims and check the entire strip against the inward taper.
+function boreBand(mesh,patch,tolerance){
+  const next=wallNeighbors.get(mesh),inside=new Set(patch.triangles),edges=new Map()
+  const corner=i=>mesh.positions.subarray(3*i,3*i+3)
+  for(const id of inside) for(let i=id*3;i<id*3+3;i++){
+    if(inside.has(Math.floor(next[i]/3))) continue
+    const key=corner(i).join(',')
+    if(edges.has(key)) return
+    edges.set(key,i)
+  }
+  const rims=[]
+  while(edges.size){
+    if(rims.length===2) return
+    const start=edges.keys().next().value,points=[],across=[]
+    let key=start
+    do {
+      const i=edges.get(key)
+      if(i===undefined) return
+      edges.delete(key)
+      points.push(corner(i))
+      across.push(Math.floor(next[i]/3))
+      key=corner(nextCorner(i)).join(',')
+    } while(key!==start)
+    if(points.length<12) return
+    const center=[0,1,2].map(k=>points.reduce((s,p)=>s+p[k],0)/points.length)
+    const radius=Math.hypot(...center.map((v,k)=>v-points[0][k]))
+    if(radius<=tolerance) return
+    rims.push({center,radius,across,points})
+  }
+  if(rims.length!==2) return
+  const [a,b]=rims.sort((u,v)=>u.radius-v.radius)
+  const delta=b.center.map((v,k)=>v-a.center[k])
+  const height=Math.hypot(...delta)
+  if(height<=tolerance) return
+  const axis=delta.map(v=>v/height)
+  for(const rim of rims)
+    if(rim.points.some(p=>Math.abs(planeGap({a:rim.center,normal:axis},p))>tolerance)) return
+  for(const id of inside){
+    const tri=sourceTriangle(mesh,id)
+    for(const p of [tri.a,tri.b,tri.c]){
+      const z=planeGap({a:a.center,normal:axis},p)
+      const radial=axis.map((v,k)=>p[k]-a.center[k]-z*v)
+      if(z < -tolerance || z>height+tolerance ||
+         Math.abs(Math.hypot(...radial)-a.radius-(b.radius-a.radius)*z/height)>tolerance ||
+         !(radial.reduce((s,x,k)=>s+x*tri.normal[k],0)<0)) return
+    }
+  }
+  return {patch,small:a,large:b,bore:b.radius-a.radius<=tolerance}
+}
+
+function matingCandidates(mesh,depthMM,kept=[]){
+  const count=mesh.indices.length/3
+  if(count>50000) throw Error('Preview supports up to 50,000 triangles. Pick faces manually or simplify the STL.')
+  const tolerance=Math.hypot(...stlBounds(mesh.positions).dims)*1e-7
+  const seen=new Uint8Array(count),reserved=new Uint8Array(count)
+  for(const patch of kept) for(const id of patch.triangles) reserved[id]=1
+  const bands=[],bores=new Map(),pads=[]
+  for(let triangle=0;triangle<count;triangle++){
+    if(seen[triangle]) continue
+    const patch=curvedPatch(mesh,triangle,tolerance,true)
+    for(const id of patch.triangles) seen[id]=1
+    if(patch.triangles.some(id=>reserved[id])) continue
+    if(patch.facets.length===1 && patch.triangles.length>=2) pads.push(patch)
+    if(patch.facets.length<12 || patch.facets.length>512) continue
+    const band=boreBand(mesh,patch,tolerance*5)
+    if(!band) continue
+    if(band.bore) for(const id of patch.triangles) bores.set(id,band)
+    bands.push(band)
+  }
+  const choices=[]
+  function offer(label,patches,normal){
+    if(choices.length>=32) return
+    choices.push({label,normal,triangles:patches.flatMap(p=>p.triangles),
+      areaMM2:patches.reduce((s,p)=>s+p.areaMM2,0),
+      selections:patches.map(p=>({triangle:p.triangle,depthMM,curved:p.facets.length>1}))})
+  }
+  for(const band of bands) if(!band.bore){
+    const rim=band.small.across,bore=bores.get(rim[0])
+    if(bore && rim.every(id=>bores.get(id)===bore)){
+      bore.sinks??=[]
+      bore.sinks.push(band)
+    }
+  }
+  for(const bore of bands) if(bore.bore){
+    const sinks=bore.sinks ?? [],end=sinks[0] ?? bore
+    const normal=end.large.center.map((v,k)=>v-end.small.center[k])
+    offer(sinks.length?'Countersink + bore':'Bore wall',[bore.patch,...sinks.map(s=>s.patch)],normal)
+  }
+  for(const p of pads.sort((a,b)=>b.areaMM2-a.areaMM2)){
+    if(choices.length>=32) break
+    const {normal,face}=sourceTriangle(mesh,p.triangle)
+    offer('Flat pad '+face,[p],normal)
+  }
+  return choices
 }
 
 function pinBacking({nx,ny,nz,active,pitch},mask,{a,b,c},normal,depthMM){
@@ -7446,37 +7589,39 @@ function optimize(m,c,report=()=>{},offer=false) {
     allowance,penalty:cost(best.score)/cost(strict)-1}
   const refinement=leader && c.curve==='Auto' ? {before:leader.compliance,volumeBefore:leader.volumeFraction,
     accepted:!!best.score.variant,after:best.score.compliance,volumeAfter:best.score.volumeFraction} : undefined
-  // Keep only the fields needed to reconstruct two distinct passing trials.
-  // These choices are made after Auto has settled the winner.
+  // Only rank designs after the winner is settled. One shape can lead several measures.
   const alternatives=[]
-  if(allowance || ribStudy) {
-    const used=[best.score]
+  if(designs.length>1) {
     const passing=designs.filter(d=>Number.isFinite(cost(d.score)))
-    function keep(reason,value) {
-      let pick,low=Infinity
-      for(const d of passing) {
-        if(used.some(s=>s.volume===d.score.volume && s.normalVariation===d.score.normalVariation)) continue
-        const rank=value(d.score)
-        if(rank<low) { low=rank; pick=d }
-      }
+    const same=(a,b)=>a.volume===b.volume && a.normalVariation===b.normalVariation
+    choice.names=[]
+    function keep(pick,reason,name) {
       if(!pick) return
       const {score,density,fraction}=pick
-      used.push(score)
-      alternatives.push({index:results.indexOf(score),reason,fraction,density,
-        penalty:cost(score)/cost(strict)-1,withinBand:cost(score)<=ceiling})
+      let item=same(score,best.score) ? choice : alternatives.find(d=>same(score,results[d.index]))
+      if(!item) {
+        item={index:results.indexOf(score),reason,names:[],fraction,density,
+          penalty:cost(score)/cost(strict)-1,withinBand:cost(score)<=ceiling}
+        alternatives.push(item)
+      }
+      if(name) item.names.push(name)
+    }
+    function lowest(value,pool=passing) {
+      return pool.reduce((a,b)=>!a || value(b.score)<value(a.score) ? b : a,null)
     }
     if(ribStudy) {
-      if(best.score.rib) keep('unbraced',s=>s===reference ? 0 : Infinity)
-      else keep('rib',s=>s.rib ? cost(s) : Infinity)
+      if(best.score.rib) keep(passing.find(d=>d.score===reference),'unbraced')
+      else keep(lowest(cost,passing.filter(d=>d.score.rib)),'rib')
     }
-    keep('score',cost)
-    if(c.build && alternatives.length<2) keep('overhang',s=>{
-      const p=s.build.print
-      return p.margin>0 && p.contact>0 && s.movement<=best.score.movement &&
-          p.overhang<best.score.build.print.overhang ? cost(s) : Infinity
+    keep(lowest(s=>s.volume),'lightest','Lightest')
+    keep(lowest(s=>s.compliance),'stiffest','Stiffest')
+    const sampled=passing.filter(({score:{build}})=>{
+      return build?.walls?.tested && build.print.margin>0 && build.print.contact>0
     })
-    if(alternatives.length<2) keep('smooth',s=>
-      s.normalVariation<best.score.normalVariation ? cost(s) : Infinity)
+    keep(sampled.sort((a,b)=>printOrder(a.score,b.score))[0],'print','Print-friendly')
+    keep(lowest(s=>s.compliance*s.volumeFraction),'balanced','Balanced')
+    keep(winner,'score')
+    if(!alternatives.length) keep(lowest(cost,passing.filter(d=>!same(d.score,best.score))),'score')
   }
   const {score,solutions,work,...geometry}=best
   if(c.layerTensionMPa || c.layerShearMPa) geometry.layerStress={}
@@ -7744,12 +7889,13 @@ function adaptiveSolver({masterCount,layout,values,workspace}) {
 
 // Estimate the energy omitted by constraining each midpoint. Lift a provisional
 // solution, then measure force imbalance on all fine nodes, weighted by flexibility.
-function refinementError(grid,split,cells,progress) {
+function refinementError(grid,split,cells,progress,detail=false) {
   const matrix=adaptiveMatrix(grid,split)
   const solver=adaptiveSolver(matrix)
   const {elements,local}=cells
   const {nx,ny,fill}=grid,sy=nx+1,sz=sy*(ny+1)
   const error=new Float64Array(grid.forces[0].length/3)
+  const peak=detail && new Float64Array(split.length)
   const diag=new Float64Array(error.length),v=new Float64Array(24)
   for(const [load,force] of grid.forces.entries()) {
     const rhs=matrix.reduce(force),x=new Float64Array(rhs.length)
@@ -7762,6 +7908,7 @@ function refinementError(grid,split,cells,progress) {
         if(n>=0) diag[n/3]+=fill[i]
         for(let k=0;k<3;k++) v[a*3+k]=n<0?0:u[n+k]
       }
+      let work=0
       for(let a=0;a<8;a++){
         const n=elements[i*8+a]
         if(n<0) continue
@@ -7769,7 +7916,14 @@ function refinementError(grid,split,cells,progress) {
           let w=0
           for(let j=0;j<24;j++) w+=local[(a*3+k)*24+j]*v[j]
           r[n+k]-=fill[i]*w
+          if(peak) work+=v[3*a+k]*w
         }
+      }
+      // Use work per unit material for ranking only. Multiplying by fill
+      // here would hide high strain in partly occupied boundary cells.
+      if(peak) {
+        const p=Math.floor(i%nx/2)+nx/2*(Math.floor(i/nx/2)%(ny/2)+ny/2*Math.floor(i/(nx*ny*2)))
+        peak[p]=Math.max(peak[p],work)
       }
     }
     for(let n=0;n<error.length;n++) if(diag[n]) {
@@ -7783,12 +7937,13 @@ function refinementError(grid,split,cells,progress) {
     const n=2*(x+sy*y+sz*z)
     for(let k=0;k<=2;k++) for(let j=0;j<=2;j++) for(let d=0;d<=2;d++)
       score[i]+=error[n+d+j*sy+k*sz]
+    if(peak) score[i]*=Math.sqrt(peak[i])
   }
   return score
 }
 
 // Kinematics may stay coarse, but every cut is measured at half pitch.
-function refinementPlan(model,grid,cells,progress) {
+function refinementPlan(model,grid,cells,progress,detail=false) {
   const {nx,ny,nz}=model, plane=nx*ny, n=nx*ny*nz
   const sizes=new Uint8Array(n), split=new Uint8Array(n)
   let occupied=0
@@ -7819,9 +7974,9 @@ function refinementPlan(model,grid,cells,progress) {
     else candidates.push(i)
   }
   // Keep the contact neighborhood even if it exceeds the usual work target.
-  const budget=Math.min(uniformLimit,Math.ceil(occupied+.55*(grid.total-occupied)))
+  const budget=Math.min(uniformLimit,Math.ceil(occupied+(detail ? .95 : .55)*(grid.total-occupied)))
   if(elements<budget && candidates.length) {
-    const priority=refinementError(grid,split,cells,progress)
+    const priority=refinementError(grid,split,cells,progress,detail)
     candidates.sort((a,b)=>priority[b]-priority[a])
     for(const i of candidates) if(elements+sizes[i]-1<=budget) refine(i)
   }
@@ -7843,7 +7998,7 @@ function fieldSummary(fields) {
 }
 
 function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') {
-  const grid=refinedGrid(model,mesh,method==='adaptive')
+  const grid=refinedGrid(model,mesh,method==='adaptive' || method==='detail')
   return verifyOnGrid(model,config,grid,energy,progress,method)
 }
 
@@ -7861,11 +8016,11 @@ function compareLayerAxes(model,config,fill,progress=()=>{}) {
 }
 
 function solveMeasured(model,config,m,progress,method) {
-  const adaptive=method==='adaptive'
+  const adaptive=method==='adaptive' || method==='detail'
   const {nx,ny,nz,pitch,fill}=m
   if(m.weight) m={...m,forces:caseForces(m,fill)}
   const recovery=adaptive && new GridFields(m,m.fixed)
-  const plan=adaptive && refinementPlan(model,m,recovery,progress)
+  const plan=adaptive && refinementPlan(model,m,recovery,progress,method==='detail')
   const matrix=adaptive && adaptiveMatrix(m,plan.split)
   const solver=adaptive ? adaptiveSolver(matrix) : new Elasticity(m,m.fixed)
   if(!adaptive) solver.assemble(fill)
@@ -9355,11 +9510,58 @@ function pickMating(point) {
   setMating([...matingFaces,next])
 }
 
+const matingPreview = new Viewer(document.getElementById('matingScene'))
+function previewMating() {
+  if (worker || !model || !$('backingDepth').reportValidity()) return
+  const depth = $('backingDepth').valueAsNumber || wallTarget(config.build)
+  const dialog = $('matingDialog'), choice = $('matingChoice'), status = $('matingStatus')
+  const mesh = imported.mesh ??= sourceSTL(imported)
+  let choices
+  try {
+    choices = matingCandidates(mesh,depth,grid.interfaces?.patches)
+    if (!choices.length) throw Error('No separate bore walls or flat pads found. Try picking a face manually.')
+  } catch (error) {
+    status.hidden = false
+    status.textContent = error.message
+    return
+  }
+  choice.replaceChildren(...choices.map((p,i)=>new Option((i+1)+'. '+p.label+' · '+pretty(p.areaMM2)+' mm²',i)))
+  function inspect() {
+    const {normal:[x,y,z],triangles,selections} = choices[choice.selectedIndex]
+    const marks = matingView().marks ?? new Uint8Array(mesh.indices.length/3)
+    for (const id of triangles) marks[id] = 1
+    matingPreview.reset(Math.atan2(x,-y)+.25,Math.atan2(z,Math.hypot(x,y))*.78)
+    matingPreview.set(grid,{}, {...mesh,source:false,marks})
+    $('matingDetails').textContent = selections.length + (selections.length===1?' surface':' surfaces') +
+      ' · '+precision(depth)+' mm backing. '+(result?'Adding this feature clears the current result.':'Only the selected feature will be added.')
+  }
+  // This select lives inside the study form. Browsing must leave solved results intact.
+  choice.oninput = e => {
+    e.stopPropagation()
+    inspect()
+  }
+  $('cancelMating').onclick = ()=>dialog.close()
+  $('acceptMating').onclick = ()=>{
+    const next = [...matingFaces,...choices[choice.selectedIndex].selections]
+    dialog.close()
+    setMating(next)
+  }
+  dialog.onclose = ()=>{
+    if (dialog.open) return
+    matingPreview.mesh = matingPreview.solid = matingPreview.m = null
+    choice.oninput = $('acceptMating').onclick = $('cancelMating').onclick = dialog.onclose = null
+  }
+  dialog.showModal()
+  inspect()
+}
+
 function showMating() {
   const custom = $('preset').value==='custom'
   $('matingPanel').hidden = !custom
   if (custom) matingHelp()
   $('pickMating').disabled = !model
+  $('previewMating').disabled = !model
+  $('previewMating').onclick = previewMating
   $('backingDepth').disabled = !custom
   $('matingList').replaceChildren(...matingFaces.map(({depthMM},i)=>{
     const button = document.createElement('button')
@@ -9586,29 +9788,36 @@ function spanNote(spans) {
     : ' No short spans found between near-opposite faces.'
 }
 
-function saveCheckedSTL(mesh, current, status, suffix, curve, score=result) {
+function saveCheckedSTL(mesh, current, status, suffix, curve, score=result, {format='stl',intersect=false,done}={}) {
   const study = result
-  const clip = !!model.interfaces
+  const clip = !!model.interfaces || intersect
   const bed = clip && score===study ? study.printView : null
   const task = exportWorker(clip)
-  const original = status.textContent
-  status.textContent = 'Checking the export surface…'
+  const original = score===study ? status.textContent : format.toUpperCase() + ' checked.'
+  status.textContent = clip ? 'Intersecting surfaces and rechecking the original loads…' : 'Checking the export surface…'
   function finish({error,file,probe,walls,trim,progress}) {
-    if (progress) return
+    if (result!==study || mesh!==current()) return task.terminate()
+    if (progress) {
+      status.textContent = 'Solving the trimmed part · Load case ' + progress.load + ' · Step ' + progress.steps
+      return
+    }
     task.terminate()
-    if (result!==study || mesh!==current()) return
-    if (trim?.limitMet===false) error = 'The restored part exceeds the movement limit.'
+    done?.()
+    if (trim?.limitMet===false) error = 'Trimmed movement exceeds your ' + config.limit + ' mm limit.'
     if (error) {
       status.textContent = 'Export stopped. ' + error
       return
     }
-    status.textContent = interfaceNote(trim) + original + (probe.thin || walls.thin ?
+    const change = trim ? 'Movement ' + precision(trim.originalMovement) + ' to ' + precision(trim.movement) +
+      ' mm after trimming. Peak stress ' + precision(trim.maxVonMisesMPa) + ' MPa. ' : ''
+    status.textContent = interfaceNote(trim) + change + original + (probe.thin || walls.thin ?
       ' Thin spots found. Check the layers in your slicer.' : '') + spanNote(probe.spans)
-    download(file,'stl',file.type,suffix,curve)
+    download(file,format,file.type,suffix,curve)
   }
   task.onerror = () => finish({error:'Try a smaller mesh.'})
   task.onmessage = ({data}) => finish(data)
-  task.postMessage({mesh:bed ? study.mesh : mesh,bed,config,format:'stl',quick:true,...clipInputs(clip,score)})
+  task.postMessage({mesh:bed ? study.mesh : mesh,bed,config,format,quick:true,...clipInputs(clip,score)})
+  return task
 }
 
 function openExport() {
@@ -9619,7 +9828,7 @@ function openExport() {
   const preview = exportPreview
   preview.reset()
   const study = result
-  let task, file
+  let task, file, checked
   $('exportSource').hidden = !custom
   const protectedFaces = !!model.interfaces
   $('boundary').value = protectedFaces ? 'source' : 'solved'
@@ -9680,6 +9889,8 @@ function openExport() {
       preview.set(model,config,data.output || study.mesh)
       $('exportPreview').style.visibility = ''
       file = data.file
+      checked = {format,triangles:stats.triangles,volumeMM3:stats.volume,closedShells:1,
+        walls,probe,loadsRechecked:!!trim,trim:trim ?? null}
       save.disabled = false
     }
     task.postMessage({mesh:study.mesh,format,config,...clipInputs(clip,study)})
@@ -9695,7 +9906,8 @@ function openExport() {
   }
   save.onclick = () => {
     if (!file || result!==study) return
-    download(file,$('exportFormat').value,file.type,$('boundary').value==='source' ? '-trimmed' : '')
+    download(file,checked.format,file.type,checked.trim ? '-trimmed' : '')
+    study.designExport = checked
     dialog.close()
   }
   prepare()
@@ -11287,10 +11499,26 @@ function bondReport(axes) {
     rows.join('') + '</ul><p>These checks omit combined failure, sparse infill and print defects.</p>'
 }
 
-function studyMeasures() {
+function savedGrams() {
   const density = solidDensity(config)
-  const saved = density && (model.total * model.pitch**3 - result.volume) * density / 1000
-  const stress = config.yieldMPa && fieldSummary(result.fields).maxVonMisesMPa
+  return density && (model.total * model.pitch**3 - result.volume) * density / 1000
+}
+
+function firstYieldFactor(stress) {
+  return !config.transverse && config.yieldMPa>0 && stress>0 ? config.yieldMPa/stress : undefined
+}
+
+function studyMeasures(stress) {
+  const density = solidDensity(config)
+  const change = (before,after) => before ? 100*(after/before-1) : null
+  const gridChanges = {}
+  for (const [method,fine] of Object.entries(result.checks || {})) {
+    gridChanges[method] = {movementPercent:change(result.movement,fine.movement),
+      peakStressPercent:change(stress,fine.maxVonMisesMPa),
+      factorAgainstYield:firstYieldFactor(fine.maxVonMisesMPa)}
+  }
+  const yieldStatus = config.transverse ? 'layered' : !(config.yieldMPa>0) ? 'missingStrength' :
+    !(stress>0) ? 'noPeakStress' : 'estimated'
   const layers = result.layerStress
   const layerChecks = layers && [...'XYZ'].map((axis,i) => {
     const tensionMPa = layers.tensionMPa[i], shearMPa = layers.shearMPa[i]
@@ -11298,8 +11526,11 @@ function studyMeasures() {
       tensionRatio:config.layerTensionMPa && tensionMPa>0 ? config.layerTensionMPa/tensionMPa : undefined,
       shearRatio:config.layerShearMPa && shearMPa>0 ? config.layerShearMPa/shearMPa : undefined}
   })
-  return { solidGramsSaved:saved || undefined,layerChecks:config.transverse && layerChecks ? [layerChecks[config.transverse.axis]] : layerChecks,
-    factorAgainstYield:stress ? config.yieldMPa/stress : undefined, iterations:result.history.length }
+  return { massG:density ? result.volume*density/1000 : null, solidGramsSaved:savedGrams() || undefined,
+    layerChecks:config.transverse && layerChecks ? [layerChecks[config.transverse.axis]] : layerChecks,
+    yieldStatus,factorAgainstYield:firstYieldFactor(stress),
+    trimmedFactorAgainstYield:firstYieldFactor(result.designExport?.trim?.maxVonMisesMPa),
+    gridChanges,iterations:result.history.length }
 }
 
 function metrics() {
@@ -11323,7 +11554,7 @@ function metrics() {
   $('resultTitle').textContent = worker ? 'Finding a shape' : result ? (100 * (1 - fraction)).toFixed(1) + '% less material' : 'Study settings'
   if (result) {
     const { print, walls, upright } = result.build
-    const grams = studyMeasures().solidGramsSaved
+    const grams = savedGrams()
     if (grams) $('volume').textContent = '≈ ' + precision(grams) + ' g saved (solid)'
     const warn = !(upright.margin > 0 && upright.contact && print.margin > 0 && print.contact) || walls.thin || !walls.tested
     $('printCheck').classList.toggle('risk', !!warn)
@@ -11819,7 +12050,9 @@ const gridView = new Viewer($('gridView'))
 let checkJob
 
 function failedGridCheck(study) {
-  return Object.values(study?.checks || {}).find(check=>check.limitMet === false)
+  const checks = Object.values(study?.checks || {})
+  return checks.find(check=>check.limitMet === false) ||
+    checks.find(check=>firstYieldFactor(check.maxVonMisesMPa)<1)
 }
 
 function refinedRegions(mesh, split) {
@@ -11854,24 +12087,35 @@ function drawGridMap() {
     : 'Red shows high ' + layers[key].name.toLowerCase() + ' on the finer grid. Peaks near supports can shift with cell size.'
 }
 
+function gridCheckTitle(method) {
+  return method==='detail' ? 'High-detail grid check' : method==='adaptive' ? 'Adaptive grid check' : 'Finer grid check'
+}
+
 function showGridResult(method) {
   const fine = result.verification = result.checks[method]
-  const adaptive = method === 'adaptive', initial = fieldSummary(result.fields)
-  $('gridTitle').textContent = adaptive ? 'Adaptive grid check' : 'Finer grid check'
+  const adaptive = method !== 'uniform', initial = fieldSummary(result.fields)
+  $('gridTitle').textContent = gridCheckTitle(method)
   $('refinementLayer').hidden = !adaptive
-  const {uniform,adaptive:local} = result.checks
+  const {uniform,adaptive:standard,detail} = result.checks
+  const local = method==='adaptive' ? standard : detail || standard
+  const toggle = $('detailCheck')
+  toggle.hidden = method==='adaptive' && fine.coarseParents===0
+  toggle.value = method==='detail' ? 'adaptive' : 'detail'
+  toggle.textContent = (result.checks[toggle.value] ? 'Show ' : 'Check ') +
+    (method==='detail' ? 'standard adaptive' : 'high detail')
   $('gridAgreement').hidden = !(uniform && local)
   if (uniform && local) {
     const gap = Math.abs(local.movement-uniform.movement)
     const relative = uniform.movement ? ' (' + precision(100*gap/uniform.movement) + '%)' : ''
-    $('gridAgreement').textContent = 'The two checks differ by ' + precision(gap) + ' mm' + relative + ' in movement.'
+    $('gridAgreement').textContent = (local===detail ? 'High detail' : 'Adaptive') +
+      ' and full grid differ by ' + precision(gap) + ' mm' + relative + ' in movement.'
   }
   const delta = (a,b) => a ? ((b>a ? '+' : '') + pretty(100*(b/a-1)) + '%') : '—'
   $('gridStatus').textContent = 'The largest movement changed from ' + precision(result.movement) + ' to ' +
     precision(fine.movement) + ' mm under the same loads.'
   $('gridResults').hidden = false
   $('coarsePitch').textContent = precision(model.pitch) + ' mm'
-  $('finePitch').textContent = adaptive ? 'Adaptive' : precision(fine.cellSizeMM) + ' mm'
+  $('finePitch').textContent = method==='detail' ? 'Detail' : adaptive ? 'Adaptive' : precision(fine.cellSizeMM) + ' mm'
   const rows = [
     ['Move · mm',result.movement,fine.movement],
     ['Work · N·mm',result.compliance,fine.compliance],
@@ -11884,14 +12128,17 @@ function showGridResult(method) {
     const row = $('gridRows').insertRow()
     for (const value of [label,precision(a),precision(b),delta(a,b)]) row.insertCell().textContent = value
   }
-  $('gridLimit').hidden = fine.limitMet === undefined
-  $('gridLimit').classList.toggle('risk',fine.limitMet === false)
-  $('gridLimit').textContent = fine.limitMet === undefined ? '' :
-    'The finer result ' + (fine.limitMet ? 'meets' : 'exceeds') + ' your ' + config.limit + ' mm movement limit.'
+  const overYield = firstYieldFactor(fine.maxVonMisesMPa)<1
+  $('gridLimit').hidden = fine.limitMet === undefined && !overYield
+  $('gridLimit').classList.toggle('risk',fine.limitMet === false || overYield)
+  $('gridLimit').textContent = (fine.limitMet === undefined ? '' :
+    'The finer result ' + (fine.limitMet ? 'meets' : 'exceeds') + ' your ' + config.limit + ' mm movement limit. ') +
+    (overYield ? 'Peak stress exceeds yield on this grid (' + config.yieldMPa + ' MPa).' : '')
   const failed = failedGridCheck(result)
   $('verify').classList.toggle('risk',!!failed)
-  if (failed) message('The ' + (failed.method==='adaptive'?'adaptive':'full') + ' check predicts ' +
-    precision(failed.movement) + ' mm of movement, above the ' + config.limit + ' mm limit.')
+  if (failed) message(gridCheckTitle(failed.method) + (failed.limitMet===false ?
+    ' predicts ' + precision(failed.movement) + ' mm of movement, above the ' + config.limit + ' mm limit.' :
+    ' puts peak stress above the entered yield strength of ' + config.yieldMPa + ' MPa.'))
   $('gridDetail').textContent = pretty(fine.elements) + ' elements · residual ' + fine.residual.toExponential(2) +
     '. ' + (adaptive ? 'Cells narrow to ' + precision(fine.cellSizeMM) + ' mm near contacts and where forces were out of balance. ' : '') +
     'Stress and strain use sampled peaks.'
@@ -11922,8 +12169,9 @@ function runGridCheck(method) {
     return
   }
   method ??= first
-  const adaptive = method==='adaptive'
-  if (button.hidden) $('gridChoice').textContent = 'Only the adaptive check fits this grid.'
+  const adaptive = method!=='uniform'
+  if (method==='detail') $('gridChoice').textContent = 'High detail prioritizes regions with high strain energy and unbalanced forces. It can take longer.'
+  else if (button.hidden) $('gridChoice').textContent = 'The full grid exceeds the element limit.'
   else if (method!==first) $('gridChoice').textContent = 'Both checks use the same shape, loads and supports.'
   else if (adaptive) $('gridChoice').textContent = 'Adaptive first to save work on this grid. You can also check every cell.'
   else $('gridChoice').textContent = config.goal==='movement'
@@ -11933,7 +12181,7 @@ function runGridCheck(method) {
   button.value = other
   button.textContent = (study.checks?.[other] ? 'Show ' : 'Check ') + (adaptive ? 'full grid' : 'adaptive grid')
   if (study.checks?.[method]) return showGridResult(method)
-  $('gridTitle').textContent = adaptive ? 'Adaptive grid check' : 'Finer grid check'
+  $('gridTitle').textContent = gridCheckTitle(method)
   $('gridStatus').textContent = 'Measuring the finished mesh on a ' + precision(model.pitch/2) + ' mm grid…'
   $('gridDone').textContent = 'Stop check'
   const job = checkJob = new Worker(workerURL)
@@ -11969,6 +12217,7 @@ $('verify').onclick = () => {
   runGridCheck(result.verification?.method)
 }
 $('otherCheck').onclick = () => runGridCheck($('otherCheck').value)
+$('detailCheck').onclick = () => runGridCheck($('detailCheck').value)
 $('gridLayer').onchange = drawGridMap
 $('closeGrid').onclick = $('gridDone').onclick = () => $('gridDialog').close()
 $('gridDialog').onclose = () => {
@@ -12200,6 +12449,78 @@ function axisComparison() {
     job.postMessage({model,config,axisFill:study.fill})
   }
 }
+function resultChecks(post,stress) {
+  const row = (label,text) => '<dt>' + label + '</dt><dd>' + text + '</dd>'
+  const warning = text => '<strong class="risk">' + text + '</strong>'
+  const yieldNote = value => value==null ? '' : ' Estimated factor against first yield ' + precision(value) +
+    '×.' + (value<1 ? ' ' + warning('Peak stress exceeds yield.') : '')
+  const delta = value => value==null ? '' : ' (' + (value>0 ? '+' : '') + precision(value) + '%)'
+  const path = p => p ? 'A connected path joins ' + pretty(p.loaded) + ' loaded and ' + pretty(p.fixed) +
+    ' fixed faces on the grid.' : 'Contact paths were not checked.'
+  const wall = w => !w.tested ? warning('No wall samples.') :
+    (w.thin ? warning(pretty(w.thin) + ' thin samples') : 'No thin samples') +
+    ' at a ' + precision(w.wall) + ' mm target.'
+
+  const {print,upright,walls} = result.build
+  const setup = config.build.filament
+  const mass = post.massG==null ? 'Volume ' + precision(result.volume/1000) + ' cm³. Enter solid density in Print &amp; balance to estimate mass.' :
+    precision(post.massG) + ' g at ' + precision(solidDensity(config)) + ' g/cm³. ' +
+    (post.solidGramsSaved>0 ? precision(post.solidGramsSaved) + ' g less than solid starting stock. ' : '') +
+    'Infill and supports change this estimate.'
+  const factor = post.factorAgainstYield
+  const yieldText = post.yieldStatus==='layered' ? 'A single yield ratio does not apply to layered material.' :
+    post.yieldStatus==='missingStrength' ? 'Yield strength missing. Enter it under Material for a ductile, isotropic solid.' :
+    post.yieldStatus==='noPeakStress' ? 'No positive stress peak for a yield ratio.' :
+    'Estimated factor against first yield ' + precision(factor) + '× with ' + precision(config.yieldMPa) +
+    ' MPa yield strength. ' + (factor<1 ? warning('Peak stress exceeds yield.') + ' ' : '') +
+    'For ductile, isotropic solids only. Printed strength may differ.'
+  let rows = row('Solid mass',mass) +
+    row('Movement',precision(result.movement) + ' mm on the ' + precision(model.pitch) + ' mm design grid.') +
+    row('Peak stress',precision(stress) + ' MPa (von Mises). ' + yieldText) +
+    row('Load path',path(result.paths) + (result.paths?.trimmed ? ' Floating material was removed.' : ''))
+  if (!Object.keys(post.gridChanges).length)
+    rows += row('Grid sensitivity',firstGridCheck(model.active.length,config.goal) ?
+      'Run Grid check to see how movement and peak stress change.' : 'This design exceeds the Grid check size limit.')
+  for (const [method,change] of Object.entries(post.gridChanges)) {
+    const fine = result.checks[method]
+    rows += row(gridCheckTitle(method),
+      pretty(fine.elements) + ' elements. Relative to the design grid, movement is ' + precision(fine.movement) +
+      ' mm' + delta(change.movementPercent) + ', peak stress ' + precision(fine.maxVonMisesMPa) +
+      ' MPa' + delta(change.peakStressPercent) + '.' + yieldNote(change.factorAgainstYield) +
+      (fine.limitMet===false ? ' ' + warning('Movement exceeds your limit.') : ''))
+  }
+  const preview = result.printView
+  const direction = preview?.direction ?? print.direction
+  const tilt = preview && (preview.tiltX || preview.tiltY) ? ', X ' + preview.tiltX + '°, Y ' + preview.tiltY + '°' : ''
+  const bed = preview ? {contact:preview.contactMM2,margin:preview.marginMM} : print
+  const islands = result.layerCheck?.starts.length
+  const balance = option => option.contact && option.margin>0 ? pretty(option.margin) + ' mm balance margin.' : warning(balanceText(option))
+  rows += row('Print check',wall(walls) +
+    (setup ? ' ' + setup.wallLines + ' × ' + setup.lineWidthMM + ' mm' + (setup.estimatedWidth ? ' from nozzle diameter.' : ' from slicer width.') : '') +
+    ' ' + direction + ' up' + tilt + ' · ' + pretty(preview?.overhangMM2 ?? print.overhang) + ' mm² of possible overhangs. ' +
+    balance(bed) + (direction!=='+Z' || tilt ? ' Upright (+Z) · ' + balance(upright) : '') +
+    (config.transverse && (tilt || axisOf(direction)!==config.transverse.axis) ?
+      ' ' + warning('The layer orientation differs from the load calculation.') : '') +
+    (islands==null ? ' Use Print check to look for islands.' : islands ? ' ' + warning('Possible islands · ' + pretty(islands)) :
+      ' No separate starts found.'))
+  const saved = result.designExport
+  if (!saved) rows += row('Design export','No file saved through Export for this result.')
+  else {
+    const {trim,probe} = saved
+    rows += row('Last design export',(trim ? 'Trimmed ' : 'Unchanged ') + saved.format.toUpperCase() +
+      ' · one closed shell. ' + wall(saved.walls) + ' ' +
+      (probe.thin ? warning(pretty(probe.thin) + ' thin spots') : 'No thin spots') + ' in ' + pretty(probe.probes) +
+      ' face probes.' + (probe.spans ? spanNote(probe.spans) : ' Opposing spans were not checked.') +
+      (trim ? '' : ' The loads were not rerun.') + ' Verify layers in your slicer.')
+    if (trim) rows += row('Trimmed shape',interfaceNote(trim) +
+      (trim.massG==null ? 'Mass needs density. ' : 'Solid mass ' + precision(trim.massG) + ' g. ') +
+      'Loads rerun on the design grid only. Movement ' + precision(trim.movement) +
+      ' mm, peak von Mises stress ' + precision(trim.maxVonMisesMPa) + ' MPa.' +
+      yieldNote(post.trimmedFactorAgainstYield) + ' ' + path(trim.contacts))
+  }
+  return '<h3>What was checked</h3><dl id="resultChecks">' + rows + '</dl>'
+}
+
 $('report').onclick = () => {
   if (!result) return
   if (player) setMode('solid')
@@ -12280,18 +12601,9 @@ $('report').onclick = () => {
       (load.gravity ? ' mm peak nodal movement' : load.torqueNmm || load.pressureMPa ? ' mm peak patch movement' : ' mm') + '</li>')
   }
   const maps = { original: result.originalFields && fieldSummary(result.originalFields), selected: fieldSummary(result.fields) }
-  const post = studyMeasures()
-  const yieldText = post.factorAgainstYield ? '<p>Estimated safety factor against first yield · ' +
-    precision(post.factorAgainstYield) + ' (' + precision(config.yieldMPa) +
-    ' MPa divided by peak von Mises stress). ' + (post.factorAgainstYield<1 ? 'The peak exceeds your yield strength. ' : '') +
-    'Only for an isotropic ductile solid. Local peaks depend on the grid. This does not predict printed strength.</p>' : ''
+  const post = studyMeasures(maps.selected.maxVonMisesMPa)
   const stableText = result.history.length<config.iterations ? '<p>The density search settled after ' +
     result.history.length + ' of ' + config.iterations + ' steps. All final checks still ran.</p>' : ''
-  const paths = result.paths
-  const pathText = paths ? '<p>All ' + pretty(paths.loaded) + ' loaded faces and ' + pretty(paths.fixed) +
-    ' fixed faces share a connected path through the grid. ' + (paths.trimmed ? 'We removed floating material and refitted the volume.' : '') + '</p>' : ''
-  const check = Object.values(result.checks || {}).map(fine => '<h3>' + (fine.method==='adaptive' ? 'Adaptive grid check' : 'Finer grid check') + '</h3><p>With ' + pretty(fine.elements) + ' elements, the largest movement was ' +
-    precision(fine.movement) + ' mm.' + (fine.limitMet === false ? ' This exceeds the movement limit.' : '') + '</p>').join('')
   function comparison(name, key, unit) {
     const before = maps.original ? precision(maps.original[key]) + ' → ' : ''
     return '<li>' + name + ' · ' + before + precision(maps.selected[key]) + ' ' + unit + '</li>'
@@ -12307,11 +12619,8 @@ $('report').onclick = () => {
     '<p class="note">Move is the largest average displacement along a force. Work is compliance. Lower values mean a stiffer part under the same loads. ' +
     (config.goal === 'efficient' ? 'We multiply compliance by volume to rank efficiency. Lower is better. ' : '') +
     'The area under each curve name shows faces past your overhang angle, excluding the bed. Variation measures how much the surface turns across triangle edges per unit area. Lower values suggest smoother contours.</p></details>' +
-    ribReport() + wallNote + printTrials + '<h3>Print with ' + chosen.build.print.direction + ' up</h3><p>' + pretty(chosen.build.print.overhang) +
-    ' mm² of possible overhangs. Upright balance with +Z up is measured separately. ' + balanceText(chosen.build.upright) + '</p>' +
-    (config.build.filament ? '<p>' + filamentText(config.build,result.volume) +
-      (post.solidGramsSaved ? ' About ' + precision(post.solidGramsSaved) + ' g saved compared with solid starting stock on this grid.' : '') + '</p>' : '') +
-    regionReport() + matingReport() + search + check + '<h3>Under your loads</h3>' + pathText + '<ul>' + forces.join('') + '</ul>' +
+    resultChecks(post,maps.selected.maxVonMisesMPa) + ribReport() + wallNote + printTrials +
+    regionReport() + matingReport() + search + '<h3>Under your loads</h3><ul>' + forces.join('') + '</ul>' +
     '<h3>' + (maps.original ? 'Original → selected design' : 'Selected design') + '</h3><ul>' +
     comparison('Total strain energy','energyNmm','N·mm') +
     comparison('Peak von Mises stress','maxVonMisesMPa','MPa') +
@@ -12322,7 +12631,7 @@ $('report').onclick = () => {
       '<p>Rotate the material axes on this grid design while keeping the loads and shape fixed.</p>' +
       '<button id="compareAxes">Compare print axes</button><div id="axisResults" role="status"></div>' : '') +
     (config.symmetry ? '<p>Material mirrored across the midpoint of ' + config.symmetry + '. Loads and fixtures stayed in place.</p>' : '') +
-    yieldText + bondReport(post.layerChecks) + projectionReport(result.build.projections) +
+    bondReport(post.layerChecks) + projectionReport(result.build.projections) +
     (result.multigrid ? '<p>' + (result.multigrid.solves
       ? 'Multigrid used up to ' + result.multigrid.levels + ' levels in ' + result.multigrid.solves + ' solves.'
       : 'The standard solver handled this grid.') +
@@ -12441,7 +12750,7 @@ if (result) {
 'use strict'
 
 const trialViewer = new Viewer($('trialView'),$('chosenView'))
-let trialJob, shownTrial
+let trialJob, shownTrial, trialExport
 const trialCache = new WeakMap()
 
 function openAlternatives() {
@@ -12449,11 +12758,20 @@ function openAlternatives() {
   pick.replaceChildren()
   const labels = {score:'Next best score', overhang:'Less overhang', smooth:'Smoother surface',
     rib:'Curved rib', unbraced:'Without ribs'}
+  const names = result.choice.names
+  $('trialSelected').textContent = names?.length ? 'Compare the selected shape (' + names.join(' · ') + ') with' :
+    'Compare the selected shape with'
+  $('trialCriteria').hidden = !names
   for (const d of result.alternatives) {
     const row = result.results[d.index]
-    const label = d.reason==='score' && d.index===result.choice.bestIndex ? 'Best score' : labels[d.reason]
+    const label = [d.index===result.choice.bestIndex ? 'Best score' : labels[d.reason], ...(d.names || [])]
+      .filter(Boolean).join(' · ')
     pick.add(new Option(label + ' · ' + row.curve + ' · ' + pretty(100*row.volumeFraction) + '% kept',d.index))
   }
+  $('trialBoundary').hidden = $('preset').value!=='custom'
+  $('trialBoundary').disabled = !!model.interfaces
+  $('trialBoundary').value = model.interfaces ? 'source' : 'solved'
+  $('trialFormat').value = 'stl'
   $('trialDialog').showModal()
   $('trialDialog').scrollTop = 0
   $('trialLayer').value = 'solid'
@@ -12471,6 +12789,8 @@ function drawTrial() {
   $('trialHint').textContent = key==='material'
     ? 'Each side highlights where it has more material than the other. Warm colors show the largest gains per grid cell.'
     : 'Drag the slider to compare. Both maps use the same scale. Saving this alternative leaves your selected shape unchanged.'
+  if ($('trialBoundary').value==='source')
+    $('trialHint').textContent += ' Saving trims the shape to the source STL and rechecks the loads. The maps show the untrimmed shape.'
   let map
   if (key==='material') {
     const cell = model.pitch**3
@@ -12509,6 +12829,14 @@ function showTrial(design,trial) {
   ]
   $('trialRows').innerHTML = rows.map(([name,u,v]) =>
     '<tr><td>' + name + '</td><td>' + precision(u) + '</td><td>' + precision(v) + '</td></tr>').join('')
+  const changes = [['material',result.volume,score.volume],['movement',result.movement,b.movement],
+    ['work',result.compliance,b.compliance]].map(([label,u,v])=>{
+      if (u===v) return 'same ' + label
+      if (!u) return label + ' 0 → ' + precision(v)
+      const change = 100*Math.abs(v/u-1)
+      return (change<.01 ? '<0.01' : pretty(change)) + '% ' + (v<u ? 'less ' : 'more ') + label
+    })
+  $('trialDelta').textContent = 'Compared with selected · ' + changes.join(' · ')
   const {walls} = trial
   $('trialPrint').textContent = 'Overhang uses ' + result.build.print.direction + ' up for the selected shape and ' +
     score.build.print.direction + ' up for the alternative. ' + (walls.tested ?
@@ -12523,9 +12851,16 @@ function stopTrial() {
   trialJob?.terminate()
   trialJob = null
   shownTrial = null
+  resetTrialExport()
   trialViewer.mesh = trialViewer.solid = trialViewer.original = trialViewer.m = null
   $('trialResults').hidden = true
-  $('saveTrial').disabled = true
+}
+
+function resetTrialExport() {
+  trialExport?.terminate()
+  trialExport = null
+  $('trialExportStatus').textContent = ''
+  $('saveTrial').disabled = !shownTrial
 }
 
 function loadTrial() {
@@ -12560,10 +12895,21 @@ function loadTrial() {
 $('trialPick').onchange = loadTrial
 $('trialLayer').onchange = drawTrial
 $('trialSplit').oninput = () => $('trialPane').style.setProperty('--split',$('trialSplit').value + '%')
+$('trialFormat').oninput = resetTrialExport
+$('trialBoundary').oninput = () => {
+  resetTrialExport()
+  if (shownTrial) drawTrial()
+}
 $('saveTrial').onclick = () => {
-  if (!shownTrial) return
+  if (!shownTrial || trialExport) return
   const index = +$('trialPick').value
-  saveCheckedSTL(shownTrial.mesh, () => shownTrial?.mesh, $('trialStatus'), '-trial-' + (index+1), result.results[index].curve, result.results[index])
+  const score = result.results[index], format = $('trialFormat').value
+  const intersect = $('trialBoundary').value==='source'
+  const suffix = '-trial-' + (index+1) + (intersect ? '-trimmed' : '')
+  const status = $('trialExportStatus')
+  $('saveTrial').disabled = true
+  trialExport = saveCheckedSTL(shownTrial.mesh, () => shownTrial?.mesh, status, suffix, score.curve, score,
+    {format,intersect,done() { trialExport = null; $('saveTrial').disabled = false }})
 }
 $('closeTrial').onclick = () => $('trialDialog').close()
 $('trialDialog').onclose = stopTrial

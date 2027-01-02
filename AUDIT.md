@@ -30,6 +30,23 @@ Of the 23 requests, 18 are available, 4 have specific limits and 1 remains parti
 | 22 | Available | Mass with density, movement, iteration time estimates and early stopping. |
 | 23 | Available | The example and guide explain the metrics and limitations. |
 
+### Element work buffers
+
+The proposed change reused the cell stiffness buffer for the energy of each load after assembly. Five pairs of Chrome runs compared `7442b3a` with the candidate including this change. The 80³ cube had 512,000 cells, one load, 10 iterations and a fixed curve. Run `python tests/browser-memory.py --size 80 --html <build>` once per build, reverse the order each pair and keep other test jobs idle. Peak is private memory of the Chrome process tree over solve, replay and export.
+
+| Pair | Previous s | Candidate s | Previous MiB | Candidate MiB |
+|---|---:|---:|---:|---:|
+| 1 | 50.77 | 51.22 | 1390.3 | 1419.8 |
+| 2 | 50.27 | 51.06 | 1400.5 | 1403.3 |
+| 3 | 49.92 | 48.84 | 1375.1 | 1397.0 |
+| 4 | 49.28 | 49.23 | 1382.8 | 1405.9 |
+| 5 | 49.50 | 49.88 | 1371.4 | 1407.3 |
+| Median | 49.92 | 49.88 | 1382.8 | 1405.9 |
+
+All ten STLs were byte-identical at 1,066,388 triangles. Movement, residual and volume fraction matched exactly. Peak rose in every pair. The candidate included other feature changes, so this comparison cannot attribute the increase to one allocation. With no measurable speed benefit, we dropped the reuse change.
+
+One diagnostic pair added `--side --reopen --trace trace.json`. Both peaks occurred during the original-part solve, at 1430.4 and 1386.7 MiB. Validation peaked at 1269.5 and 1366.8 MiB. A 395 s gap in sampling makes the second trace unsuitable for speed comparisons and could have hidden a peak. Both two-load exports matched at 1,100,048 triangles with the same movement and residual. The earlier 1916 MiB spike remains unexplained.
+
 ### Fit, material trials and solver memory
 
 A selected flat face used to cover only two triangles on the test bore. **Curved wall** follows shared edges with up to 30° between consecutive normals. Check the highlighted extent, especially around fillets. A wall can include up to 512 planes and 50,000 triangles. Each plane gets backing before intersection with the source. Each must regain its projected contact area to within one part per million before export can proceed. The existing checks for clearance, volume, connectivity, loading and movement still apply. [STL and 3MF measurements](tests/PRINT-FIT.md#protecting-the-curved-walls) compare like-for-like meshes at two pitches and a separate browser study.

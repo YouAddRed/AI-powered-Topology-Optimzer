@@ -27,7 +27,9 @@ Open **Keep solid or empty → Add region**. Draw a rectangle on a slice or type
 
 A solid region protects existing material. A clearance also blocks new ribs. A cell that intersects the bore is left empty, so a coarse grid can enlarge a hole. These are whole-cell constraints. Inspect the exported part for rounded corners and measure critical dimensions separately.
 
-For a surface that must meet another part, import the STL and open **Keep solid or empty → Mating faces**. Choose **Flat face** for a pad or the four walls of the opening in [Bore.stl](examples/Bore.stl). Choose **Curved wall** for a round bore or seat. Set the backing depth, choose **Pick mating faces** and click inside the opening.
+If a surface needs to fit another part, import the STL and open **Keep solid or empty → Mating faces**. Set the backing depth, then choose **Preview detected features**. Rotate the part to check the highlighted bore, countersink or flat pad before adding it. Browsing leaves the current result intact. Adding a feature changes the study and clears the result.
+
+The preview scans up to 50,000 triangles and lists up to 32 candidates. It skips ambiguous blends and can miss a feature. For manual selection, choose **Flat face** for a pad or the four walls of [Bore.stl](examples/Bore.stl), or **Curved wall** for a round bore or seat. Choose **Pick mating faces** and click the surface.
 
 Check the green area from both sides. A curved selection follows connected triangles across turns up to 30°, so a fillet can carry it onto another face. Click the green area again to remove it. At export, Forma restores the selected surfaces inside the source and checks each plane. [See the measured fit](tests/PRINT-FIT.md#protecting-the-curved-walls). Check critical clearances on a print too.
 
@@ -65,9 +67,9 @@ In this [two-support example](TESTING.md#bracket-study), a rib brought predicted
 
 ## Compare two designs under the same loads
 
-Open **Why this shape? → Compare designs in 3D** after an Auto run or on the saved beam. Choose an alternative and move the slider to reveal each shape. Compare energy, stress or strain on a shared scale. **Save alternative STL** downloads a separate file. Your original selection stays put.
+Open **Why this shape? → Compare designs in 3D** when a study has several passing designs. Drag the divider to see where they differ. Compare energy, stress or strain on the same scale. Save an alternative as STL or 3MF without replacing your selected shape. If you trim it to the source STL, Forma rechecks the loads before saving. The maps still show the shape before trimming.
 
-The solver keeps up to two other passing designs. A rib study gives priority to comparing the braced and unbraced shapes. Other choices include the next best score, less overhang without more movement, or a smoother surface. The comparison tells you when an alternative falls outside Auto’s 0.1% range.
+**Lightest** uses the least material. **Stiffest** has the lowest work under the specified loads. **Balanced** minimizes work times volume. **Print-friendly** ranks shapes with wall samples and a positive balance margin by thin spots, overhang and smoothness. One shape can earn several labels. A rib study also keeps a braced or unbraced comparison when possible. The saved beam still has its original two alternatives. Auto’s 0.1% selection allowance is unchanged.
 
 ![Comparing the selected beam with another solved surface](Compare-designs.png)
 
@@ -75,7 +77,9 @@ The solver keeps up to two other passing designs. A rib study gives priority to 
 
 Choose **Grid check** to solve the selected mesh again under the same loads. Forma starts with the full check through 2,048 starting cells, or through 20,000 if you set a movement limit. Other designs start with the adaptive check. Up to 20,000 starting cells you can switch between the full half-width grid and an adaptive check. For larger designs, Forma runs the adaptive check up to 64,000 starting cells, subject to memory limits. Close the window to stop. Your STL stays the same.
 
-Choose **Refined regions** in the adaptive view. Blue shows where the solver has added detail. Rotate the **Energy change** map to find areas most sensitive to grid size. If you run both checks, the window shows how far apart their movement estimates are. **Why this shape?** includes the numbers in the downloaded report.
+Choose **Check high detail** to spend more work near strained regions. It can use almost as many elements as a full check. On [six test parts](tests/DETAIL-RESULTS.md), its movement estimates differed from the full grid by at most 0.0711%. Other parts can differ more. This check does not change the optimization or STL.
+
+Choose **Refined regions** to see where the adaptive checks added detail in blue. Rotate **Energy change** to locate sensitive areas. If you also run the full check, the window compares movement estimates. **Why this shape? → What was checked** shows mass, movement, peak stress, load paths and print warnings, along with changes for each grid. With a yield strength for an isotropic material, the report flags each grid or trimmed shape that exceeds that value. A local peak can change sharply even when movement is almost unchanged. Its export summary refers to the last design saved from the Export dialog. Print and alternative downloads are separate.
 
 The saved beam moved 0.01261 mm on its design grid and 0.01278 mm on the finer grid. Peak stress changed much more. Two grids alone cannot establish convergence. See [how this works](MODEL.md#finer-grid-check).
 

@@ -11,21 +11,26 @@
 - [x] Run [96 cells offline](AUDIT.md#offline-96-cell-studies) and compare the two original parts with 128-cell references. Keep the high-memory budget at 84³ cells.
 - [x] Repeat [80 pairs on four imports](tests/GRID-TRIALS.md#four-imported-parts) without other test jobs. Keep the cutoff at 2,048. Two [stress-based priorities](tests/DETAIL-RESULTS.md) improved some regions and worsened others.
 
+### This pass
+
+- [x] **Optional high detail.** Run Grid check, then Check high detail. All six [fixed-shape tests](tests/DETAIL-RESULTS.md) differed from full-grid movement by less than 0.1%. Bracket19 was the hardest at 0.0711%. It used 5,871 of 6,136 elements. The faster default and the 2,048-cell crossover stay in place.
+- [x] **Manufacturing features.** Preview a bore, countersink or pad before changing the design. Keep manual picking for blended edges and meshes above the 50,000-triangle scan limit. The curved-wall test still matched sampled dimensions in STL and 3MF. On the 32-cell [countersunk washer](tests/PRINT-FIT.md#countersunk-washer), all 361 probes matched the source within 0.0001 mm in both formats. Bambu Studio sliced both without repair warnings.
+- [x] **Solver workspace experiment.** The [five paired trials](AUDIT.md#element-work-buffers) ruled out reusing the stiffness array for element work. All exports matched, but peak memory rose in all five single-load pairs. Keep the existing allocation and the 84³ cap.
+- [x] **Results.** Why this shape? now separates the design grid, each grid check and the last saved design export. Missing inputs stay explicit. A new mesh can cross the entered yield strength even when design-grid stress is lower.
+- [x] **Alternatives.** Compare the lightest, stiffest, balanced and print-friendly shapes found among passing trials. The labels can share a shape. Save STL or 3MF. A trim to the original part triggers another load check.
+
 ### Next session
 
-Start with the Bracket 19 clamp. Run `node tests/detail.cjs` on the current build before changing cell placement. Keep the geometry, forces and supports fixed. Save the baseline for all six cases.
+1. **Check the stress peak.** On the saved example, movement changes about 1.33% between the 3 mm design grid and the 1.5 mm full grid. Peak stress changes about 76%. Compare the same physical contact patches at a third resolution. Separate point peaks from area averages and report where they occur.
+2. **Find a cheaper accuracy setting.** Repeat `node tests/detail.cjs` with new hole offsets and load directions. Compare the two rankings at the same split budgets. Keep force balance, contact connectivity and stress errors in the acceptance test. High detail currently uses almost as many elements as a uniform check.
+3. **Check real fit.** Compare measured pin, seat and rib dimensions on physical coupons with [the sliced paths](tests/PRINT-FIT.md). Record printer, material and orientation. Continue to reject exports that exceed the material budget after restoring faces.
+4. **Profile larger studies separately.** Look for the intermittent 1,916 MiB spike with long multi-load runs. Measure a worker or WebGPU prototype against the same inputs before changing the default solver. Keep 96³ offline.
 
-1. **Improve adaptive accuracy.** Test local refinement near clamps, holes and thin ribs. Compare movement and stress in the highest-stress cells against the uniform calculation. Aim for less than 0.1% movement difference on each case. Track the worst case and any stress regressions. Keep the current cutoff until the evidence supports changing it.
-2. **Protect manufacturing features.** Preview detected holes, pads and countersinks before applying protection. Test dense imports and fillets that connect to adjoining faces. Check the exported clearances and rerun the loads. Compare [rib coupons](tests/PRINT-FIT.md#what-survived-slicing) with the slicer paths when physical measurements are available.
-3. **Reduce peak memory.** Profile validation under several loads, then repeat the 80³ comparison on a quiet machine. Investigate the occasional 1,916 MiB peak. Keep 96³ offline while checking memory, movement, residuals and export geometry. Benchmark parallel processing or WebGPU separately against the current solver.
-4. **Explain confidence in each result.** Bring mass, movement, stress, connectivity, mesh sensitivity and print warnings together. Show which checks ran on the exported geometry. Flag missing material data before reporting a yield ratio.
-5. **Compare alternative designs.** Present light, stiff, easy-to-print and balanced options under the same loads and constraints. Show the measured tradeoffs, merge identical results and offer each passing design as STL and 3MF.
+### Overall status
 
-### Progress at the last release
+The [23-item review](AUDIT.md#current-status) lists 18 available capabilities, four with limits and one partial. Grid size, repair, protected surfaces and final inspection still have limits. Minimum wall thickness remains partial. No physical print has been verified.
 
-The [23-item review](AUDIT.md#current-status) lists 18 available capabilities, four with limits and one partial. The limits affect grid size, mesh repair, preservation of mating surfaces and export inspection. Minimum wall thickness remains partial. A successful slice still needs a physical check.
-
-The current 0.1% allowance compares candidate design scores. The new accuracy target compares predicted movement on two grids. [Bracket 19 differed by 1.006%](tests/GRID-TRIALS.md#four-imported-parts). The uniform calculation is a numerical reference. Measurements on a real part are a separate check.
+Auto’s 0.1% allowance compares candidate design scores. The high-detail test compares predicted movement between grids on the same geometry. Neither figure sets a bound on real-world error.
 
 ## Previous to-do list
 
