@@ -2,12 +2,12 @@
 
 const assert=require('node:assert/strict')
 
-module.exports=function ribFixture(shift) {
+module.exports=function ribFixture(shift,direction='-Z',holeX=16) {
   assert.ok(shift===0 || shift===1)
   const nx=40,ny=16,nz=4,y0=2+shift
   const active=new Uint8Array(nx*ny*nz),patch=[]
   for(let z=0;z<nz;z++) for(let y=0;y<12;y++) for(let x=0;x<nx;x++) {
-    if((x+.5-16)**2+(y+.5-6)**2<4**2) continue
+    if((x+.5-holeX)**2+(y+.5-6)**2<4**2) continue
     const i=x+nx*(y0+y+ny*z)
     active[i]=1
     if(x>=14 && x<18 && y>=10) patch.push(i)
@@ -15,7 +15,7 @@ module.exports=function ribFixture(shift) {
   const grid={nx,ny,nz,pitch:1,active,fill:Float64Array.from(active)}
   grid.total=checkConnected(grid)
   const config={...defaults,dimensions:[nx,ny,nz],resolution:nx,support:'wall',
-    face:'+X',force:10,direction:'-Z',patch:.26,u:(y0+9)/ny,v:.5}
+    face:'+X',force:10,direction,patch:.26,u:(y0+9)/ny,v:.5}
   const m=applyContacts(grid,config)
   assert.equal(m.issue,undefined)
   assert.deepEqual(m.loads[0].center,[nx,y0+9,2])

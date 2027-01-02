@@ -9,13 +9,17 @@
   fill[cell(2,0,0)]=0
   const split=new Uint8Array(8)
 
-  function check(fractions,fixed,expected,element) {
+  function check(fractions,fixed,expected,element,bending=false) {
     const grid={nx:4,ny:4,nz:4,pitch:1.7,E:2370,nu:.29,fill:fractions,fixed,element,
       active:Uint8Array.from(fractions,v=>v>0)}
-    const matrix=adaptiveMatrix(grid,split),fine=new Elasticity(grid,fixed)
+    const matrix=adaptiveMatrix(grid,split,bending),fine=new Elasticity(grid,fixed)
     fine.assemble(fractions)
-    near(matrix.masterCount,expected)
-    const x=sample(3*expected),u=matrix.expand(x),f=sample(3*125)
+    if(expected!=null) near(matrix.masterCount,expected)
+    const x=sample(3*matrix.masterCount),u=matrix.expand(x),f=sample(3*125)
+    const initial=matrix.initial(u)
+    for(let i=0;i<x.length;i++) near(initial[i],x[i])
+    const reused=matrix.expand(initial,new Float64Array(u.length).fill(NaN))
+    for(let i=0;i<u.length;i++) near(reused[i],u[i])
     near(u.length,f.length)
     for(const n of fixed) for(let d=0;d<3;d++) near(u[3*n+d],0)
     near(dot(u,f),dot(x,matrix.reduce(f)))
@@ -49,8 +53,18 @@
   }
   const coarse=check(fill,[],27)
   interpolate(coarse)
+  // A quadratic displacement is determined by the 27 corners and 54 edge midpoints.
+  const bent=check(new Float64Array(64).fill(1),[],81,'incompatible',true)
+  const quadratic=(x,y,z)=>x*x-3*y*y+z*z+x*z-2*z*y+5
+  const dofs=[]
+  for(let z=0;z<5;z++) for(let y=0;y<5;y++) for(let x=0;x<5;x++)
+    if((x%2)+(y%2)+(z%2)<2) dofs.push(0,quadratic(x,y,z),0)
+  const field=bent.expand(dofs)
+  for(let z=0;z<5;z++) for(let y=0;y<5;y++) for(let x=0;x<5;x++)
+    near(field[3*node(x,y,z)+1],quadratic(x,y,z))
   split[0]=split[7]=1
   const fixed=[0,1,5,6]
+  check(fill,fixed,null,'incompatible',true)
   // Each opposing refined corner adds seven independent fine nodes.
   const mixed=check(fill,fixed,27+14-fixed.length)
   check(fill,fixed,mixed.masterCount,'incompatible')
@@ -82,6 +96,7 @@
   split[3]=split[7]=1
   check(sparse,[],8+7+7)
   const edge=check(sparse,[0],7+7+7)
+  check(sparse,[0],null,'incompatible',true)
   const u=edge.expand(new Float64Array(3*edge.masterCount).fill(1))
   near(u[3*node(1,0,0)],.5)
   near(u[3*node(1,1,0)],.75)

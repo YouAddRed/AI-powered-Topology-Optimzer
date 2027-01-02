@@ -1,6 +1,57 @@
 # Adaptive stress checks near holes and supports
 
-Run `node tests/detail.cjs` with Node and the checked-in WebAssembly kernel. The test freezes each shape and the applied loads before solving the same six cases five ways.
+Run `node tests/detail.cjs` with Node and the checked-in WebAssembly kernel. It freezes the shape and applied loads for each case. Add `--extended` to include seven more cases.
+
+## Bending and peak locations
+
+### Why the peak moved
+
+Run `node tests/stress-grid.cjs` for the saved beam. The 1 mm run is an offline check with nine subfaces for each loaded face. The last column averages the maximum sampled stress in each cell, weighted by material volume, inside the same 6 mm cube at the clamp. Its minimum corner is (0, 30, 60) mm.
+
+| Cell width | Movement (mm) | Peak (MPa) | Peak cell center (mm) | Cell filled | Clamp mean (MPa) |
+|---|---:|---:|---|---:|---:|
+| 3 mm | 0.012609 | 3.864 | 79.5, 28.5, 55.5 | 0.74% | 2.714 |
+| 1.5 mm | 0.012777 | 6.812 | 0.75, 35.25, 65.25 | 32.15% | 2.726 |
+| 1 mm | 0.012862 | 12.457 | 0.5, 35.5, 65.5 | 3.73% | 2.780 |
+
+The first two peaks are 79.64 mm apart. Even after the peak moves to the clamp, it rises another 83% with refinement. The regional mean changes far less. The peak has not converged. A regional mean cannot establish whether the part will yield. A fourth run at 0.75 mm stops because 135 of 4,224 faces on the fixed end have no material. The test requires this rejection to keep the support conditions intact.
+
+### Fixed-shape comparison
+
+Select **Grid check → Check bending**. This uses the standard refinement ranking with a 40% split target and keeps edge midpoints independent. It also preserves local motion in children that contain less than 20% material. Details are in the [model notes](../MODEL.md#finer-grid-check).
+
+All rows compare the same shape, material fractions and contact patches to the full half-width grid. Node counts exclude fixed nodes. Movement is the signed percentage difference. Hot, clamp and load are the percentage differences in stress fields, computed as the norm of the difference divided by the reference norm. Hot uses the 5% of occupied cells with the highest reference stress. Path measures the percentage of strain energy redistributed. These are numerical comparisons between two methods that share a material and element model.
+
+| Case | Full nodes | Bending nodes | Saved % | Movement % | Hot % | Clamp % | Load % | Path % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| rib | 2415 | 1786 | 26.05 | -0.0260 | 0.0380 | 0.0020 | 0.0390 | 0.0977 |
+| shift | 2415 | 1891 | 21.70 | -0.0161 | 0.0540 | 0.0013 | 0.0383 | 0.0864 |
+| Bracket19 | 7220 | 5415 | 25.00 | -0.0031 | 0.0238 | 0.0124 | 0.0007 | 0.0723 |
+| Bracket20 | 7699 | 5745 | 25.38 | -0.0036 | 0.0179 | 0.0159 | 0.0008 | 0.0597 |
+| Braced21 | 4922 | 3857 | 21.64 | -0.0583 | 0.0313 | 0.0211 | 0.0026 | 0.2036 |
+| Braced22 | 5396 | 4288 | 20.53 | -0.0560 | 0.1324 | 0.0210 | 0.0015 | 0.2180 |
+| lateral | 2415 | 1794 | 25.71 | -0.0016 | 0.0212 | 0.0008 | 0.0018 | 0.0336 |
+| axial | 2415 | 1898 | 21.41 | -0.0022 | 0.0017 | 0.0004 | 0.0021 | 0.0315 |
+| Bridge27 | 5244 | 4183 | 20.23 | -0.0190 | 0.0009 | 0.0004 | 0.0113 | 0.0724 |
+| Bore20 | 13654 | 10665 | 21.89 | -0.0041 | 0.0684 | 0.0062 | 0.0010 | 0.0749 |
+| Bracket21 | 10191 | 7576 | 25.66 | -0.0021 | 0.0159 | 0.0071 | 0.0008 | 0.0472 |
+| Braced23 | 6049 | 4724 | 21.90 | -0.0710 | 0.1753 | 0.0295 | 0.0012 | 0.2760 |
+| beam | 38273 | 31489 | 17.73 | -0.0053 | 0.3158 | 0.0016 | 0.0009 | 0.1025 |
+
+All 13 cases passed the movement target of 0.1% and the hot-region target of 0.5%. The test also checks force and moment balance, connected contacts, conservation of energy, residuals and unchanged inputs. Twelve saved at least 20% of independent nodes. The beam saved less. The full-grid peak itself can still depend on cell size, as the beam above shows.
+
+### Timing the starting displacement
+
+Use `node tests/grid-benchmark.cjs beam bending --wasm` and repeat with `--cold` to discard the preliminary displacement before the final solve. Five pairs in fresh Node 24.24.0 processes alternated which ran first. The timer includes sampling, planning, solving and recovering the fields. Peak memory covers the process.
+
+| Start | Final iterations | Median time | Range | Median peak memory |
+|---|---:|---:|---:|---:|
+| Zero | 3,217 | 18.193 s | 17.831–19.022 s | 137.3 MiB |
+| Preliminary displacement | 2,830 | 15.860 s | 15.502–16.185 s | 135.4 MiB |
+
+Both runs had 29,596 occupied cells, 31,489 independent nodes and the same reported peak of 6.81224 MPa. Movement differed by less than 0.000000001 mm. The median time fell 12.8% for this beam. The memory ranges overlap.
+
+In a separate set of five pairs using zero starts, high detail took 11.733 s at the median and bending took 17.454 s. The bending constraints saved independent nodes but required more iterations. Keep bending optional. None of these timings measures a full optimization.
 
 ## Optional high detail
 

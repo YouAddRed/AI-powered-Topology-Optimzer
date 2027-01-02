@@ -42,10 +42,22 @@ def check(cdp, js):
     assert js("!$('gridLimit').hidden && $('gridLimit').textContent.includes('exceeds yield') && $('verify').classList.contains('risk')")
     assert js("$('gridAgreement').hidden && $('otherCheck').value==='adaptive' && !$('otherCheck').hidden")
     view(1440,900,'finer')
+    js("const peaks=result.verification.stressComparison; $('locatePeak').click()")
+    assert js("""peaks.checked.centerMM.join()==='0.75,35.25,65.25' && peaks.design.centerMM.join()==='79.5,28.5,55.5'
+      && gridView.markerMM===peaks.checked.centerMM && $('gridLayer').value==='stress'
+      && Math.abs(peaks.checked.region.designMeanMPa-2.71384)<.0001
+      && Math.abs(peaks.checked.region.checkedMeanMPa-2.72587)<.0001
+      && $('gridLegend').innerText.includes('6 × 6 × 6') && peaks.distanceMM>79""")
+    view(1440,900,'stress-location')
+    js("const peakLimit=$('gridHigh').textContent; $('locatePeak').click();gridView.reset(-.8,.5)")
+    assert js("""$('gridLayer').value==='designStress' && gridView.markerMM===peaks.design.centerMM &&
+      $('gridHigh').textContent===peakLimit && peaks.design.fillFraction<.01 && $('gridLegend').innerText.includes('0.7446%')""")
+    view(320,710,'stress-location-mobile')
     for key in ['stress','strain','difference']:
         js("$('gridLayer').value='"+key+"'; $('gridLayer').dispatchEvent(new Event('change'))")
         assert js("gridView.solid.colors.some(Boolean) && !$('gridHigh').textContent.includes('NaN')")
         view(320,710,'finer-'+key)
+        assert js('!!gridView.markerMM') == (key=='stress')
     js("$('closeGrid').click()")
     wait("!gridView.mesh")
     js("$('verify').click()")
@@ -64,10 +76,22 @@ def check(cdp, js):
     view(320,710,'detail-mobile')
     js("$('detailCheck').click()")
     assert js("!checkJob && result.verification===result.checks.adaptive && $('gridAgreement').innerText.includes('Adaptive')")
+    js("$('bendingCheck').click()")
+    wait("!checkJob",150)
+    assert js("""result.verification===result.checks.bending && $('gridAgreement').innerText.includes('Bending')
+      && result.checks.bending.freeNodes<result.checks.uniform.freeNodes &&
+      Math.abs(result.checks.bending.movement/result.checks.uniform.movement-1)<.001 &&
+      $('gridDetail').innerText.includes('independent nodes')"""),js("$('gridStatus').innerText")
+    js("$('locatePeak').click()")
+    view(1440,900,'bending-grid')
+    view(320,710,'bending-grid-mobile')
+    js("$('bendingCheck').click()")
+    assert js("!checkJob && result.verification===result.checks.adaptive && !gridView.markerMM")
     js("$('otherCheck').click()")
     assert js("!checkJob && result.verification.method==='uniform' && $('refinementLayer').hidden && !$('gridScale').hidden")
     js("$('closeGrid').click(); $('report').click()")
-    assert js("['Finer','Adaptive','High-detail'].every(label=>$('contents').innerText.includes(label+' grid check'))")
+    assert js("['Finer','Adaptive','High-detail','Bending'].every(label=>$('contents').innerText.includes(label+' grid check'))")
+    assert js("$('resultChecks').innerText.includes('Material-weighted mean')")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=folder)
         js("$('json').click()")
@@ -78,9 +102,10 @@ def check(cdp, js):
         report=json.loads(files[0].read_bytes())
         assert report['measures']['factorAgainstYield']>1
         for method, check in report['checks'].items():
+            assert check['stressComparison']['checked']['stressMPa']==check['maxVonMisesMPa']
             factor=report['measures']['gridChanges'][method]['factorAgainstYield']
             assert factor==5/check['maxVonMisesMPa'] and factor<1
-        assert js("$('resultChecks').innerText.split('exceeds yield').length===4")
+        assert js("$('resultChecks').innerText.split('exceeds yield').length===5")
         assert report['checks']==js('result.checks')
         assert report['verification']==js('result.verification') and 'gridMaps' not in report
     js("$('close').click();$('force').value=280;$('force').dispatchEvent(new Event('input',{bubbles:true}))")

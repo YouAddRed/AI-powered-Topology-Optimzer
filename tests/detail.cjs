@@ -6,7 +6,7 @@ const rib=require('./rib-fixture.cjs'),balance=require('./grid-balance.cjs')
 const standard=refinementError,assemble=adaptiveMatrix,report=solvedCase
 
 // Record provisional work without changing the residual estimate.
-function weighted(policy,grid,split,cells,progress) {
+function weighted(policy,grid,split,cells,progress,detail,starts) {
   const work=new Float64Array(grid.fill.length)
   adaptiveMatrix=(...args)=>{
     const matrix=assemble(...args),expand=matrix.expand
@@ -18,7 +18,7 @@ function weighted(policy,grid,split,cells,progress) {
     return matrix
   }
   let score
-  try { score=standard(grid,split,cells,progress) }
+  try { score=standard(grid,split,cells,progress,detail,starts) }
   finally { adaptiveMatrix=assemble }
   const {nx,ny}=grid
   const sum=new Float64Array(split.length),peak=new Float64Array(split.length)
@@ -42,7 +42,7 @@ function solve({model,config,m},policy) {
     return report(grid,k,solved,x,fill)
   }
   const start=performance.now()
-  const method=policy==='uniform' || policy==='detail'?policy:'adaptive'
+  const method=policy==='relative' || policy==='peak'?'adaptive':policy
   const {summary:s,fields}=solveMeasured(model,config,m,()=>{},method)
   refinementError=standard
   solvedCase=report
@@ -75,7 +75,7 @@ function compare({fields,s,metrics},ref,regions) {
   return {...metrics,movementError,pathError,...errors}
 }
 
-function detail(name,sample) {
+function detail(name,sample,extra=false) {
   const {config,model,mesh}=sample
   if(mesh) sample.m=applyContacts(refinedGrid(model,mesh,true),config,model.pads)
   const {m}=sample
@@ -87,7 +87,9 @@ function detail(name,sample) {
   const region=clamped=>m.pads.filter(p=>!!p.clamped===clamped).map(p=>Math.floor(p.code/6))
   const regions={hot,clamp:region(true),patch:sample.patch??region(false)}
   let count,baseline
-  for(const policy of ['uniform','adaptive','relative','peak','detail']) {
+  const policies=extra ? ['uniform','adaptive','detail','bending'] :
+    ['uniform','adaptive','relative','peak','detail','bending']
+  for(const policy of policies) {
     const run=policy==='uniform'?ref:solve(sample,policy)
     const row=compare(run,ref,regions)
     if(policy==='adaptive') {
@@ -97,7 +99,13 @@ function detail(name,sample) {
     assert.deepEqual({fill:m.fill,fixed:m.fixed,forces:m.forces,pads:m.pads},input)
     if(policy==='relative' || policy==='peak') assert.ok(Math.abs(run.s.elements-count)<7)
     console.log(JSON.stringify({name,policy,...row}))
-    if(policy==='detail') {
+    if(policy==='bending') {
+      assert.ok(Math.abs(row.movementError)<.1,name+' missed the bending movement target')
+      assert.ok(row.hot<.5,name+' missed the hot-cell stress target')
+      assert.ok(row.elements<=.8*ref.s.elements && row.dof<ref.metrics.dof,name+' failed to reduce the grid')
+      if(!extra) assert.ok(row.dof<=.8*ref.metrics.dof,name+' saved fewer than 20% of the free components')
+    }
+    if(policy==='detail' && !extra) {
       assert.ok(run.s.refinedParents && run.s.coarseParents && row.elements>count && row.elements<ref.s.elements,name)
       assert.ok(Math.abs(row.movementError)<.1,name+' missed the 0.1% movement target')
       for(const key of ['hot','clamp','patch','pathError'])
@@ -109,3 +117,10 @@ detail('rib',rib(0))
 detail('shift',rib(1))
 for(const [name,size] of [['Bracket',19],['Bracket',20],['Braced',21],['Braced',22]])
   detail(name+size,freeze(name,size))
+if(process.argv.includes('--extended')) {
+  detail('lateral',rib(0,'-Y',15),true)
+  detail('axial',rib(1,'-X',17),true)
+  for(const [name,size] of [['Bridge',27],['Bore',20],['Bracket',21],['Braced',23]])
+    detail(name+size,freeze(name,size),true)
+  detail('beam',require('./grid-benchmark.cjs')('beam'),true)
+}

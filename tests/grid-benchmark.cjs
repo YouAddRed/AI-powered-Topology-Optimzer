@@ -14,12 +14,20 @@ function fixture(shape){
   const data=JSON.parse(fs.readFileSync('src/sample.json'))
   const decode=s=>new Float32Array(Uint8Array.from(Buffer.from(s,'base64')).buffer)
   const model=problem(defaults)
-  return {model,config:defaults,mesh:surface(model,decode(data.density),data.curve,data.fraction).mesh,
-    energy:decode(data.fields.energy)}
+  const {mesh,fill}=surface(model,decode(data.density),data.curve,data.fraction)
+  return {model,config:defaults,mesh,energy:decode(data.fields.energy),
+    design:{stress:decode(data.fields.stress),fill}}
 }
 if(require.main!==module) return
 const [shape,method]=process.argv.slice(2)
-assert.ok(['beam','bridge'].includes(shape) && ['uniform','adaptive'].includes(method))
+assert.ok(['beam','bridge'].includes(shape) && ['uniform','adaptive','detail','bending'].includes(method))
+const wasm=process.argv.includes('--wasm')
+if(wasm) globalThis.blockWasm=fs.readFileSync('src/block.wasm').toString('base64')
+const cold=process.argv.includes('--cold')
+if(cold){
+  const plan=refinementPlan
+  refinementPlan=(...args)=>({...plan(...args),starts:[]})
+}
 const {model,config,mesh,energy}=fixture(shape)
 const start=performance.now()
 // The 64-cell bridge needs 163,840 sampling locations. Run the full reference
@@ -28,6 +36,7 @@ const grid=refinedGrid(model,mesh,true)
 const {summary:s}=verifyOnGrid(model,config,grid,energy,()=>{},method)
 const elapsedMS=Math.round(performance.now()-start)
 assert.ok(s.residual<=1.05e-6 && Math.abs(2*s.energyNmm/s.compliance-1)<1e-5)
-console.log(JSON.stringify({shape,method,elements:s.elements,nodes:s.freeNodes,steps:s.cases[0].steps,
+if(wasm) assert.ok(blockModule)
+console.log(JSON.stringify({shape,method,wasm,cold,elements:s.elements,cells:s.activeCells,nodes:s.freeNodes,steps:s.cases[0].steps,
   movement:s.movement,stress:s.maxVonMisesMPa,strain:s.maxAbsolutePrincipalMicrostrain,
   elapsedMS,processPeakKiB:process.resourceUsage().maxRSS}))

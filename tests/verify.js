@@ -1,6 +1,25 @@
 (() => {
   const assert=(ok,message)=>{if(!ok) throw Error(message)}
   const near=(a,b)=>assert(Math.abs(a-b)<1e-8*Math.max(1,Math.abs(a),Math.abs(b)),a+' differs from '+b)
+  // Same two-cell window on both grids. The worst cell has little material.
+  const shape={nx:3,ny:2,nz:1,pitch:2}
+  const coarse={stress:[9,2,6,0,0,0],fill:[1,1,.5,0,0,0]}
+  const fineFields={stress:new Float32Array(48),fill:new Float32Array(48)}
+  for(const [i,v,w] of [[0,7,1],[2,3,1],[5,20,.125]]){
+    fineFields.stress[i]=v
+    fineFields.fill[i]=w
+  }
+  const peaks=stressComparison(shape,coarse,fineFields)
+  assert(peaks.design.centerMM.join()==='1,1,1' && peaks.checked.centerMM.join()==='5.5,0.5,0.5','Cell coordinates')
+  near(peaks.checked.fillFraction,.125)
+  near(peaks.checked.stressMPa,20)
+  near(peaks.distanceMM,Math.hypot(4.5,.5,.5))
+  const box=peaks.checked.region
+  assert(box.minMM.join()==='2,0,0' && box.sizeMM.join()==='4,4,2','Edge box must stay in the model')
+  near(box.designMeanMPa,5/1.5)
+  near(box.checkedMeanMPa,5.5/1.125)
+  near(peaks.design.region.checkedMeanMPa,5)
+  assert(!stressComparison(shape,coarse,{...fineFields,stress:new Float32Array(48)}),'No peak on an unloaded grid')
   const settings={...defaults,resolution:16,iterations:12,goal:'volume',fraction:.4,
     secondary:.4,curve:'Auto',points:{supports:[{face:'-X',cell:[0,1,2]}]},
     loads:[{vector:[30,-4,-150],paint:[[6*(15+16*(1+4*3))+1,0x203fbef0,0x90008803]]},
@@ -20,6 +39,16 @@
   }
   const check=verifyShape(model,{...settings,goal:'movement',limit:1e-10},result.mesh,result.fields.energy)
   const {summary:s,maps}=check
+  const bending=verifyShape(model,settings,result.mesh,result.fields.energy,undefined,'bending')
+  assert(bending.maps.refinement && bending.summary.freeNodes<s.freeNodes,'No constrained nodes')
+  assert(bending.summary.cases.length===2 && bending.summary.residual<=1.05e-6,'Lost bending load case')
+  near(bending.summary.volumeMM3,s.volumeMM3)
+  for(const [i,c] of s.cases.entries()) {
+    const b=bending.summary.cases[i]
+    assert(b.motions.length===c.motions.length && Math.abs(b.deflection/c.deflection-1)<.001,
+      'Bending changed load case '+i)
+  }
+  assert(Math.abs(bending.summary.movement/s.movement-1)<.001,'Bending check moved too far')
   near(s.volumeMM3,result.volume)
   assert(s.cases.length===2 && s.cases[0].motions.length===2 && s.cases[1].motions.length===1,'Lost a load case')
   assert(s.limitMet===false && s.movement===Math.max(...s.cases.map(c=>c.deflection)),'Missed movement violation')
