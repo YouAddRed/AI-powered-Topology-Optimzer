@@ -1116,11 +1116,14 @@ strong small {
 #gridResults, #trialResults { grid-template-columns: 1.16fr 1fr; gap: 18px }
 :is(#gridResults,#trialResults) table { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums }
 :is(#gridResults,#trialResults) :is(td,th) { padding: 9px 3px }
-#gridLegend, #gridLimit { font-size: 14px; line-height: 1.4 }
+#gridLegend, #gridLimit, #gridPeak { font-size: 14px; line-height: 1.4 }
+#locatePeak { border: 0; background: transparent; color: var(--accent); padding: 3px 0; text-decoration: underline; text-underline-offset: 3px }
+#locatePeak:hover { color: var(--ink) }
 #gridLimit { color: #086c58; font-weight: 600 }
 #gridLimit.risk, #results #verify.risk { color: #97441a; text-decoration: underline }
 #gridDone { padding: 7px 14px; min-width: 82px; flex-shrink: 0 }
 .gridActions { display: flex; align-items: center; gap: 12px; flex-shrink: 0 }
+.gridMethods { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px }
 #otherCheck { border: 0; background: transparent; padding: 7px 2px; color: var(--accent) }
 #otherCheck:hover { text-decoration: underline }
 #gridAgreement { font-size: 14px; color: var(--ink); font-weight: 600 }
@@ -2835,6 +2838,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <select id="gridLayer" aria-label="Verification map">
             <option value="difference">Energy change</option>
             <option value="refinement" id="refinementLayer" hidden>Refined regions</option>
+            <option value="designStress">Design grid stress</option>
             <option value="stress">Fine grid stress</option>
             <option value="strain">Fine grid strain</option>
           </select>
@@ -2847,9 +2851,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </table>
           <p id="gridLimit" hidden></p>
           <p id="gridAgreement" hidden></p>
-          <p id="gridLegend"></p>
+          <p id="gridPeak" hidden><span></span> <button type="button" id="locatePeak"></button></p>
+          <p id="gridLegend" aria-live="polite"></p>
           <p id="gridDetail" class="note"></p>
-          <button type="button" id="detailCheck" hidden>Check high detail</button>
+          <div class="gridMethods">
+            <button type="button" id="detailCheck" hidden>Check high detail</button>
+            <button type="button" id="bendingCheck" hidden>Check bending</button>
+          </div>
         </div>
       </div>
       <div class="printFooter">
@@ -7756,9 +7764,24 @@ function meshFill({nx,ny,nz,pitch},{positions:p,indices:f},volume,split=false) {
 
 'use strict'
 
-// Every occupied half-pitch brick contributes its measured stiffness. A coarse
-// parent ties its midpoints to its eight corners, even on a refined neighbor.
-function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},split) {
+// The shape functions of a 20-node brick at its face and body centers.
+// Edge midpoints stay independent. Never interpolate through an empty corner.
+function bendingConstraints(type,master,offsets,weights) {
+  const corners=offsets.slice()
+  for(const mask of [3,5,6,7]){
+    const edges=[]
+    for(const bit of [1,2,4]) if(mask&bit) edges.push(...corners[mask^bit])
+    offsets[mask]=corners[mask].concat(edges)
+    weights[mask]=corners[mask].map(()=>-.25).concat(edges.map(()=>mask===7 ? .25 : .5))
+  }
+  for(let n=0;n<type.length;n++) if(type[n]>0) {
+    const t=type[n]
+    if(t===1 || t===2 || t===4 || offsets[t].some(d=>master[n+d]<0)) type[n]=0
+  }
+}
+
+// Every occupied half-pitch brick contributes its measured stiffness.
+function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},split,bending=false) {
   const sy=nx+1,sz=sy*(ny+1),count=sz*(nz+1)
   if(nx%2 || ny%2 || nz%2 || fill.length!==nx*ny*nz || split.length*8!==fill.length)
     throw Error('Invalid adaptive grid. Choose a coarser design grid.')
@@ -7776,20 +7799,28 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
     const n=2*(x+sy*y+sz*z)
     // Only children of this parent touch its center, and all eight do.
     if(type[n+1+sy+sz]<0) continue
-    for(const d of corners) type[n+2*d]=0
+    if(!bending) for(const d of corners) type[n+2*d]=0
     const e=2*(x+nx*y+nx*ny*z)
     for(let c=0;c<8;c++) if(fill[e+children[c]]>0) {
       for(let a=0;a<8;a++) type[n+corners[c]+corners[a]]=c^a
     }
   }
-  for(const n of fixed) type[n]=8
-
   // The set bits select axes to average. A fixed corner still counts in
   // the divisor when its prescribed displacement is zero.
   const offsets=[[0]]
   for(const d of [1,sy,sz]) for(let i=0,end=offsets.length;i<end;i++)
     offsets.push(offsets[i].flatMap(k=>[k-d,k+d]))
   offsets.push([])
+  const weights=offsets.map(row=>row.map(()=>1/row.length))
+  if(bending) {
+    bendingConstraints(type,master,offsets,weights)
+    // Keep high local strains in thin cuts independent of the parent.
+    for(let e=0;e<fill.length;e++) if(fill[e]>0 && fill[e]<.2) {
+      const n=origin(e)
+      for(const d of corners) type[n+d]=0
+    }
+  }
+  for(const n of fixed) type[n]=8
   // Replace each active midpoint with just the corners it needs. A fixed
   // center in a partially filled parent can leave a far corner unused.
   for(let n=0;n<count;n++) if(master[n]===0 && type[n]>0) {
@@ -7800,15 +7831,26 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
   for(let n=0;n<count;n++) if(master[n]===0) master[n]=masterCount++
   if(masterCount>180000) throw Error('Too many independent nodes for this check. Choose a coarser design grid.')
 
-  function transfer(input,transpose) {
-    const output=new Float64Array(3*(transpose?masterCount:count))
+  // Displacements are sampled at the new independent nodes. Only forces
+  // use the transpose, which sums the contributions of tied neighbors.
+  function initial(u) {
+    const x=new Float64Array(3*masterCount)
+    if(u) for(let n=0;n<count;n++) if(master[n]>=0){
+      const j=3*master[n]
+      for(let k=0;k<3;k++) x[j+k]=u[3*n+k]
+    }
+    return x
+  }
+  function transfer(input,transpose,target) {
+    const output=target ? target.fill(0) : new Float64Array(3*(transpose?masterCount:count))
     for(let n=0;n<count;n++) if(type[n]>=0) {
       const row=offsets[type[n]]
-      for(const d of row) {
-        const m=master[n+d]
+      for(let a=0;a<row.length;a++) {
+        const m=master[n+row[a]]
         if(m<0) continue
         const i=3*(transpose?n:m),j=3*(transpose?m:n)
-        for(let k=0;k<3;k++) output[j+k]+=input[i+k]/row.length
+        const weight=weights[type[n]][a]
+        for(let k=0;k<3;k++) output[j+k]+=input[i+k]*weight
       }
     }
     return output
@@ -7821,12 +7863,15 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
     for(const d of corners) key=(key<<4)|type[n+d]
     if(cache.has(key)) return cache.get(key)
     const support=corners.map(d=>offsets[type[n+d]].map(i=>i+d))
+    const shape=corners.map(d=>weights[type[n+d]])
     const nodes=[...new Set(support.flat())].sort((a,b)=>a-b)
     const size=nodes.length,blocks=new Float64Array(9*size*size)
     for(let a=0;a<8;a++) for(let b=0;b<8;b++) {
-      for(const u of support[a]) for(const v of support[b]) if(u<=v) {
+      for(let r=0;r<support[a].length;r++) for(let s=0;s<support[b].length;s++) {
+        const u=support[a][r],v=support[b][s]
+        if(u>v) continue
         const target=9*(nodes.indexOf(u)*size+nodes.indexOf(v))
-        const weight=1/(support[a].length*support[b].length)
+        const weight=shape[a][r]*shape[b][s]
         for(let i=0;i<3;i++) for(let j=0;j<3;j++)
           blocks[target+3*i+j]+=K[(3*a+i)*24+3*b+j]*weight
       }
@@ -7876,7 +7921,7 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
   if(workspace) layout.rows.set(rows)
   const values=workspace?.values ?? new Float64Array(9*total)
   assemble(layout.columns,values)
-  return {layout,values,workspace,masterCount,expand:x=>transfer(x,false),reduce:f=>transfer(f,true)}
+  return {layout,values,workspace,masterCount,initial,expand:(x,target)=>transfer(x,false,target),reduce:f=>transfer(f,true)}
 }
 
 function adaptiveSolver({masterCount,layout,values,workspace}) {
@@ -7889,7 +7934,7 @@ function adaptiveSolver({masterCount,layout,values,workspace}) {
 
 // Estimate the energy omitted by constraining each midpoint. Lift a provisional
 // solution, then measure force imbalance on all fine nodes, weighted by flexibility.
-function refinementError(grid,split,cells,progress,detail=false) {
+function refinementError(grid,split,cells,progress,detail=false,starts) {
   const matrix=adaptiveMatrix(grid,split)
   const solver=adaptiveSolver(matrix)
   const {elements,local}=cells
@@ -7901,6 +7946,7 @@ function refinementError(grid,split,cells,progress,detail=false) {
     const rhs=matrix.reduce(force),x=new Float64Array(rhs.length)
     solver.solve(rhs,x,5e-4,3200,steps=>progress({phase:'estimate',load:load+1,steps}))
     const u=matrix.expand(x),r=force.slice()
+    if(starts) starts[load]=u
     diag.fill(0)
     for(let i=0;i<fill.length;i++) if(fill[i]) {
       for(let a=0;a<8;a++){
@@ -7943,7 +7989,7 @@ function refinementError(grid,split,cells,progress,detail=false) {
 }
 
 // Kinematics may stay coarse, but every cut is measured at half pitch.
-function refinementPlan(model,grid,cells,progress,detail=false) {
+function refinementPlan(model,grid,cells,progress,method='adaptive') {
   const {nx,ny,nz}=model, plane=nx*ny, n=nx*ny*nz
   const sizes=new Uint8Array(n), split=new Uint8Array(n)
   let occupied=0
@@ -7974,14 +8020,16 @@ function refinementPlan(model,grid,cells,progress,detail=false) {
     else candidates.push(i)
   }
   // Keep the contact neighborhood even if it exceeds the usual work target.
-  const budget=Math.min(uniformLimit,Math.ceil(occupied+(detail ? .95 : .55)*(grid.total-occupied)))
+  const fraction=method==='bending' ? .4 : method==='detail' ? .95 : .55
+  const budget=Math.min(uniformLimit,Math.ceil(occupied+fraction*(grid.total-occupied)))
+  const starts=[]
   if(elements<budget && candidates.length) {
-    const priority=refinementError(grid,split,cells,progress,detail)
+    const priority=refinementError(grid,split,cells,progress,method==='detail',starts)
     candidates.sort((a,b)=>priority[b]-priority[a])
     for(const i of candidates) if(elements+sizes[i]-1<=budget) refine(i)
   }
   const refined=split.reduce((a,b)=>a+b,0)
-  return {split,refined,coarse:occupied-refined,elements}
+  return {split,refined,coarse:occupied-refined,elements,starts}
 }
 
 'use strict'
@@ -7997,8 +8045,45 @@ function fieldSummary(fields) {
   return {energyNmm,maxVonMisesMPa,maxAbsolutePrincipalMicrostrain}
 }
 
+// Each grid reports a cell maximum. Compare both neighborhoods in the
+// same model coordinates, even when the maximum moves to another member.
+function stressComparison({nx,ny,nz,pitch},design,checked,ratio=2) {
+  const size=[nx,ny,nz].map(n=>Math.min(n,2))
+  function mean({stress,fill},scale,lo) {
+    let sum=0,weight=0
+    for(let z=0;z<size[2]*scale;z++) for(let y=0;y<size[1]*scale;y++){
+      const row=lo[0]*scale+nx*scale*(lo[1]*scale+y+ny*scale*(lo[2]*scale+z))
+      for(let x=0;x<size[0]*scale;x++){
+        weight+=fill[row+x]
+        sum+=fill[row+x]*stress[row+x]
+      }
+    }
+    return weight ? sum/weight : null
+  }
+  function peak({stress,fill},scale) {
+    let i=-1
+    for(let j=0;j<stress.length;j++) if(fill[j]>0 && stress[j]>0 && (i<0 || stress[j]>stress[i])) i=j
+    if(i<0) return null
+    const w=nx*scale,h=ny*scale
+    const cell=[i%w,Math.floor(i/w)%h,Math.floor(i/(w*h))]
+    const centerMM=cell.map(v=>(v+.5)*pitch/scale)
+    const lo=[nx,ny,nz].map((n,d)=>Math.min(n-size[d],2*Math.floor(cell[d]/(2*scale))))
+    return {centerMM,fillFraction:fill[i],stressMPa:stress[i],region:{
+      minMM:lo.map(v=>v*pitch),sizeMM:size.map(v=>v*pitch),
+      designMeanMPa:mean(design,1,lo),checkedMeanMPa:mean(checked,ratio,lo)
+    }}
+  }
+  const a=peak(design,1),b=peak(checked,ratio)
+  if(!a || !b) return null
+  return {design:a,checked:b,distanceMM:Math.hypot(...a.centerMM.map((v,d)=>v-b.centerMM[d]))}
+}
+
+function adaptiveCheck(method) {
+  return method==='adaptive' || method==='detail' || method==='bending'
+}
+
 function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') {
-  const grid=refinedGrid(model,mesh,method==='adaptive' || method==='detail')
+  const grid=refinedGrid(model,mesh,adaptiveCheck(method))
   return verifyOnGrid(model,config,grid,energy,progress,method)
 }
 
@@ -8016,22 +8101,23 @@ function compareLayerAxes(model,config,fill,progress=()=>{}) {
 }
 
 function solveMeasured(model,config,m,progress,method) {
-  const adaptive=method==='adaptive' || method==='detail'
+  const adaptive=adaptiveCheck(method)
   const {nx,ny,nz,pitch,fill}=m
   if(m.weight) m={...m,forces:caseForces(m,fill)}
   const recovery=adaptive && new GridFields(m,m.fixed)
-  const plan=adaptive && refinementPlan(model,m,recovery,progress,method==='detail')
-  const matrix=adaptive && adaptiveMatrix(m,plan.split)
+  const plan=adaptive && refinementPlan(model,m,recovery,progress,method)
+  const matrix=adaptive && adaptiveMatrix(m,plan.split,method==='bending')
   const solver=adaptive ? adaptiveSolver(matrix) : new Elasticity(m,m.fixed)
   if(!adaptive) solver.assemble(fill)
   const cells=recovery || solver.cells
   const work=new Float64Array(fill.length),solutions=[]
   const cases=m.forces.map((force,k)=>{
     const rhs=adaptive ? matrix.reduce(force) : force
-    const x=new Float64Array(rhs.length)
+    const start=adaptive && plan.starts[k]
+    const x=adaptive ? matrix.initial(start) : new Float64Array(rhs.length)
     const solved=solver.solve(rhs,x,1e-6,3200*Math.max(1,nx/48,ny/48,nz/48),
       steps=>progress({load:k+1,steps}))
-    const u=adaptive ? matrix.expand(x) : x
+    const u=adaptive ? matrix.expand(x,start) : x
     solutions.push(u)
     const e=cells.energies(u)
     for(let i=0;i<work.length;i++) work[i]+=e[i]*fill[i]
@@ -8747,6 +8833,7 @@ class Viewer {
     this.m = m
     this.c = config
     this.mesh = mesh
+    this.markerMM = map?.markerMM
     this.solid = this.surface(mesh, map?.after, map?.limit, map?.fill)
     this.original = original && this.surface(original, map?.before, map?.limit, map?.beforeFill === undefined ? m.active : map.beforeFill)
     this.draw(!!mesh.transient)
@@ -8873,6 +8960,19 @@ class Viewer {
       buffer.getContext('2d').putImageData(image,0,0)
     }
     ctx.drawImage(buffer, 0, 0, W, H)
+    if (this.markerMM && canvas === this.canvas) {
+      const [x,y] = at(...this.markerMM)
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(x,y,8,0,2*Math.PI)
+      ctx.lineWidth = 5
+      ctx.strokeStyle = '#182930'
+      ctx.stroke()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#fff'
+      ctx.stroke()
+      ctx.restore()
+    }
     if (this.overlays && !this.playback && !this.focused) {
       const tops = paintContacts(ctx, this, at, basis, scale, colors)
       if (canvas === this.canvas) this.paintTops = tops
@@ -12066,29 +12166,72 @@ function refinedRegions(mesh, split) {
   return {...mesh,marks}
 }
 
+function peakLocation(peak) {
+  return peak.centerMM.map((v,i) => 'XYZ'[i] + ' ' + precision(v)).join(', ') +
+    ' mm (' + precision(100*peak.fillFraction) + '% filled)'
+}
+
+function regionalStress({sizeMM,designMeanMPa,checkedMeanMPa}) {
+  if (designMeanMPa==null || checkedMeanMPa==null) return 'No material on one grid in this region.'
+  const size = sizeMM.map(precision).join(' × ')
+  const change = designMeanMPa ? ' (' + precision(100*(checkedMeanMPa/designMeanMPa-1)) + '%)' : ''
+  return 'Material-weighted mean of cell peaks in the same ' + size + ' mm region changed from ' +
+    precision(designMeanMPa) + ' to ' + precision(checkedMeanMPa) + ' MPa' + change + '.'
+}
+
 function drawGridMap() {
   const key = $('gridLayer').value
   const fine = result.verification, maps = result.gridMaps[fine.method]
+  const peaks = fine.stressComparison, design = key==='designStress'
+  const stress = design || key==='stress'
+  $('gridPeak').hidden = !peaks
+  if (peaks) {
+    $('gridPeak').querySelector('span').textContent = 'Peak cell centers are ' + precision(peaks.distanceMM) + ' mm apart.'
+    $('locatePeak').textContent = key==='stress' ? 'Show design peak' : 'Show finer peak'
+  }
   $('gridScale').hidden = key === 'refinement'
   if (key === 'refinement') {
     gridView.set(model,config,refinedRegions(result.mesh,maps.refinement))
     $('gridLegend').textContent = 'Blue regions use ' + precision(fine.cellSizeMM) +
-      ' mm cells. Gray regions keep the ' + precision(model.pitch) + ' mm grid. Drag to inspect the other side.'
+      ' mm cells. ' + (fine.method==='bending' ? 'Gray regions can bend between corners. Thin cuts keep their own motion.' :
+        'Gray regions keep the ' + precision(model.pitch) + ' mm grid. Drag to inspect the other side.')
     return
   }
   const change = key === 'difference'
   const [nx,ny,nz] = fine.grid
-  const domain = change ? model : {nx,ny,nz,pitch:fine.cellSizeMM}
-  const limit = fieldLimit(maps[key], change ? result.fill : maps.fill)
-  gridView.set(domain, config, result.mesh, {after:maps[key], limit:limit || 1, fill:change ? null : maps.fill})
-  $('gridHigh').textContent = '≥ ' + precision(limit) + ' ' + (change ? 'N·mm' : layers[key].unit)
+  const domain = change || design ? model : {nx,ny,nz,pitch:fine.cellSizeMM}
+  const after = design ? result.fields.stress : maps[key]
+  const fill = change || design ? result.fill : maps.fill
+  const limit = stress ? Math.max(fieldLimit(result.fields.stress,result.fill),fieldLimit(maps.stress,maps.fill)) :
+    fieldLimit(after,fill)
+  const peak = stress && (design ? peaks?.design : peaks?.checked)
+  gridView.set(domain, config, result.mesh, {after, limit:limit || 1, fill:change ? null : fill, markerMM:peak?.centerMM})
+  $('gridHigh').textContent = '≥ ' + precision(limit) + ' ' + (change ? 'N·mm' : stress ? 'MPa' : layers[key].unit)
+  if (stress) {
+    $('gridLegend').textContent = peak ? 'The ring marks the center of a peak cell, even through the part. ' +
+      precision(peak.stressMPa) + ' MPa at ' + peakLocation(peak) + '. ' + regionalStress(peak.region) :
+      'No positive stress peak to compare.'
+    return
+  }
   $('gridLegend').textContent = change
     ? 'Red shows where strain energy changed most. Each original cell is compared with the sum of its eight smaller cells.'
     : 'Red shows high ' + layers[key].name.toLowerCase() + ' on the finer grid. Peaks near supports can shift with cell size.'
 }
 
+const gridMethods = {
+  uniform: {title:'Finer', label:'Full grid'},
+  adaptive: {title:'Adaptive', label:'Adaptive'},
+  detail: {title:'High-detail', label:'High detail'},
+  bending: {title:'Bending', label:'Bending'}
+}
+
 function gridCheckTitle(method) {
-  return method==='detail' ? 'High-detail grid check' : method==='adaptive' ? 'Adaptive grid check' : 'Finer grid check'
+  return gridMethods[method].title + ' grid check'
+}
+
+function gridSizeText(fine) {
+  return fine.method==='bending' ? pretty(fine.freeNodes) + ' independent nodes across ' + pretty(fine.activeCells) + ' occupied cells' :
+    pretty(fine.elements) + ' elements'
 }
 
 function showGridResult(method) {
@@ -12096,26 +12239,28 @@ function showGridResult(method) {
   const adaptive = method !== 'uniform', initial = fieldSummary(result.fields)
   $('gridTitle').textContent = gridCheckTitle(method)
   $('refinementLayer').hidden = !adaptive
-  const {uniform,adaptive:standard,detail} = result.checks
-  const local = method==='adaptive' ? standard : detail || standard
-  const toggle = $('detailCheck')
-  toggle.hidden = method==='adaptive' && fine.coarseParents===0
-  toggle.value = method==='detail' ? 'adaptive' : 'detail'
-  toggle.textContent = (result.checks[toggle.value] ? 'Show ' : 'Check ') +
-    (method==='detail' ? 'standard adaptive' : 'high detail')
-  $('gridAgreement').hidden = !(uniform && local)
-  if (uniform && local) {
+  const {uniform} = result.checks
+  for (const option of ['detail','bending']) {
+    const toggle = $(option+'Check')
+    toggle.hidden = method==='adaptive' && fine.coarseParents===0
+    toggle.value = method===option ? 'adaptive' : option
+    toggle.textContent = (result.checks[toggle.value] ? 'Show ' : 'Check ') +
+      (method===option ? 'standard adaptive' : gridMethods[option].label.toLowerCase())
+    toggle.title = toggle.value==='bending' ? 'Keep curved motion in coarse regions. This can take longer.' : ''
+  }
+  const comparisons = adaptive ? [fine] : Object.values(result.checks).filter(v=>v!==uniform)
+  $('gridAgreement').hidden = !uniform || !comparisons.length
+  $('gridAgreement').textContent = !uniform ? '' : comparisons.map(local=>{
     const gap = Math.abs(local.movement-uniform.movement)
     const relative = uniform.movement ? ' (' + precision(100*gap/uniform.movement) + '%)' : ''
-    $('gridAgreement').textContent = (local===detail ? 'High detail' : 'Adaptive') +
-      ' and full grid differ by ' + precision(gap) + ' mm' + relative + ' in movement.'
-  }
+    return gridMethods[local.method].label + ' and full grid differ by ' + precision(gap) + ' mm' + relative + ' in movement.'
+  }).join(' ')
   const delta = (a,b) => a ? ((b>a ? '+' : '') + pretty(100*(b/a-1)) + '%') : '—'
   $('gridStatus').textContent = 'The largest movement changed from ' + precision(result.movement) + ' to ' +
     precision(fine.movement) + ' mm under the same loads.'
   $('gridResults').hidden = false
   $('coarsePitch').textContent = precision(model.pitch) + ' mm'
-  $('finePitch').textContent = method==='detail' ? 'Detail' : adaptive ? 'Adaptive' : precision(fine.cellSizeMM) + ' mm'
+  $('finePitch').textContent = method==='detail' ? 'Detail' : adaptive ? gridMethods[method].label : precision(fine.cellSizeMM) + ' mm'
   const rows = [
     ['Move · mm',result.movement,fine.movement],
     ['Work · N·mm',result.compliance,fine.compliance],
@@ -12139,7 +12284,7 @@ function showGridResult(method) {
   if (failed) message(gridCheckTitle(failed.method) + (failed.limitMet===false ?
     ' predicts ' + precision(failed.movement) + ' mm of movement, above the ' + config.limit + ' mm limit.' :
     ' puts peak stress above the entered yield strength of ' + config.yieldMPa + ' MPa.'))
-  $('gridDetail').textContent = pretty(fine.elements) + ' elements · residual ' + fine.residual.toExponential(2) +
+  $('gridDetail').textContent = gridSizeText(fine) + ' · residual ' + fine.residual.toExponential(2) +
     '. ' + (adaptive ? 'Cells narrow to ' + precision(fine.cellSizeMM) + ' mm near contacts and where forces were out of balance. ' : '') +
     'Stress and strain use sampled peaks.'
   $('gridLayer').value = 'difference'
@@ -12170,7 +12315,8 @@ function runGridCheck(method) {
   }
   method ??= first
   const adaptive = method!=='uniform'
-  if (method==='detail') $('gridChoice').textContent = 'High detail prioritizes regions with high strain energy and unbalanced forces. It can take longer.'
+  if (method==='bending') $('gridChoice').textContent = 'This check lets edges bend between corners and keeps thin cuts independent. It can take longer.'
+  else if (method==='detail') $('gridChoice').textContent = 'High detail prioritizes regions with high strain energy and unbalanced forces. It can take longer.'
   else if (button.hidden) $('gridChoice').textContent = 'The full grid exceeds the element limit.'
   else if (method!==first) $('gridChoice').textContent = 'Both checks use the same shape, loads and supports.'
   else if (adaptive) $('gridChoice').textContent = 'Adaptive first to save work on this grid. You can also check every cell.'
@@ -12184,6 +12330,14 @@ function runGridCheck(method) {
   $('gridTitle').textContent = gridCheckTitle(method)
   $('gridStatus').textContent = 'Measuring the finished mesh on a ' + precision(model.pitch/2) + ' mm grid…'
   $('gridDone').textContent = 'Stop check'
+  function unavailable(reason) {
+    stopGridCheck()
+    const last = study.verification?.method
+    const prior = study.checks?.[last] && study.gridMaps?.[last] && last
+    if (prior) runGridCheck(prior)
+    $('gridStatus').textContent = gridCheckTitle(method) + ' unavailable. ' + reason +
+      (prior ? ' Showing the previous check.' : '')
+  }
   const job = checkJob = new Worker(workerURL)
   job.onmessage = ({data}) => {
     if (job !== checkJob || result !== study) return
@@ -12192,21 +12346,18 @@ function runGridCheck(method) {
         'Balancing load case ' + data.load + ' on the ' + (adaptive?'adaptive':'full') + ' grid · step ' + pretty(data.steps)
       return
     }
+    if (data.stage === 'error') return unavailable(data.message)
     stopGridCheck()
-    if (data.stage === 'error') {
-      $('gridStatus').textContent = 'Check unavailable. ' + data.message
-      return
-    }
     study.checks ??= {}
     study.gridMaps ??= {}
+    data.summary.stressComparison = stressComparison(model,{stress:study.fields.stress,fill:study.fill},data.maps)
     study.checks[method] = data.summary
     study.gridMaps[method] = data.maps
     showGridResult(method)
   }
   job.onerror = () => {
     if (job !== checkJob) return
-    stopGridCheck()
-    $('gridStatus').textContent = 'The grid check stopped. Try a smaller design grid.'
+    unavailable('Try a smaller design grid.')
   }
   job.postMessage({check:true,method,model,config,mesh:study.mesh,energy:study.fields.energy})
 }
@@ -12216,9 +12367,14 @@ $('verify').onclick = () => {
   $('gridDialog').showModal()
   runGridCheck(result.verification?.method)
 }
-$('otherCheck').onclick = () => runGridCheck($('otherCheck').value)
-$('detailCheck').onclick = () => runGridCheck($('detailCheck').value)
+for (const id of ['otherCheck','detailCheck','bendingCheck'])
+  $(id).onclick = () => runGridCheck($(id).value)
 $('gridLayer').onchange = drawGridMap
+$('locatePeak').onclick = () => {
+  $('gridLayer').value = $('gridLayer').value==='stress' ? 'designStress' : 'stress'
+  drawGridMap()
+  $('gridView').scrollIntoView({block:'nearest'})
+}
 $('closeGrid').onclick = $('gridDone').onclick = () => $('gridDialog').close()
 $('gridDialog').onclose = () => {
   stopGridCheck()
@@ -12483,11 +12639,15 @@ function resultChecks(post,stress) {
       'Run Grid check to see how movement and peak stress change.' : 'This design exceeds the Grid check size limit.')
   for (const [method,change] of Object.entries(post.gridChanges)) {
     const fine = result.checks[method]
+    const peaks = fine.stressComparison
     rows += row(gridCheckTitle(method),
-      pretty(fine.elements) + ' elements. Relative to the design grid, movement is ' + precision(fine.movement) +
+      gridSizeText(fine) + '. Relative to the design grid, movement is ' + precision(fine.movement) +
       ' mm' + delta(change.movementPercent) + ', peak stress ' + precision(fine.maxVonMisesMPa) +
       ' MPa' + delta(change.peakStressPercent) + '.' + yieldNote(change.factorAgainstYield) +
-      (fine.limitMet===false ? ' ' + warning('Movement exceeds your limit.') : ''))
+      (fine.limitMet===false ? ' ' + warning('Movement exceeds your limit.') : '') +
+      (peaks ? ' Peak cell centers are ' + precision(peaks.distanceMM) + ' mm apart. The design peak is at ' +
+        peakLocation(peaks.design) + ' and the checked peak is at ' + peakLocation(peaks.checked) + '. ' +
+        regionalStress(peaks.checked.region) : ''))
   }
   const preview = result.printView
   const direction = preview?.direction ?? print.direction

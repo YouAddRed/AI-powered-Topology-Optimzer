@@ -13,6 +13,10 @@
 
 ### This pass
 
+- [x] **Locate stress peaks.** On the saved beam, the 3 mm and 1.5 mm peak cells are 79.64 mm apart. The [1 mm check](tests/DETAIL-RESULTS.md#why-the-peak-moved) shows that peak stress still rises at the clamp. Switch between the two peak markers in Grid check. The report and JSON compare the same region on both grids. A regional mean never overrides a yield warning.
+- [x] **Optional bending check.** Compare movement with a full grid and inspect either stress peak. Across [13 cases](tests/DETAIL-RESULTS.md#fixed-shape-comparison) the worst movement difference was 0.0710% and the worst stress difference over the hottest cells was 0.3158%. The check used 17.73–26.05% fewer independent nodes. It can take longer than high detail.
+- [x] **Reuse the preliminary solution.** Each adaptive method starts the final solve with its own preliminary displacements for each load case when available. On the saved beam the median bending check went from 18.193 to 15.860 seconds in [five pairs](tests/DETAIL-RESULTS.md#timing-the-starting-displacement). The automatic choice and optimization settings are unchanged.
+
 - [x] **Optional high detail.** Run Grid check, then Check high detail. All six [fixed-shape tests](tests/DETAIL-RESULTS.md) differed from full-grid movement by less than 0.1%. Bracket19 was the hardest at 0.0711%. It used 5,871 of 6,136 elements. The faster default and the 2,048-cell crossover stay in place.
 - [x] **Manufacturing features.** Preview a bore, countersink or pad before changing the design. Keep manual picking for blended edges and meshes above the 50,000-triangle scan limit. The curved-wall test still matched sampled dimensions in STL and 3MF. On the 32-cell [countersunk washer](tests/PRINT-FIT.md#countersunk-washer), all 361 probes matched the source within 0.0001 mm in both formats. Bambu Studio sliced both without repair warnings.
 - [x] **Solver workspace experiment.** The [five paired trials](AUDIT.md#element-work-buffers) ruled out reusing the stiffness array for element work. All exports matched, but peak memory rose in all five single-load pairs. Keep the existing allocation and the 84³ cap.
@@ -21,8 +25,8 @@
 
 ### Next session
 
-1. **Check the stress peak.** On the saved example, movement changes about 1.33% between the 3 mm design grid and the 1.5 mm full grid. Peak stress changes about 76%. Compare the same physical contact patches at a third resolution. Separate point peaks from area averages and report where they occur.
-2. **Find a cheaper accuracy setting.** Repeat `node tests/detail.cjs` with new hole offsets and load directions. Compare the two rankings at the same split budgets. Keep force balance, contact connectivity and stress errors in the acceptance test. High detail currently uses almost as many elements as a uniform check.
+1. **Resolve the missing clamp area.** At 0.75 mm, 135 of 4,224 requested support faces on the saved beam miss material. Compare those faces to the source mesh and the optimized surface. Identify where contact is lost and show it on the model before offering any change. Require explicit approval for changing a support. Check reaction forces and moments before trying to interpret the peak again.
+2. **Measure the bending check on larger parts.** Profile matrix assembly, nonzero blocks per row, solve time and peak memory separately. Compare all three adaptive methods on the same imported parts with multiple load cases. Keep the 0.1% movement and 0.5% hot-region targets against the uniform reference. Check timing separately from numerical agreement.
 3. **Check real fit.** Compare measured pin, seat and rib dimensions on physical coupons with [the sliced paths](tests/PRINT-FIT.md). Record printer, material and orientation. Continue to reject exports that exceed the material budget after restoring faces.
 4. **Profile larger studies separately.** Look for the intermittent 1,916 MiB spike with long multi-load runs. Measure a worker or WebGPU prototype against the same inputs before changing the default solver. Keep 96³ offline.
 

@@ -79,9 +79,11 @@ Choose **Grid check** to solve the selected mesh again under the same loads. For
 
 Choose **Check high detail** to spend more work near strained regions. It can use almost as many elements as a full check. On [six test parts](tests/DETAIL-RESULTS.md), its movement estimates differed from the full grid by at most 0.0711%. Other parts can differ more. This check does not change the optimization or STL.
 
+Choose **Check bending** to see how the part moves when the edges of larger cells can bend. This keeps more freedom around thin cuts. It uses fewer independent nodes than a full grid on our [13 test cases](tests/DETAIL-RESULTS.md#bending-and-peak-locations), but it can take longer than high detail. All checks leave the shape and loads alone.
+
 Choose **Refined regions** to see where the adaptive checks added detail in blue. Rotate **Energy change** to locate sensitive areas. If you also run the full check, the window compares movement estimates. **Why this shape? → What was checked** shows mass, movement, peak stress, load paths and print warnings, along with changes for each grid. With a yield strength for an isotropic material, the report flags each grid or trimmed shape that exceeds that value. A local peak can change sharply even when movement is almost unchanged. Its export summary refers to the last design saved from the Export dialog. Print and alternative downloads are separate.
 
-The saved beam moved 0.01261 mm on its design grid and 0.01278 mm on the finer grid. Peak stress changed much more. Two grids alone cannot establish convergence. See [how this works](MODEL.md#finer-grid-check).
+To find the highest stress, switch between **Show finer peak** and **Show design peak**. The marker follows the cell as you rotate the part. Check its position, how much material fills that cell and the average around it. On the saved beam the peak moved nearly 80 mm between grids. The mean around the clamp barely changed. The [three-grid comparison](tests/DETAIL-RESULTS.md#bending-and-peak-locations) explains why the peak still matters. See [how this works](MODEL.md#finer-grid-check).
 
 ![Grid check on the saved cantilever](Grid-check.png)
 

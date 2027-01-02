@@ -81,12 +81,13 @@ python tests/wall-trial.py
 python tests/progress-maps.py
 node tests/check.cjs walls printing
 node tests/spans.cjs
-node tests/detail.cjs
+node tests/detail.cjs --extended
+node tests/stress-grid.cjs
 ```
 
-The [fit measurements](tests/PRINT-FIT.md) compare both formats. Add `--slice` to the curved mating test for a local Bambu Studio check. The wall trial requires 6 mm throughout two changes in material allowance, acceptance and undo. The UI test covers shared units, active masks, time estimates, restarts and cancellation at widths between 320 and 1440 px. [Local stress measurements](tests/DETAIL-RESULTS.md) compare the two fixed-budget experiments and the optional high-detail check with the standard check and a uniform reference.
+The [fit measurements](tests/PRINT-FIT.md) compare both formats. Add `--slice` to the curved mating test for a local Bambu Studio check. The wall trial requires 6 mm throughout two changes in material allowance, acceptance and undo. The UI test covers shared units, active masks, time estimates, restarts and cancellation at widths between 320 and 1440 px. [Local stress measurements](tests/DETAIL-RESULTS.md) compare the two fixed-budget experiments and the high-detail and bending checks with the standard check and a uniform reference.
 
-Run `node tests/mating-features.cjs` for detection of cylindrical and conical faces, flat pads, ambiguous fillets and dense input. Run `python tests/gridcheck.py` to check all three grid results, a stress crossing the entered yield strength, the mobile view, saved reports and cache invalidation. Run `python tests/confidence.py` for missing inputs, grid deltas and saved design exports, including a canceled preview and a blocked save. Run `python tests/mating.py --countersink` to export a countersunk washer through the preview and compare 361 bore and seat measurements. Add `--slice` for the local Bambu Studio check.
+Run `node tests/mating-features.cjs` for detection of cylindrical and conical faces, flat pads, ambiguous fillets and dense input. Run `python tests/gridcheck.py` to check all four grid results, both peak markers, a stress crossing the entered yield strength, the mobile view, saved reports and cache invalidation. Run `python tests/confidence.py` for missing inputs, grid deltas and saved design exports, including a canceled preview and a blocked save. Run `python tests/mating.py --countersink` to export a countersunk washer through the preview and compare 361 bore and seat measurements. Add `--slice` for the local Bambu Studio check.
 
 ## Mating faces, loads and material directions
 
