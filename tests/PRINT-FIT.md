@@ -17,6 +17,14 @@ The 43 mm pin retained 0.4882 mm radial clearance. The protected exports agreed 
 
 Run `python tests/mating.py --curved` for an independent 24-cell Chrome solve with a 65% material budget. The test clicks both walls, removes and restores the bore, changes resolution twice, reloads the setup, exports both formats and checks every vertex and triangle. The worker verified 3,015.39 mm² of contact. Predicted movement changed from 0.06347 mm before trimming to 0.06489 mm afterward. Both downloaded meshes matched the measured bore and seat. Add `--slice` to repeat the Bambu Studio check. Both files yielded one object, 11,968 triangles, no reported repairs and no slice warnings.
 
+## Countersunk washer
+
+Run `python tests/mating.py --countersink --slice` with the same Bambu Studio setup as the curved-wall check. Without the slicer, omit `--slice`. The test creates a 64 mm diameter, 16 mm thick washer with a 16 mm bore opening to 24 mm over the upper 4 mm. The flat pad stays unselected. Preview links the countersink and bore and preserves both through save and reload.
+
+At 32 cells, 2 mm backing and 65% material, both downloads contained the same 41,076 triangles. The check measured the narrowest through radius and 72 radial distances at each of five heights against the original faceted mesh. All 361 differences were below 0.0001 mm for both STL and 3MF. Restoring 957.55 mm² of mating surface changed predicted movement from 0.03275 to 0.03369 mm. Both files sliced without repairs or warnings.
+
+The coarser 24-cell trial hit the export material limit. The successful case kept the limit active. Agreement with the source mesh verifies digital geometry only. A printed washer still needs dimensional inspection.
+
 ## What survived slicing
 
 Run `python tests/print-fit.py --replay --kit coupons.zip` to package the ten STL coupons with a measurement sheet. The CSV separates the reference mesh and toolpath gaps from physical measurements. Record the printer, nozzle, filament, line width and layer height with each result.

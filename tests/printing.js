@@ -68,6 +68,11 @@
   const offset={...defaults,resolution:16,iterations:12,goal:'volume',fraction:.4,build:buildDefaults,
     support:'bridge',u:.35,face:'+Z',direction:'+X'}
   const two=optimize(problem(offset),offset)
+  const printPicks=[{index:two.choice.selectedIndex,names:two.choice.names},...two.alternatives]
+    .filter(d=>d.names.includes('Print-friendly'))
+  const sampled=two.results.filter(r=>r.build?.walls?.tested && r.build.print.margin>0 && r.build.print.contact>0)
+  if(printPicks.length!==1 || two.results[printPicks[0].index]!==sampled.sort(printOrder)[0])
+    throw Error('Print comparison needs a stable base and the best measured print ranking')
   for(const d of two.alternatives) {
     const row=two.results[d.index]
     if(d.reason==='overhang' && (row.movement>two.movement ||

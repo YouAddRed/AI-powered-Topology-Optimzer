@@ -1,6 +1,8 @@
 """Compare independently solved surfaces and verify the alternative download."""
 from browser import main, ROOT
 from pathlib import Path
+from export import verify_archive
+from source import bore
 import base64, json, os, time, tempfile, struct
 
 os.environ.setdefault('TEST_TIMEOUT','180')
@@ -75,5 +77,44 @@ def check(cdp,js):
         assert len(report['alternatives'])==2 and all('density' not in d for d in report['alternatives'])
         assert report['choice']==js("result.choice")
     print('Trial cancel, independent fields, shared scale, cached selection, STL and report passed',flush=True)
+    js("if ($('modal').open) $('modal').close()")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as out:
+        folder=Path(out)
+        source=folder/'Bore.stl'
+        source.write_bytes(bore(44))
+        cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=out)
+        doc=cdp('DOM.getDocument')['root']['nodeId']
+        node=cdp('DOM.querySelector',nodeId=doc,selector='#file')['nodeId']
+        cdp('DOM.setFileInputFiles',nodeId=node,files=[str(source)])
+        wait("$('preset').value==='custom' && !!model")
+        js("""function change(id,value){$(id).value=value; $(id).dispatchEvent(new Event('input',{bubbles:true}))}
+          change('resolution',16);change('iterations',10);change('goal','volume');change('fraction',40);change('patch',12)""")
+        wait("model?.total===896 && !$('run').disabled")
+        js("$('run').click()")
+        wait("!worker")
+        js("const kept=result.mesh; $('report').click();$('compareTrials').click()")
+        wait("!trialJob")
+        assert js("""shownTrial && !$('trialCriteria').hidden && !$('trialBoundary').hidden &&
+          ['Lightest','Stiffest','Balanced','Print-friendly'].every(name=>
+          ($('trialSelected').textContent+$('trialPick').textContent).includes(name))""")
+        assert js("$('trialDialog').scrollWidth<=$('trialDialog').clientWidth")
+        js("change('trialBoundary','source');$('saveTrial').click();change('trialFormat','3mf')")
+        assert js("!trialExport && !$('saveTrial').disabled")
+        def save(ext):
+            js(f"change('trialFormat','{ext}');$('saveTrial').click()")
+            wait('!trialExport')
+            status=js("$('trialExportStatus').textContent")
+            assert 'after trimming' in status and js("result.mesh===kept"),status
+            for _ in range(80):
+                path=next(folder.glob('*-trial-*-trimmed.'+ext),None)
+                if path: return path
+                time.sleep(.05)
+            raise AssertionError(status)
+        stl=save('stl').read_bytes()
+        print('Named choices and matching trimmed trial triangles',verify_archive(save('3mf'),stl),flush=True)
+        js("config.goal='movement';config.limit=1e-9;$('saveTrial').click()")
+        wait('!trialExport')
+        assert js("$('trialExportStatus').textContent.includes('exceeds') && result.mesh===kept")
+        assert len(list(folder.glob('*-trial-*')))==2
 
 if __name__=='__main__': main(check)

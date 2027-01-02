@@ -32,11 +32,14 @@ def check(cdp, js):
     wait("!checkJob && !$('gridDialog').open && result===saved && !result.verification")
     js("$('verify').click()")
     assert js("$('otherCheck').value==='uniform'")
+    # The saved beam lies below 5 MPa on the design grid and above it on the finer grids.
+    js("config.yieldMPa=5")
     js("$('otherCheck').click()")
     wait("!checkJob")
     assert js("!!result.verification && result.verification.residual<=1.05e-6 && $('gridRows').rows.length===5"),js("$('gridStatus').textContent")
     assert js("Math.abs(result.verification.volumeMM3/result.volume-1)<1e-5 && gridView.mesh===result.mesh && result===saved")
     print(js("$('gridStatus').textContent"),flush=True)
+    assert js("!$('gridLimit').hidden && $('gridLimit').textContent.includes('exceeds yield') && $('verify').classList.contains('risk')")
     assert js("$('gridAgreement').hidden && $('otherCheck').value==='adaptive' && !$('otherCheck').hidden")
     view(1440,900,'finer')
     for key in ['stress','strain','difference']:
@@ -55,10 +58,16 @@ def check(cdp, js):
     assert js("gridView.mesh.marks.includes(2) && gridView.mesh.marks.includes(0) && $('gridScale').hidden")
     view(1440,900,'adaptive')
     view(320,710,'adaptive-mobile')
+    js("$('detailCheck').click()")
+    wait("!checkJob",150)
+    assert js("result.verification===result.checks.detail && result.checks.detail.elements>result.checks.adaptive.elements && result.gridMaps.detail.refinement && $('gridAgreement').innerText.includes('High detail')"),js("$('gridStatus').textContent")
+    view(320,710,'detail-mobile')
+    js("$('detailCheck').click()")
+    assert js("!checkJob && result.verification===result.checks.adaptive && $('gridAgreement').innerText.includes('Adaptive')")
     js("$('otherCheck').click()")
     assert js("!checkJob && result.verification.method==='uniform' && $('refinementLayer').hidden && !$('gridScale').hidden")
     js("$('closeGrid').click(); $('report').click()")
-    assert js("$('contents').innerText.includes('Finer grid check') && $('contents').innerText.includes('Adaptive grid check')")
+    assert js("['Finer','Adaptive','High-detail'].every(label=>$('contents').innerText.includes(label+' grid check'))")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=folder)
         js("$('json').click()")
@@ -67,6 +76,11 @@ def check(cdp, js):
             if files: break
             time.sleep(.1)
         report=json.loads(files[0].read_bytes())
+        assert report['measures']['factorAgainstYield']>1
+        for method, check in report['checks'].items():
+            factor=report['measures']['gridChanges'][method]['factorAgainstYield']
+            assert factor==5/check['maxVonMisesMPa'] and factor<1
+        assert js("$('resultChecks').innerText.split('exceeds yield').length===4")
         assert report['checks']==js('result.checks')
         assert report['verification']==js('result.verification') and 'gridMaps' not in report
     js("$('close').click();$('force').value=280;$('force').dispatchEvent(new Event('input',{bubbles:true}))")

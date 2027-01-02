@@ -1,10 +1,33 @@
 # Adaptive stress checks near holes and supports
 
-Run `node tests/detail.cjs` from the repository root with Node and the checked-in WebAssembly kernel. These measurements use the solver from `3080193`.
+Run `node tests/detail.cjs` with Node and the checked-in WebAssembly kernel. The test freezes each shape and the applied loads before solving the same six cases five ways.
+
+## Optional high detail
+
+Select **Grid check → Check high detail**. The standard setting keeps the existing 55% budget. High detail targets 95% of the additional occupied child cells and weights the usual imbalance score by the square root of peak element work per unit material. A cut through a thin boundary cell can have high local strain despite its small material fraction. The weight affects placement only. All equilibrium solves retain the measured material fractions.
+
+These measurements compare against the uniform half-pitch solve. Errors are percentages. The stress columns use the same cells and norms as the earlier comparison below. Path measures redistribution of strain energy.
+
+| Fixture | Elements | Movement | Hot cells | Clamp | Patch | Path |
+|---|---:|---:|---:|---:|---:|---:|
+| rib | 1635 | 0.0097 | 0.0007 | 0.0000 | 0.0007 | 0.0270 |
+| shift | 1638 | 0.0091 | 0.0008 | 0.0000 | 0.0009 | 0.0241 |
+| Bracket19 | 5871 | 0.0711 | 0.5142 | 0.1350 | 0.0355 | 0.2981 |
+| Bracket20 | 6310 | 0.0646 | 0.0988 | 0.0774 | 0.0627 | 0.2664 |
+| Braced21 | 3286 | 0.0077 | 0.0097 | 0.0096 | 0.0010 | 0.0299 |
+| Braced22 | 3636 | 0.0058 | 0.0056 | 0.0050 | 0.0003 | 0.0278 |
+
+All six movement differences were below 0.1%. The largest occurred on Bracket19. Its hot-cell stress difference fell from 4.415% on standard adaptive to 0.5142%. The regression test also guards against worsening clamp, patch and path errors. Peak normalized force and moment imbalances on the six high-detail checks were 5.94e−7 and 2.93e−7 or less. Residuals stayed below 1e−6.
+
+The cost was 95.5–95.7% of the uniform element count. Two things changed together, ranking and budget. These results cannot isolate their contributions or predict accuracy on a new part. Use the full check when practical. Both methods can agree and still miss a local stress peak. Keep the 2,048-cell crossover and existing memory limits.
+
+## Earlier experiments at fixed cost
+
+The following measurements use the solver from `3080193`.
 
 **Keep the current split priority.** Weighting by energy concentration cut the shifted rib’s ligament stress error from 0.456% to 0.225% and improved movement on five fixtures. Both Bracket meshes lost some accuracy in the cells with the highest stress. Energy distribution also got worse on three sparse fixtures. Weighting by peak energy alone increased movement error on five fixtures.
 
-The [rib fixture](rib-fixture.cjs) translates the stepped hole and both contacts by 1 mm for the second run. The [sparse fixtures](grid-pairs.cjs) use the original single load. Each row freezes the measured solid, supports and forces before the uniform reference solve. All adaptive methods retain the same contact neighborhoods, free single-child splits and 55% budget. The experiment multiplies each parent's residual score by either the square root of peak child strain energy divided by mean child energy (including voids), or the square root of peak child energy alone. Both use the provisional displacement.
+The [rib fixture](rib-fixture.cjs) translates the stepped hole and both contacts by 1 mm for the second run. The [sparse fixtures](grid-pairs.cjs) use the original single load. Each row freezes the measured solid, supports and forces before the uniform reference solve. All three methods in this earlier comparison retain the same contact neighborhoods, free single-child splits and 55% budget. The experiment multiplies each parent's residual score by either the square root of peak child strain energy divided by mean child energy (including voids), or the square root of peak child energy alone. Both use the provisional displacement.
 
 ## Error against uniform, in percent
 

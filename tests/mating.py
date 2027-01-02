@@ -1,6 +1,6 @@
-"""Check four flat walls or a curved bore and seat through setup, reload and export."""
+"""Check flat walls, a curved seat or a countersunk bore through setup, reload and export."""
 from pathlib import Path
-import json, tempfile, time, struct, subprocess, sys, runpy
+import math, json, tempfile, time, struct, subprocess, sys, runpy
 from browser import main, ROOT
 from source import bore
 from export import verify_archive
@@ -17,6 +17,16 @@ def measure(data):
                 areas[side] += abs((b[u]-a[u])*(c[2]-a[2])-(c[u]-a[u])*(b[2]-a[2]))/2
     assert all(abs(x-3520)<.01 for x in areas),areas
     return areas
+
+def washer_radii(fit, path):
+    mesh=fit['triangles'](path)
+    radii=[fit['through_radius'](mesh)]
+    for height in (2.1, 9.3, 12.1, 13.9, 15.8):
+        edges=list(fit['section'](mesh,height))
+        for angle in range(0,360,5):
+            a=math.radians(angle)
+            radii.append(fit['hit'](edges,32,32,math.cos(a),math.sin(a)))
+    return radii
 
 def run(cdp,js):
     def wait(expr):
@@ -49,13 +59,17 @@ def run(cdp,js):
       }""")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         out = Path(folder)
-        curved='--curved' in sys.argv
+        washer='--countersink' in sys.argv
+        curved=washer or '--curved' in sys.argv
         path=out/'source.stl'
         if curved:
-            subprocess.run(['node',ROOT/'tests/print-fit.cjs',out,'--source'],check=True)
+            if washer:
+                subprocess.run(['node',ROOT/'tests/mating-features.cjs','--source',path],check=True)
+            else:
+                subprocess.run(['node',ROOT/'tests/print-fit.cjs',out,'--source'],check=True)
             fit=runpy.run_path(str(ROOT/'tests/print-fit.py'))
             sample=fit['measure']
-            original=sample(path,datum=False)
+            original=washer_radii(fit,path) if washer else sample(path,datum=False)
         else:
             path.write_bytes(bore(44))
         doc=cdp('DOM.getDocument')['root']['nodeId']
@@ -79,31 +93,49 @@ def run(cdp,js):
               change('pressureMPa',.3);change('torqueNmm',-500)
               change('filamentDensity',1.2);change('gravity','-Z');change('symmetry','Y')""")
             wait("model?.mirror && model.transverse && model.weight && model.forces.length>=4 && !$('run').disabled")
-        js("$('pickMating').click()")
-        first=(0,32.3,53.99,8.7) if curved else (0,81.3,62)
-        click(*first)
-        assert js("grid.interfaces?.patches.length===1 && view.mesh.marks.includes(5)"),js("$('matingStatus').textContent")
-        click(*first)
-        assert js("!matingFaces.length && !grid.interfaces")
-        click(*first)
-        if curved:
-            click('Math.PI/2',80.01,32.3,8.7)
-            check="grid.interfaces?.patches.map(p=>p.triangles.length).join() === '192,96'"
+        if washer:
+            js("change('resolution',32)")
+            wait("model?.nx===32 && !$('run').disabled")
+            js("$('previewMating').click();frame()")
+            assert js("$('matingDialog').open && $('matingChoice').options[0].text.includes('Countersink + bore')")
+            js("$('acceptMating').click();frame()")
+            check="grid.interfaces?.patches.map(p=>p.triangles.length).join() === '96,96'"
+            assert js(check)
         else:
-            click('Math.PI',72.5,18)
-            click('Math.PI/2',58,42)
-            click('-Math.PI/2',102,42)
-            check="matingFaces.length===4 && grid.interfaces.patches.every(p=>p.areaMM2===3520)"
-        assert js(check),js("grid.interfaces.patches.map(p=>[p.face,p.areaMM2])")
-        js("$('done').click();change('resolution',32)")
-        wait("model?.nx===32 && "+check)
-        if curved:
-            js("change('resolution',24)")
-            wait("model?.nx===24 && "+check)
-        else:
-            js("change('resolution',16)")
-            wait("model?.nx===16 && "+check)
-            assert js("""applyContacts(grid,{...config,regions:[{kind:'empty',min:[51,31,31],max:[57,39,39]}]}).issue.includes('mating')""")
+            js("$('pickMating').click()")
+            first=(0,32.3,53.99,8.7) if curved else (0,81.3,62)
+            click(*first)
+            assert js("grid.interfaces?.patches.length===1 && view.mesh.marks.includes(5)"),js("$('matingStatus').textContent")
+            click(*first)
+            assert js("!matingFaces.length && !grid.interfaces")
+            if curved:
+                js("$('previewMating').click();frame()")
+                assert js("""$('matingDialog').open && $('matingChoice').options[0].text.includes('Bore wall') &&
+                    matingPreview.mesh.marks.filter(v=>v===1).length===192 && !grid.interfaces"""),js("$('matingStatus').textContent")
+                js("change('matingChoice',1);frame()")
+                assert js("!grid.interfaces && matingPreview.mesh.marks.includes(1)")
+                js("$('cancelMating').click();frame()")
+                assert js("!$('matingDialog').open && !matingFaces.length && !grid.interfaces")
+                js("$('previewMating').click();$('acceptMating').click();frame()")
+                assert js("matingFaces.length===1 && grid.interfaces.patches[0].triangles.length===192 && view.mesh.marks.includes(5)")
+                click('Math.PI/2',80.01,32.3,8.7)
+                check="grid.interfaces?.patches.map(p=>p.triangles.length).join() === '192,96'"
+            else:
+                click(*first)
+                click('Math.PI',72.5,18)
+                click('Math.PI/2',58,42)
+                click('-Math.PI/2',102,42)
+                check="matingFaces.length===4 && grid.interfaces.patches.every(p=>p.areaMM2===3520)"
+            assert js(check),js("grid.interfaces.patches.map(p=>[p.face,p.areaMM2])")
+            js("$('done').click();change('resolution',32)")
+            wait("model?.nx===32 && "+check)
+            if curved:
+                js("change('resolution',24)")
+                wait("model?.nx===24 && "+check)
+            else:
+                js("change('resolution',16)")
+                wait("model?.nx===16 && "+check)
+                assert js("""applyContacts(grid,{...config,regions:[{kind:'empty',min:[51,31,31],max:[57,39,39]}]}).issue.includes('mating')""")
         js("(async()=>restoreStudy(loadStudyData(JSON.parse(await studyFile()))))()")
         assert js(check+" && !model.issue && config.interfaces.every(f=>f.depthMM===2)")
         if combined:
@@ -114,7 +146,7 @@ def run(cdp,js):
         cdp('Browser.setDownloadBehavior',behavior='allow',downloadPath=folder)
         saved=Path(tempfile.gettempdir(),'FormaTests')
         if curved:
-            saved=saved/'curved'
+            saved=saved/('countersink' if washer else 'curved')
         if combined:
             saved=saved/'combined'
         saved.mkdir(parents=True,exist_ok=True)
@@ -132,13 +164,19 @@ def run(cdp,js):
         verify_archive(saved/'Mating.3mf',data,curved=curved)
         if curved:
             for ext in ['stl','3mf']:
-                captured=sample(saved/('Mating.'+ext),datum=False)
-                assert not captured['closed']
-                assert abs(captured['pinRadialClearance']-original['pinRadialClearance'])<1e-4
-                for field in ['boreDiameter','seatRadius']:
-                    delta=max(abs(x-y) for x,y in zip(captured[field],original[field],strict=True))
-                    print(ext,field,'maximum change (mm)',delta)
-                    assert delta<.2
+                if washer:
+                    radii=washer_radii(fit,saved/('Mating.'+ext))
+                    delta=max(abs(a-b) for a,b in zip(radii,original,strict=True))
+                    assert delta<1e-4,delta
+                    print(ext,len(radii),'bore and countersink probes, maximum change (mm)',delta)
+                else:
+                    captured=sample(saved/('Mating.'+ext),datum=False)
+                    assert not captured['closed']
+                    assert abs(captured['pinRadialClearance']-original['pinRadialClearance'])<1e-4
+                    for field in ['boreDiameter','seatRadius']:
+                        delta=max(abs(x-y) for x,y in zip(captured[field],original[field],strict=True))
+                        print(ext,field,'maximum change (mm)',delta)
+                        assert delta<.2
                 if '--slice' in sys.argv:
                     work=out/ext
                     work.mkdir()
@@ -148,6 +186,9 @@ def run(cdp,js):
                     print(ext,count,'triangles, no repairs or slice warnings')
         else:
             print('Restored wall areas',measure(data))
+        if curved:
+            js("$('previewMating').click();change('matingChoice',1);$('cancelMating').click();frame()")
+            assert js("!!result && "+check)
         js("$('matingList').children[0].click()")
         assert js("!result && matingFaces.length==="+('1' if curved else '3'))
 

@@ -34,7 +34,18 @@
     if(validateMesh(surface(m,result.density,result.curve,result.fraction).mesh).volume!==result.volume)
       throw Error('Selected STL cannot be reproduced')
     const ids=new Set([choice.selectedIndex])
-    if(!result.alternatives.length || result.alternatives.length>2) throw Error('Unexpected comparison count')
+    const named=[{index:choice.selectedIndex,names:choice.names},...result.alternatives]
+    const shapes=new Set(named.map(({index})=>results[index].volume+','+results[index].normalVariation))
+    if(!result.alternatives.length || shapes.size!==named.length) throw Error('Missing or duplicate comparison')
+    for(const [name,measure] of [['Lightest',s=>s.volume],['Stiffest',s=>s.compliance],
+      ['Balanced',s=>s.compliance*s.volumeFraction]]) {
+      const matches=named.filter(d=>d.names.includes(name))
+      if(matches.length!==1 || measure(results[matches[0].index])!==Math.min(...rows.map(measure)))
+        throw Error('Wrong comparison for '+name)
+    }
+    if(named.some(d=>d.names.includes('Print-friendly'))) throw Error('No print settings to rank')
+    if(c.goal==='volume' && named.some(d=>results[d.index].volumeFraction>c.fraction))
+      throw Error('Comparison exceeded fixed volume')
     for(const design of result.alternatives) {
       const row=results[design.index]
       if(ids.has(design.index) || !rows.includes(row) || design.withinBand!==(score(row)<=1.001*best) ||

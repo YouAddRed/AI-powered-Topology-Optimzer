@@ -42,7 +42,7 @@ function solve({model,config,m},policy) {
     return report(grid,k,solved,x,fill)
   }
   const start=performance.now()
-  const method=policy==='uniform'?'uniform':'adaptive'
+  const method=policy==='uniform' || policy==='detail'?policy:'adaptive'
   const {summary:s,fields}=solveMeasured(model,config,m,()=>{},method)
   refinementError=standard
   solvedCase=report
@@ -86,13 +86,23 @@ function detail(name,sample) {
   const hot=cells.sort((a,b)=>ref.fields.stress[b]-ref.fields.stress[a]).slice(0,Math.ceil(cells.length*.05))
   const region=clamped=>m.pads.filter(p=>!!p.clamped===clamped).map(p=>Math.floor(p.code/6))
   const regions={hot,clamp:region(true),patch:sample.patch??region(false)}
-  let count
-  for(const policy of ['uniform','adaptive','relative','peak']) {
+  let count,baseline
+  for(const policy of ['uniform','adaptive','relative','peak','detail']) {
     const run=policy==='uniform'?ref:solve(sample,policy)
-    if(policy==='adaptive') count=run.s.elements
+    const row=compare(run,ref,regions)
+    if(policy==='adaptive') {
+      count=run.s.elements
+      baseline=row
+    }
     assert.deepEqual({fill:m.fill,fixed:m.fixed,forces:m.forces,pads:m.pads},input)
     if(policy==='relative' || policy==='peak') assert.ok(Math.abs(run.s.elements-count)<7)
-    console.log(JSON.stringify({name,policy,...compare(run,ref,regions)}))
+    console.log(JSON.stringify({name,policy,...row}))
+    if(policy==='detail') {
+      assert.ok(run.s.refinedParents && run.s.coarseParents && row.elements>count && row.elements<ref.s.elements,name)
+      assert.ok(Math.abs(row.movementError)<.1,name+' missed the 0.1% movement target')
+      for(const key of ['hot','clamp','patch','pathError'])
+        assert.ok(row[key]<=baseline[key],name+' regressed on '+key+' '+row[key]+' vs '+baseline[key])
+    }
   }
 }
 detail('rib',rib(0))
