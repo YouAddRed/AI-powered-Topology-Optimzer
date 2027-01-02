@@ -1409,29 +1409,72 @@ function refinedRegions(mesh, split) {
   return {...mesh,marks}
 }
 
+function peakLocation(peak) {
+  return peak.centerMM.map((v,i) => 'XYZ'[i] + ' ' + precision(v)).join(', ') +
+    ' mm (' + precision(100*peak.fillFraction) + '% filled)'
+}
+
+function regionalStress({sizeMM,designMeanMPa,checkedMeanMPa}) {
+  if (designMeanMPa==null || checkedMeanMPa==null) return 'No material on one grid in this region.'
+  const size = sizeMM.map(precision).join(' × ')
+  const change = designMeanMPa ? ' (' + precision(100*(checkedMeanMPa/designMeanMPa-1)) + '%)' : ''
+  return 'Material-weighted mean of cell peaks in the same ' + size + ' mm region changed from ' +
+    precision(designMeanMPa) + ' to ' + precision(checkedMeanMPa) + ' MPa' + change + '.'
+}
+
 function drawGridMap() {
   const key = $('gridLayer').value
   const fine = result.verification, maps = result.gridMaps[fine.method]
+  const peaks = fine.stressComparison, design = key==='designStress'
+  const stress = design || key==='stress'
+  $('gridPeak').hidden = !peaks
+  if (peaks) {
+    $('gridPeak').querySelector('span').textContent = 'Peak cell centers are ' + precision(peaks.distanceMM) + ' mm apart.'
+    $('locatePeak').textContent = key==='stress' ? 'Show design peak' : 'Show finer peak'
+  }
   $('gridScale').hidden = key === 'refinement'
   if (key === 'refinement') {
     gridView.set(model,config,refinedRegions(result.mesh,maps.refinement))
     $('gridLegend').textContent = 'Blue regions use ' + precision(fine.cellSizeMM) +
-      ' mm cells. Gray regions keep the ' + precision(model.pitch) + ' mm grid. Drag to inspect the other side.'
+      ' mm cells. ' + (fine.method==='bending' ? 'Gray regions can bend between corners. Thin cuts keep their own motion.' :
+        'Gray regions keep the ' + precision(model.pitch) + ' mm grid. Drag to inspect the other side.')
     return
   }
   const change = key === 'difference'
   const [nx,ny,nz] = fine.grid
-  const domain = change ? model : {nx,ny,nz,pitch:fine.cellSizeMM}
-  const limit = fieldLimit(maps[key], change ? result.fill : maps.fill)
-  gridView.set(domain, config, result.mesh, {after:maps[key], limit:limit || 1, fill:change ? null : maps.fill})
-  $('gridHigh').textContent = '≥ ' + precision(limit) + ' ' + (change ? 'N·mm' : layers[key].unit)
+  const domain = change || design ? model : {nx,ny,nz,pitch:fine.cellSizeMM}
+  const after = design ? result.fields.stress : maps[key]
+  const fill = change || design ? result.fill : maps.fill
+  const limit = stress ? Math.max(fieldLimit(result.fields.stress,result.fill),fieldLimit(maps.stress,maps.fill)) :
+    fieldLimit(after,fill)
+  const peak = stress && (design ? peaks?.design : peaks?.checked)
+  gridView.set(domain, config, result.mesh, {after, limit:limit || 1, fill:change ? null : fill, markerMM:peak?.centerMM})
+  $('gridHigh').textContent = '≥ ' + precision(limit) + ' ' + (change ? 'N·mm' : stress ? 'MPa' : layers[key].unit)
+  if (stress) {
+    $('gridLegend').textContent = peak ? 'The ring marks the center of a peak cell, even through the part. ' +
+      precision(peak.stressMPa) + ' MPa at ' + peakLocation(peak) + '. ' + regionalStress(peak.region) :
+      'No positive stress peak to compare.'
+    return
+  }
   $('gridLegend').textContent = change
     ? 'Red shows where strain energy changed most. Each original cell is compared with the sum of its eight smaller cells.'
     : 'Red shows high ' + layers[key].name.toLowerCase() + ' on the finer grid. Peaks near supports can shift with cell size.'
 }
 
+const gridMethods = {
+  uniform: {title:'Finer', label:'Full grid'},
+  adaptive: {title:'Adaptive', label:'Adaptive'},
+  detail: {title:'High-detail', label:'High detail'},
+  bending: {title:'Bending', label:'Bending'}
+}
+
 function gridCheckTitle(method) {
-  return method==='detail' ? 'High-detail grid check' : method==='adaptive' ? 'Adaptive grid check' : 'Finer grid check'
+  return gridMethods[method].title + ' grid check'
+}
+
+function gridSizeText(fine) {
+  return fine.method==='bending' ? pretty(fine.freeNodes) + ' independent nodes across ' + pretty(fine.activeCells) + ' occupied cells' :
+    pretty(fine.elements) + ' elements'
 }
 
 function showGridResult(method) {
@@ -1439,26 +1482,28 @@ function showGridResult(method) {
   const adaptive = method !== 'uniform', initial = fieldSummary(result.fields)
   $('gridTitle').textContent = gridCheckTitle(method)
   $('refinementLayer').hidden = !adaptive
-  const {uniform,adaptive:standard,detail} = result.checks
-  const local = method==='adaptive' ? standard : detail || standard
-  const toggle = $('detailCheck')
-  toggle.hidden = method==='adaptive' && fine.coarseParents===0
-  toggle.value = method==='detail' ? 'adaptive' : 'detail'
-  toggle.textContent = (result.checks[toggle.value] ? 'Show ' : 'Check ') +
-    (method==='detail' ? 'standard adaptive' : 'high detail')
-  $('gridAgreement').hidden = !(uniform && local)
-  if (uniform && local) {
+  const {uniform} = result.checks
+  for (const option of ['detail','bending']) {
+    const toggle = $(option+'Check')
+    toggle.hidden = method==='adaptive' && fine.coarseParents===0
+    toggle.value = method===option ? 'adaptive' : option
+    toggle.textContent = (result.checks[toggle.value] ? 'Show ' : 'Check ') +
+      (method===option ? 'standard adaptive' : gridMethods[option].label.toLowerCase())
+    toggle.title = toggle.value==='bending' ? 'Keep curved motion in coarse regions. This can take longer.' : ''
+  }
+  const comparisons = adaptive ? [fine] : Object.values(result.checks).filter(v=>v!==uniform)
+  $('gridAgreement').hidden = !uniform || !comparisons.length
+  $('gridAgreement').textContent = !uniform ? '' : comparisons.map(local=>{
     const gap = Math.abs(local.movement-uniform.movement)
     const relative = uniform.movement ? ' (' + precision(100*gap/uniform.movement) + '%)' : ''
-    $('gridAgreement').textContent = (local===detail ? 'High detail' : 'Adaptive') +
-      ' and full grid differ by ' + precision(gap) + ' mm' + relative + ' in movement.'
-  }
+    return gridMethods[local.method].label + ' and full grid differ by ' + precision(gap) + ' mm' + relative + ' in movement.'
+  }).join(' ')
   const delta = (a,b) => a ? ((b>a ? '+' : '') + pretty(100*(b/a-1)) + '%') : '—'
   $('gridStatus').textContent = 'The largest movement changed from ' + precision(result.movement) + ' to ' +
     precision(fine.movement) + ' mm under the same loads.'
   $('gridResults').hidden = false
   $('coarsePitch').textContent = precision(model.pitch) + ' mm'
-  $('finePitch').textContent = method==='detail' ? 'Detail' : adaptive ? 'Adaptive' : precision(fine.cellSizeMM) + ' mm'
+  $('finePitch').textContent = method==='detail' ? 'Detail' : adaptive ? gridMethods[method].label : precision(fine.cellSizeMM) + ' mm'
   const rows = [
     ['Move · mm',result.movement,fine.movement],
     ['Work · N·mm',result.compliance,fine.compliance],
@@ -1482,7 +1527,7 @@ function showGridResult(method) {
   if (failed) message(gridCheckTitle(failed.method) + (failed.limitMet===false ?
     ' predicts ' + precision(failed.movement) + ' mm of movement, above the ' + config.limit + ' mm limit.' :
     ' puts peak stress above the entered yield strength of ' + config.yieldMPa + ' MPa.'))
-  $('gridDetail').textContent = pretty(fine.elements) + ' elements · residual ' + fine.residual.toExponential(2) +
+  $('gridDetail').textContent = gridSizeText(fine) + ' · residual ' + fine.residual.toExponential(2) +
     '. ' + (adaptive ? 'Cells narrow to ' + precision(fine.cellSizeMM) + ' mm near contacts and where forces were out of balance. ' : '') +
     'Stress and strain use sampled peaks.'
   $('gridLayer').value = 'difference'
@@ -1513,7 +1558,8 @@ function runGridCheck(method) {
   }
   method ??= first
   const adaptive = method!=='uniform'
-  if (method==='detail') $('gridChoice').textContent = 'High detail prioritizes regions with high strain energy and unbalanced forces. It can take longer.'
+  if (method==='bending') $('gridChoice').textContent = 'This check lets edges bend between corners and keeps thin cuts independent. It can take longer.'
+  else if (method==='detail') $('gridChoice').textContent = 'High detail prioritizes regions with high strain energy and unbalanced forces. It can take longer.'
   else if (button.hidden) $('gridChoice').textContent = 'The full grid exceeds the element limit.'
   else if (method!==first) $('gridChoice').textContent = 'Both checks use the same shape, loads and supports.'
   else if (adaptive) $('gridChoice').textContent = 'Adaptive first to save work on this grid. You can also check every cell.'
@@ -1527,6 +1573,14 @@ function runGridCheck(method) {
   $('gridTitle').textContent = gridCheckTitle(method)
   $('gridStatus').textContent = 'Measuring the finished mesh on a ' + precision(model.pitch/2) + ' mm grid…'
   $('gridDone').textContent = 'Stop check'
+  function unavailable(reason) {
+    stopGridCheck()
+    const last = study.verification?.method
+    const prior = study.checks?.[last] && study.gridMaps?.[last] && last
+    if (prior) runGridCheck(prior)
+    $('gridStatus').textContent = gridCheckTitle(method) + ' unavailable. ' + reason +
+      (prior ? ' Showing the previous check.' : '')
+  }
   const job = checkJob = new Worker(workerURL)
   job.onmessage = ({data}) => {
     if (job !== checkJob || result !== study) return
@@ -1535,21 +1589,18 @@ function runGridCheck(method) {
         'Balancing load case ' + data.load + ' on the ' + (adaptive?'adaptive':'full') + ' grid · step ' + pretty(data.steps)
       return
     }
+    if (data.stage === 'error') return unavailable(data.message)
     stopGridCheck()
-    if (data.stage === 'error') {
-      $('gridStatus').textContent = 'Check unavailable. ' + data.message
-      return
-    }
     study.checks ??= {}
     study.gridMaps ??= {}
+    data.summary.stressComparison = stressComparison(model,{stress:study.fields.stress,fill:study.fill},data.maps)
     study.checks[method] = data.summary
     study.gridMaps[method] = data.maps
     showGridResult(method)
   }
   job.onerror = () => {
     if (job !== checkJob) return
-    stopGridCheck()
-    $('gridStatus').textContent = 'The grid check stopped. Try a smaller design grid.'
+    unavailable('Try a smaller design grid.')
   }
   job.postMessage({check:true,method,model,config,mesh:study.mesh,energy:study.fields.energy})
 }
@@ -1559,9 +1610,14 @@ $('verify').onclick = () => {
   $('gridDialog').showModal()
   runGridCheck(result.verification?.method)
 }
-$('otherCheck').onclick = () => runGridCheck($('otherCheck').value)
-$('detailCheck').onclick = () => runGridCheck($('detailCheck').value)
+for (const id of ['otherCheck','detailCheck','bendingCheck'])
+  $(id).onclick = () => runGridCheck($(id).value)
 $('gridLayer').onchange = drawGridMap
+$('locatePeak').onclick = () => {
+  $('gridLayer').value = $('gridLayer').value==='stress' ? 'designStress' : 'stress'
+  drawGridMap()
+  $('gridView').scrollIntoView({block:'nearest'})
+}
 $('closeGrid').onclick = $('gridDone').onclick = () => $('gridDialog').close()
 $('gridDialog').onclose = () => {
   stopGridCheck()
@@ -1826,11 +1882,15 @@ function resultChecks(post,stress) {
       'Run Grid check to see how movement and peak stress change.' : 'This design exceeds the Grid check size limit.')
   for (const [method,change] of Object.entries(post.gridChanges)) {
     const fine = result.checks[method]
+    const peaks = fine.stressComparison
     rows += row(gridCheckTitle(method),
-      pretty(fine.elements) + ' elements. Relative to the design grid, movement is ' + precision(fine.movement) +
+      gridSizeText(fine) + '. Relative to the design grid, movement is ' + precision(fine.movement) +
       ' mm' + delta(change.movementPercent) + ', peak stress ' + precision(fine.maxVonMisesMPa) +
       ' MPa' + delta(change.peakStressPercent) + '.' + yieldNote(change.factorAgainstYield) +
-      (fine.limitMet===false ? ' ' + warning('Movement exceeds your limit.') : ''))
+      (fine.limitMet===false ? ' ' + warning('Movement exceeds your limit.') : '') +
+      (peaks ? ' Peak cell centers are ' + precision(peaks.distanceMM) + ' mm apart. The design peak is at ' +
+        peakLocation(peaks.design) + ' and the checked peak is at ' + peakLocation(peaks.checked) + '. ' +
+        regionalStress(peaks.checked.region) : ''))
   }
   const preview = result.printView
   const direction = preview?.direction ?? print.direction

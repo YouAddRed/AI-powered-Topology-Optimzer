@@ -1,8 +1,23 @@
 'use strict'
 
-// Every occupied half-pitch brick contributes its measured stiffness. A coarse
-// parent ties its midpoints to its eight corners, even on a refined neighbor.
-function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},split) {
+// The shape functions of a 20-node brick at its face and body centers.
+// Edge midpoints stay independent. Never interpolate through an empty corner.
+function bendingConstraints(type,master,offsets,weights) {
+  const corners=offsets.slice()
+  for(const mask of [3,5,6,7]){
+    const edges=[]
+    for(const bit of [1,2,4]) if(mask&bit) edges.push(...corners[mask^bit])
+    offsets[mask]=corners[mask].concat(edges)
+    weights[mask]=corners[mask].map(()=>-.25).concat(edges.map(()=>mask===7 ? .25 : .5))
+  }
+  for(let n=0;n<type.length;n++) if(type[n]>0) {
+    const t=type[n]
+    if(t===1 || t===2 || t===4 || offsets[t].some(d=>master[n+d]<0)) type[n]=0
+  }
+}
+
+// Every occupied half-pitch brick contributes its measured stiffness.
+function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},split,bending=false) {
   const sy=nx+1,sz=sy*(ny+1),count=sz*(nz+1)
   if(nx%2 || ny%2 || nz%2 || fill.length!==nx*ny*nz || split.length*8!==fill.length)
     throw Error('Invalid adaptive grid. Choose a coarser design grid.')
@@ -20,20 +35,28 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
     const n=2*(x+sy*y+sz*z)
     // Only children of this parent touch its center, and all eight do.
     if(type[n+1+sy+sz]<0) continue
-    for(const d of corners) type[n+2*d]=0
+    if(!bending) for(const d of corners) type[n+2*d]=0
     const e=2*(x+nx*y+nx*ny*z)
     for(let c=0;c<8;c++) if(fill[e+children[c]]>0) {
       for(let a=0;a<8;a++) type[n+corners[c]+corners[a]]=c^a
     }
   }
-  for(const n of fixed) type[n]=8
-
   // The set bits select axes to average. A fixed corner still counts in
   // the divisor when its prescribed displacement is zero.
   const offsets=[[0]]
   for(const d of [1,sy,sz]) for(let i=0,end=offsets.length;i<end;i++)
     offsets.push(offsets[i].flatMap(k=>[k-d,k+d]))
   offsets.push([])
+  const weights=offsets.map(row=>row.map(()=>1/row.length))
+  if(bending) {
+    bendingConstraints(type,master,offsets,weights)
+    // Keep high local strains in thin cuts independent of the parent.
+    for(let e=0;e<fill.length;e++) if(fill[e]>0 && fill[e]<.2) {
+      const n=origin(e)
+      for(const d of corners) type[n+d]=0
+    }
+  }
+  for(const n of fixed) type[n]=8
   // Replace each active midpoint with just the corners it needs. A fixed
   // center in a partially filled parent can leave a far corner unused.
   for(let n=0;n<count;n++) if(master[n]===0 && type[n]>0) {
@@ -44,15 +67,26 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
   for(let n=0;n<count;n++) if(master[n]===0) master[n]=masterCount++
   if(masterCount>180000) throw Error('Too many independent nodes for this check. Choose a coarser design grid.')
 
-  function transfer(input,transpose) {
-    const output=new Float64Array(3*(transpose?masterCount:count))
+  // Displacements are sampled at the new independent nodes. Only forces
+  // use the transpose, which sums the contributions of tied neighbors.
+  function initial(u) {
+    const x=new Float64Array(3*masterCount)
+    if(u) for(let n=0;n<count;n++) if(master[n]>=0){
+      const j=3*master[n]
+      for(let k=0;k<3;k++) x[j+k]=u[3*n+k]
+    }
+    return x
+  }
+  function transfer(input,transpose,target) {
+    const output=target ? target.fill(0) : new Float64Array(3*(transpose?masterCount:count))
     for(let n=0;n<count;n++) if(type[n]>=0) {
       const row=offsets[type[n]]
-      for(const d of row) {
-        const m=master[n+d]
+      for(let a=0;a<row.length;a++) {
+        const m=master[n+row[a]]
         if(m<0) continue
         const i=3*(transpose?n:m),j=3*(transpose?m:n)
-        for(let k=0;k<3;k++) output[j+k]+=input[i+k]/row.length
+        const weight=weights[type[n]][a]
+        for(let k=0;k<3;k++) output[j+k]+=input[i+k]*weight
       }
     }
     return output
@@ -65,12 +99,15 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
     for(const d of corners) key=(key<<4)|type[n+d]
     if(cache.has(key)) return cache.get(key)
     const support=corners.map(d=>offsets[type[n+d]].map(i=>i+d))
+    const shape=corners.map(d=>weights[type[n+d]])
     const nodes=[...new Set(support.flat())].sort((a,b)=>a-b)
     const size=nodes.length,blocks=new Float64Array(9*size*size)
     for(let a=0;a<8;a++) for(let b=0;b<8;b++) {
-      for(const u of support[a]) for(const v of support[b]) if(u<=v) {
+      for(let r=0;r<support[a].length;r++) for(let s=0;s<support[b].length;s++) {
+        const u=support[a][r],v=support[b][s]
+        if(u>v) continue
         const target=9*(nodes.indexOf(u)*size+nodes.indexOf(v))
-        const weight=1/(support[a].length*support[b].length)
+        const weight=shape[a][r]*shape[b][s]
         for(let i=0;i<3;i++) for(let j=0;j<3;j++)
           blocks[target+3*i+j]+=K[(3*a+i)*24+3*b+j]*weight
       }
@@ -120,7 +157,7 @@ function adaptiveMatrix({nx,ny,nz,pitch,E,nu,fill,fixed,element,transverse},spli
   if(workspace) layout.rows.set(rows)
   const values=workspace?.values ?? new Float64Array(9*total)
   assemble(layout.columns,values)
-  return {layout,values,workspace,masterCount,expand:x=>transfer(x,false),reduce:f=>transfer(f,true)}
+  return {layout,values,workspace,masterCount,initial,expand:(x,target)=>transfer(x,false,target),reduce:f=>transfer(f,true)}
 }
 
 function adaptiveSolver({masterCount,layout,values,workspace}) {

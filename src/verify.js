@@ -11,8 +11,45 @@ function fieldSummary(fields) {
   return {energyNmm,maxVonMisesMPa,maxAbsolutePrincipalMicrostrain}
 }
 
+// Each grid reports a cell maximum. Compare both neighborhoods in the
+// same model coordinates, even when the maximum moves to another member.
+function stressComparison({nx,ny,nz,pitch},design,checked,ratio=2) {
+  const size=[nx,ny,nz].map(n=>Math.min(n,2))
+  function mean({stress,fill},scale,lo) {
+    let sum=0,weight=0
+    for(let z=0;z<size[2]*scale;z++) for(let y=0;y<size[1]*scale;y++){
+      const row=lo[0]*scale+nx*scale*(lo[1]*scale+y+ny*scale*(lo[2]*scale+z))
+      for(let x=0;x<size[0]*scale;x++){
+        weight+=fill[row+x]
+        sum+=fill[row+x]*stress[row+x]
+      }
+    }
+    return weight ? sum/weight : null
+  }
+  function peak({stress,fill},scale) {
+    let i=-1
+    for(let j=0;j<stress.length;j++) if(fill[j]>0 && stress[j]>0 && (i<0 || stress[j]>stress[i])) i=j
+    if(i<0) return null
+    const w=nx*scale,h=ny*scale
+    const cell=[i%w,Math.floor(i/w)%h,Math.floor(i/(w*h))]
+    const centerMM=cell.map(v=>(v+.5)*pitch/scale)
+    const lo=[nx,ny,nz].map((n,d)=>Math.min(n-size[d],2*Math.floor(cell[d]/(2*scale))))
+    return {centerMM,fillFraction:fill[i],stressMPa:stress[i],region:{
+      minMM:lo.map(v=>v*pitch),sizeMM:size.map(v=>v*pitch),
+      designMeanMPa:mean(design,1,lo),checkedMeanMPa:mean(checked,ratio,lo)
+    }}
+  }
+  const a=peak(design,1),b=peak(checked,ratio)
+  if(!a || !b) return null
+  return {design:a,checked:b,distanceMM:Math.hypot(...a.centerMM.map((v,d)=>v-b.centerMM[d]))}
+}
+
+function adaptiveCheck(method) {
+  return method==='adaptive' || method==='detail' || method==='bending'
+}
+
 function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') {
-  const grid=refinedGrid(model,mesh,method==='adaptive' || method==='detail')
+  const grid=refinedGrid(model,mesh,adaptiveCheck(method))
   return verifyOnGrid(model,config,grid,energy,progress,method)
 }
 
@@ -30,22 +67,23 @@ function compareLayerAxes(model,config,fill,progress=()=>{}) {
 }
 
 function solveMeasured(model,config,m,progress,method) {
-  const adaptive=method==='adaptive' || method==='detail'
+  const adaptive=adaptiveCheck(method)
   const {nx,ny,nz,pitch,fill}=m
   if(m.weight) m={...m,forces:caseForces(m,fill)}
   const recovery=adaptive && new GridFields(m,m.fixed)
-  const plan=adaptive && refinementPlan(model,m,recovery,progress,method==='detail')
-  const matrix=adaptive && adaptiveMatrix(m,plan.split)
+  const plan=adaptive && refinementPlan(model,m,recovery,progress,method)
+  const matrix=adaptive && adaptiveMatrix(m,plan.split,method==='bending')
   const solver=adaptive ? adaptiveSolver(matrix) : new Elasticity(m,m.fixed)
   if(!adaptive) solver.assemble(fill)
   const cells=recovery || solver.cells
   const work=new Float64Array(fill.length),solutions=[]
   const cases=m.forces.map((force,k)=>{
     const rhs=adaptive ? matrix.reduce(force) : force
-    const x=new Float64Array(rhs.length)
+    const start=adaptive && plan.starts[k]
+    const x=adaptive ? matrix.initial(start) : new Float64Array(rhs.length)
     const solved=solver.solve(rhs,x,1e-6,3200*Math.max(1,nx/48,ny/48,nz/48),
       steps=>progress({load:k+1,steps}))
-    const u=adaptive ? matrix.expand(x) : x
+    const u=adaptive ? matrix.expand(x,start) : x
     solutions.push(u)
     const e=cells.energies(u)
     for(let i=0;i<work.length;i++) work[i]+=e[i]*fill[i]

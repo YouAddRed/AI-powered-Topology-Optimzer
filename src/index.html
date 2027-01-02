@@ -768,6 +768,7 @@
           <select id="gridLayer" aria-label="Verification map">
             <option value="difference">Energy change</option>
             <option value="refinement" id="refinementLayer" hidden>Refined regions</option>
+            <option value="designStress">Design grid stress</option>
             <option value="stress">Fine grid stress</option>
             <option value="strain">Fine grid strain</option>
           </select>
@@ -780,9 +781,13 @@
           </table>
           <p id="gridLimit" hidden></p>
           <p id="gridAgreement" hidden></p>
-          <p id="gridLegend"></p>
+          <p id="gridPeak" hidden><span></span> <button type="button" id="locatePeak"></button></p>
+          <p id="gridLegend" aria-live="polite"></p>
           <p id="gridDetail" class="note"></p>
-          <button type="button" id="detailCheck" hidden>Check high detail</button>
+          <div class="gridMethods">
+            <button type="button" id="detailCheck" hidden>Check high detail</button>
+            <button type="button" id="bendingCheck" hidden>Check bending</button>
+          </div>
         </div>
       </div>
       <div class="printFooter">

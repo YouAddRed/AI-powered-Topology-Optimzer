@@ -2,7 +2,7 @@
 
 // Estimate the energy omitted by constraining each midpoint. Lift a provisional
 // solution, then measure force imbalance on all fine nodes, weighted by flexibility.
-function refinementError(grid,split,cells,progress,detail=false) {
+function refinementError(grid,split,cells,progress,detail=false,starts) {
   const matrix=adaptiveMatrix(grid,split)
   const solver=adaptiveSolver(matrix)
   const {elements,local}=cells
@@ -14,6 +14,7 @@ function refinementError(grid,split,cells,progress,detail=false) {
     const rhs=matrix.reduce(force),x=new Float64Array(rhs.length)
     solver.solve(rhs,x,5e-4,3200,steps=>progress({phase:'estimate',load:load+1,steps}))
     const u=matrix.expand(x),r=force.slice()
+    if(starts) starts[load]=u
     diag.fill(0)
     for(let i=0;i<fill.length;i++) if(fill[i]) {
       for(let a=0;a<8;a++){
@@ -56,7 +57,7 @@ function refinementError(grid,split,cells,progress,detail=false) {
 }
 
 // Kinematics may stay coarse, but every cut is measured at half pitch.
-function refinementPlan(model,grid,cells,progress,detail=false) {
+function refinementPlan(model,grid,cells,progress,method='adaptive') {
   const {nx,ny,nz}=model, plane=nx*ny, n=nx*ny*nz
   const sizes=new Uint8Array(n), split=new Uint8Array(n)
   let occupied=0
@@ -87,12 +88,14 @@ function refinementPlan(model,grid,cells,progress,detail=false) {
     else candidates.push(i)
   }
   // Keep the contact neighborhood even if it exceeds the usual work target.
-  const budget=Math.min(uniformLimit,Math.ceil(occupied+(detail ? .95 : .55)*(grid.total-occupied)))
+  const fraction=method==='bending' ? .4 : method==='detail' ? .95 : .55
+  const budget=Math.min(uniformLimit,Math.ceil(occupied+fraction*(grid.total-occupied)))
+  const starts=[]
   if(elements<budget && candidates.length) {
-    const priority=refinementError(grid,split,cells,progress,detail)
+    const priority=refinementError(grid,split,cells,progress,method==='detail',starts)
     candidates.sort((a,b)=>priority[b]-priority[a])
     for(const i of candidates) if(elements+sizes[i]-1<=budget) refine(i)
   }
   const refined=split.reduce((a,b)=>a+b,0)
-  return {split,refined,coarse:occupied-refined,elements}
+  return {split,refined,coarse:occupied-refined,elements,starts}
 }

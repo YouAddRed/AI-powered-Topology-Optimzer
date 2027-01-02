@@ -1104,11 +1104,14 @@ strong small {
 #gridResults, #trialResults { grid-template-columns: 1.16fr 1fr; gap: 18px }
 :is(#gridResults,#trialResults) table { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums }
 :is(#gridResults,#trialResults) :is(td,th) { padding: 9px 3px }
-#gridLegend, #gridLimit { font-size: 14px; line-height: 1.4 }
+#gridLegend, #gridLimit, #gridPeak { font-size: 14px; line-height: 1.4 }
+#locatePeak { border: 0; background: transparent; color: var(--accent); padding: 3px 0; text-decoration: underline; text-underline-offset: 3px }
+#locatePeak:hover { color: var(--ink) }
 #gridLimit { color: #086c58; font-weight: 600 }
 #gridLimit.risk, #results #verify.risk { color: #97441a; text-decoration: underline }
 #gridDone { padding: 7px 14px; min-width: 82px; flex-shrink: 0 }
 .gridActions { display: flex; align-items: center; gap: 12px; flex-shrink: 0 }
+.gridMethods { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px }
 #otherCheck { border: 0; background: transparent; padding: 7px 2px; color: var(--accent) }
 #otherCheck:hover { text-decoration: underline }
 #gridAgreement { font-size: 14px; color: var(--ink); font-weight: 600 }

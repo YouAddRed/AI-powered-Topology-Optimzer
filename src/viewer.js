@@ -617,6 +617,7 @@ class Viewer {
     this.m = m
     this.c = config
     this.mesh = mesh
+    this.markerMM = map?.markerMM
     this.solid = this.surface(mesh, map?.after, map?.limit, map?.fill)
     this.original = original && this.surface(original, map?.before, map?.limit, map?.beforeFill === undefined ? m.active : map.beforeFill)
     this.draw(!!mesh.transient)
@@ -743,6 +744,19 @@ class Viewer {
       buffer.getContext('2d').putImageData(image,0,0)
     }
     ctx.drawImage(buffer, 0, 0, W, H)
+    if (this.markerMM && canvas === this.canvas) {
+      const [x,y] = at(...this.markerMM)
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(x,y,8,0,2*Math.PI)
+      ctx.lineWidth = 5
+      ctx.strokeStyle = '#182930'
+      ctx.stroke()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#fff'
+      ctx.stroke()
+      ctx.restore()
+    }
     if (this.overlays && !this.playback && !this.focused) {
       const tops = paintContacts(ctx, this, at, basis, scale, colors)
       if (canvas === this.canvas) this.paintTops = tops
