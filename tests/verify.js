@@ -109,10 +109,19 @@
     return sum
   }
   model.forces.forEach((f,k)=>moment(model,f).forEach((v,i)=>near(moment(fine,fine.forces[k])[i],v)))
-  const lost=grid.active.slice()
-  lost[0+grid.nx*(2+grid.ny*4)]=0
-  let message=''
-  try {applyContacts({...grid,active:lost},settings,model.pads)} catch(e){message=e.message}
-  assert(message.includes('contact is missing'),'A missing support silently moved')
+  function missing(x,y,z,where) {
+    const lost=grid.active.slice()
+    lost[x+grid.nx*(y+grid.ny*z)]=0
+    let message=''
+    try {applyContacts({...grid,active:lost},settings,model.pads)} catch(e){message=e.message}
+    assert(message.includes('1 contact face') && message.includes(where) && message.includes('empty'),message || 'Moved a contact')
+  }
+  missing(0,2,4,'support on -X at X 0, Y 11.25, Z 20.25 mm')
+  missing(16,4,13,'load 2 on +Z at X 74.25, Y 20.25, Z 63 mm')
+  const covered={...grid,active:grid.active.slice().fill(1)}
+  let reason=''
+  const internal={...model.pads[0],center:[1,1.5,2.5],code:model.pads[0].code+6}
+  try {applyContacts(covered,settings,[internal])} catch(e){reason=e.message}
+  assert(reason.includes('inside the part'),reason || 'Buried support accepted')
   return {movement:s.movement,residual:s.residual}
 })()

@@ -16,6 +16,8 @@ Run `node tests/stress-grid.cjs` for the saved beam. The 1 mm run is an offline 
 
 The first two peaks are 79.64 mm apart. Even after the peak moves to the clamp, it rises another 83% with refinement. The regional mean changes far less. The peak has not converged. A regional mean cannot establish whether the part will yield. A fourth run at 0.75 mm stops because 135 of 4,224 faces on the fixed end have no material. The test requires this rejection to keep the support conditions intact.
 
+All 135 empty cells are on the positive Y or positive Z edges of the fixed end. The outer row and column overlap once (48 + 88 − 1). The saved beam starts at X = 0.018 mm. Where the surface crosses an edge, the contour code keeps the crossing at least 1.2% of a half-cell from the endpoint (0.012 × 1.5 mm). The corner rounding leaves two edge strips empty at this resolution. The earlier grids had some material in every support cell, even though the smoothed surface was inset. Grid contacts describe the analysis boundary. They do not measure the contact area of a physical clamp.
+
 ### Fixed-shape comparison
 
 Select **Grid check → Check bending**. This uses the standard refinement ranking with a 40% split target and keeps edge midpoints independent. It also preserves local motion in children that contain less than 20% material. Details are in the [model notes](../MODEL.md#finer-grid-check).

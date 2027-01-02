@@ -51,7 +51,16 @@ measure(applyContacts(grid,{...config,loads:[{...presetForce(config),paint}]}),3
 // At 0.75 mm some locations on the clamp have no material. Moving those
 // supports would invalidate the comparison, so keep the rejection.
 const quarter=sample(4)
-const missing=quarter.active.reduce((n,v,i)=>n+Number(i%quarter.nx===0 && !v),0)
+const {nx,ny,nz}=quarter
+let missing=0
+for(let z=0;z<nz;z++) for(let y=0;y<ny;y++){
+  const empty=!quarter.active[nx*(y+ny*z)]
+  assert.equal(empty,y===ny-1 || z===nz-1)
+  if(empty) missing++
+}
 assert.equal(missing,135)
-assert.throws(()=>applyContacts(quarter,config,half.pads),/contact is missing/)
-console.log(JSON.stringify({pitch:quarter.pitch,missingSupportFaces:missing,totalSupportFaces:quarter.ny*quarter.nz}))
+let minX=Infinity
+for(let i=0;i<mesh.positions.length;i+=3) minX=Math.min(minX,mesh.positions[i])
+assert.ok(Math.abs(minX-.018)<1e-6)
+assert.throws(()=>applyContacts(quarter,config,half.pads),/135 contact faces.*support on -X/)
+console.log(JSON.stringify({pitch:quarter.pitch,missingSupportFaces:missing,totalSupportFaces:ny*nz,minX}))
