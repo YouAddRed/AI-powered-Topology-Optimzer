@@ -1081,6 +1081,14 @@ strong small {
 #compareTrials { margin-bottom: 12px; color: var(--accent) }
 #trialDialog .stack { margin-top: 16px }
 #trialStatus { font-size: 14px }
+#trialActions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: end; flex-shrink: 0 }
+#trialActions select { height: 38px }
+#trialDialog #trialDelta { color: var(--ink); margin-top: 10px }
+#trialExportStatus:empty { display: none }
+@media (max-width: 740px) {
+  #trialActions { width: 100%; flex-shrink: 1 }
+  #trialActions select { flex: 1 1 auto }
+}
 #trialPane { --split: 50%; --bar: 40px }
 #trialPane:has(#trialScale:not([hidden])) { --bar: 72px }
 #trialPane canvas { inset: 0; height: calc(100% - var(--bar)) }
@@ -1312,6 +1320,11 @@ dialog {
 #matingList:empty { display:none }
 #matingList button { justify-content:space-between; height:auto; padding:8px; text-align:left; font-size:12px; gap:4px }
 #pickMating[aria-pressed="true"] { color:white; background:#087769 }
+#matingDialog[open] { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+#matingDialog h2 { font:650 21px var(--display) }
+#matingDialog .row { flex-wrap:wrap; gap:8px }
+#acceptMating { background:var(--accent); color:white }
+#acceptMating:enabled:hover { background:#164795 }
 #regionList:not(:empty), #regionForm { display:grid; gap:12px }
 #regionList:empty { display:none }
 #regionList button { height:auto; min-height:34px; text-align:left; justify-content:start; padding:8px }
@@ -1379,6 +1392,15 @@ dialog::backdrop {
 #contents ul { padding-left: 18px }
 #contents summary { padding: 9px 0; color: var(--accent) }
 #contents details { margin-bottom: 14px }
+#resultChecks { display:grid; grid-template-columns:9.5em 1fr; font-variant-numeric:tabular-nums; line-height:1.45 }
+#resultChecks dt, #resultChecks dd { margin:0; padding:7px 0; border-top:1px solid var(--line) }
+#resultChecks dt { color:var(--ink); font-weight:600; padding-right:10px }
+#resultChecks .risk { color:#97441a }
+@media (max-width:500px) {
+  #resultChecks { display:block }
+  #resultChecks dt { padding-bottom:1px }
+  #resultChecks dd { padding-top:0; border:0 }
+}
 #json { color: white; background: var(--accent); border: none }
 #close {
   font-size: 24px;

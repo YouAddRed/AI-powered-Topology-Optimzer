@@ -65,11 +65,58 @@ function pickMating(point) {
   setMating([...matingFaces,next])
 }
 
+const matingPreview = new Viewer(document.getElementById('matingScene'))
+function previewMating() {
+  if (worker || !model || !$('backingDepth').reportValidity()) return
+  const depth = $('backingDepth').valueAsNumber || wallTarget(config.build)
+  const dialog = $('matingDialog'), choice = $('matingChoice'), status = $('matingStatus')
+  const mesh = imported.mesh ??= sourceSTL(imported)
+  let choices
+  try {
+    choices = matingCandidates(mesh,depth,grid.interfaces?.patches)
+    if (!choices.length) throw Error('No separate bore walls or flat pads found. Try picking a face manually.')
+  } catch (error) {
+    status.hidden = false
+    status.textContent = error.message
+    return
+  }
+  choice.replaceChildren(...choices.map((p,i)=>new Option((i+1)+'. '+p.label+' · '+pretty(p.areaMM2)+' mm²',i)))
+  function inspect() {
+    const {normal:[x,y,z],triangles,selections} = choices[choice.selectedIndex]
+    const marks = matingView().marks ?? new Uint8Array(mesh.indices.length/3)
+    for (const id of triangles) marks[id] = 1
+    matingPreview.reset(Math.atan2(x,-y)+.25,Math.atan2(z,Math.hypot(x,y))*.78)
+    matingPreview.set(grid,{}, {...mesh,source:false,marks})
+    $('matingDetails').textContent = selections.length + (selections.length===1?' surface':' surfaces') +
+      ' · '+precision(depth)+' mm backing. '+(result?'Adding this feature clears the current result.':'Only the selected feature will be added.')
+  }
+  // This select lives inside the study form. Browsing must leave solved results intact.
+  choice.oninput = e => {
+    e.stopPropagation()
+    inspect()
+  }
+  $('cancelMating').onclick = ()=>dialog.close()
+  $('acceptMating').onclick = ()=>{
+    const next = [...matingFaces,...choices[choice.selectedIndex].selections]
+    dialog.close()
+    setMating(next)
+  }
+  dialog.onclose = ()=>{
+    if (dialog.open) return
+    matingPreview.mesh = matingPreview.solid = matingPreview.m = null
+    choice.oninput = $('acceptMating').onclick = $('cancelMating').onclick = dialog.onclose = null
+  }
+  dialog.showModal()
+  inspect()
+}
+
 function showMating() {
   const custom = $('preset').value==='custom'
   $('matingPanel').hidden = !custom
   if (custom) matingHelp()
   $('pickMating').disabled = !model
+  $('previewMating').disabled = !model
+  $('previewMating').onclick = previewMating
   $('backingDepth').disabled = !custom
   $('matingList').replaceChildren(...matingFaces.map(({depthMM},i)=>{
     const button = document.createElement('button')

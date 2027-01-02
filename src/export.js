@@ -90,29 +90,36 @@ function spanNote(spans) {
     : ' No short spans found between near-opposite faces.'
 }
 
-function saveCheckedSTL(mesh, current, status, suffix, curve, score=result) {
+function saveCheckedSTL(mesh, current, status, suffix, curve, score=result, {format='stl',intersect=false,done}={}) {
   const study = result
-  const clip = !!model.interfaces
+  const clip = !!model.interfaces || intersect
   const bed = clip && score===study ? study.printView : null
   const task = exportWorker(clip)
-  const original = status.textContent
-  status.textContent = 'Checking the export surface…'
+  const original = score===study ? status.textContent : format.toUpperCase() + ' checked.'
+  status.textContent = clip ? 'Intersecting surfaces and rechecking the original loads…' : 'Checking the export surface…'
   function finish({error,file,probe,walls,trim,progress}) {
-    if (progress) return
+    if (result!==study || mesh!==current()) return task.terminate()
+    if (progress) {
+      status.textContent = 'Solving the trimmed part · Load case ' + progress.load + ' · Step ' + progress.steps
+      return
+    }
     task.terminate()
-    if (result!==study || mesh!==current()) return
-    if (trim?.limitMet===false) error = 'The restored part exceeds the movement limit.'
+    done?.()
+    if (trim?.limitMet===false) error = 'Trimmed movement exceeds your ' + config.limit + ' mm limit.'
     if (error) {
       status.textContent = 'Export stopped. ' + error
       return
     }
-    status.textContent = interfaceNote(trim) + original + (probe.thin || walls.thin ?
+    const change = trim ? 'Movement ' + precision(trim.originalMovement) + ' to ' + precision(trim.movement) +
+      ' mm after trimming. Peak stress ' + precision(trim.maxVonMisesMPa) + ' MPa. ' : ''
+    status.textContent = interfaceNote(trim) + change + original + (probe.thin || walls.thin ?
       ' Thin spots found. Check the layers in your slicer.' : '') + spanNote(probe.spans)
-    download(file,'stl',file.type,suffix,curve)
+    download(file,format,file.type,suffix,curve)
   }
   task.onerror = () => finish({error:'Try a smaller mesh.'})
   task.onmessage = ({data}) => finish(data)
-  task.postMessage({mesh:bed ? study.mesh : mesh,bed,config,format:'stl',quick:true,...clipInputs(clip,score)})
+  task.postMessage({mesh:bed ? study.mesh : mesh,bed,config,format,quick:true,...clipInputs(clip,score)})
+  return task
 }
 
 function openExport() {
@@ -123,7 +130,7 @@ function openExport() {
   const preview = exportPreview
   preview.reset()
   const study = result
-  let task, file
+  let task, file, checked
   $('exportSource').hidden = !custom
   const protectedFaces = !!model.interfaces
   $('boundary').value = protectedFaces ? 'source' : 'solved'
@@ -184,6 +191,8 @@ function openExport() {
       preview.set(model,config,data.output || study.mesh)
       $('exportPreview').style.visibility = ''
       file = data.file
+      checked = {format,triangles:stats.triangles,volumeMM3:stats.volume,closedShells:1,
+        walls,probe,loadsRechecked:!!trim,trim:trim ?? null}
       save.disabled = false
     }
     task.postMessage({mesh:study.mesh,format,config,...clipInputs(clip,study)})
@@ -199,7 +208,8 @@ function openExport() {
   }
   save.onclick = () => {
     if (!file || result!==study) return
-    download(file,$('exportFormat').value,file.type,$('boundary').value==='source' ? '-trimmed' : '')
+    download(file,checked.format,file.type,checked.trim ? '-trimmed' : '')
+    study.designExport = checked
     dialog.close()
   }
   prepare()

@@ -1143,37 +1143,39 @@ function optimize(m,c,report=()=>{},offer=false) {
     allowance,penalty:cost(best.score)/cost(strict)-1}
   const refinement=leader && c.curve==='Auto' ? {before:leader.compliance,volumeBefore:leader.volumeFraction,
     accepted:!!best.score.variant,after:best.score.compliance,volumeAfter:best.score.volumeFraction} : undefined
-  // Keep only the fields needed to reconstruct two distinct passing trials.
-  // These choices are made after Auto has settled the winner.
+  // Only rank designs after the winner is settled. One shape can lead several measures.
   const alternatives=[]
-  if(allowance || ribStudy) {
-    const used=[best.score]
+  if(designs.length>1) {
     const passing=designs.filter(d=>Number.isFinite(cost(d.score)))
-    function keep(reason,value) {
-      let pick,low=Infinity
-      for(const d of passing) {
-        if(used.some(s=>s.volume===d.score.volume && s.normalVariation===d.score.normalVariation)) continue
-        const rank=value(d.score)
-        if(rank<low) { low=rank; pick=d }
-      }
+    const same=(a,b)=>a.volume===b.volume && a.normalVariation===b.normalVariation
+    choice.names=[]
+    function keep(pick,reason,name) {
       if(!pick) return
       const {score,density,fraction}=pick
-      used.push(score)
-      alternatives.push({index:results.indexOf(score),reason,fraction,density,
-        penalty:cost(score)/cost(strict)-1,withinBand:cost(score)<=ceiling})
+      let item=same(score,best.score) ? choice : alternatives.find(d=>same(score,results[d.index]))
+      if(!item) {
+        item={index:results.indexOf(score),reason,names:[],fraction,density,
+          penalty:cost(score)/cost(strict)-1,withinBand:cost(score)<=ceiling}
+        alternatives.push(item)
+      }
+      if(name) item.names.push(name)
+    }
+    function lowest(value,pool=passing) {
+      return pool.reduce((a,b)=>!a || value(b.score)<value(a.score) ? b : a,null)
     }
     if(ribStudy) {
-      if(best.score.rib) keep('unbraced',s=>s===reference ? 0 : Infinity)
-      else keep('rib',s=>s.rib ? cost(s) : Infinity)
+      if(best.score.rib) keep(passing.find(d=>d.score===reference),'unbraced')
+      else keep(lowest(cost,passing.filter(d=>d.score.rib)),'rib')
     }
-    keep('score',cost)
-    if(c.build && alternatives.length<2) keep('overhang',s=>{
-      const p=s.build.print
-      return p.margin>0 && p.contact>0 && s.movement<=best.score.movement &&
-          p.overhang<best.score.build.print.overhang ? cost(s) : Infinity
+    keep(lowest(s=>s.volume),'lightest','Lightest')
+    keep(lowest(s=>s.compliance),'stiffest','Stiffest')
+    const sampled=passing.filter(({score:{build}})=>{
+      return build?.walls?.tested && build.print.margin>0 && build.print.contact>0
     })
-    if(alternatives.length<2) keep('smooth',s=>
-      s.normalVariation<best.score.normalVariation ? cost(s) : Infinity)
+    keep(sampled.sort((a,b)=>printOrder(a.score,b.score))[0],'print','Print-friendly')
+    keep(lowest(s=>s.compliance*s.volumeFraction),'balanced','Balanced')
+    keep(winner,'score')
+    if(!alternatives.length) keep(lowest(cost,passing.filter(d=>!same(d.score,best.score))),'score')
   }
   const {score,solutions,work,...geometry}=best
   if(c.layerTensionMPa || c.layerShearMPa) geometry.layerStress={}

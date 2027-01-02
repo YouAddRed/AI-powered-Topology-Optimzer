@@ -85,14 +85,14 @@ function planarPatch(mesh,triangle,tolerance){
 // Original STL corners stay in triangle order even when a shell is flipped.
 // Reuse the exact edge pairing from import. Never jump a gap or a point contact.
 const wallNeighbors=new WeakMap()
-function curvedPatch(mesh,triangle,tolerance){
+function curvedPatch(mesh,triangle,tolerance,scan=false){
   if(!wallNeighbors.has(mesh)) wallNeighbors.set(mesh,stlAdjacency(mesh.positions).next)
   const next=wallNeighbors.get(mesh),limit=Math.cos(Math.PI/6)-1e-7
   const facets=[],seen=new Set(),pending=new Set([triangle])
   let areaMM2=0
   for(const start of pending){
     if(seen.has(start)) continue
-    if(facets.length>=512) throw Error('This wall spans over 512 planes. Simplify the STL or pick a flat face.')
+    if(!scan && facets.length>=512) throw Error('This wall spans over 512 planes. Simplify the STL or pick a flat face.')
     const seed=sourceTriangle(mesh,start)
     const facet={triangle:start,triangles:[start],normal:seed.normal,areaMM2:0}
     seen.add(start)
@@ -115,8 +115,105 @@ function curvedPatch(mesh,triangle,tolerance){
     facets.push(facet)
     areaMM2+=facet.areaMM2
   }
-  if(facets.length<2) throw Error('Pick a curved wall with turns up to 30° or switch to Flat face.')
+  if(!scan && facets.length<2) throw Error('Pick a curved wall with turns up to 30° or switch to Flat face.')
   return {triangle,triangles:[...seen],curved:true,facets,areaMM2}
+}
+
+// A smooth strip alone could be a fillet running into a flat face. Require two
+// closed circular rims and check the entire strip against the inward taper.
+function boreBand(mesh,patch,tolerance){
+  const next=wallNeighbors.get(mesh),inside=new Set(patch.triangles),edges=new Map()
+  const corner=i=>mesh.positions.subarray(3*i,3*i+3)
+  for(const id of inside) for(let i=id*3;i<id*3+3;i++){
+    if(inside.has(Math.floor(next[i]/3))) continue
+    const key=corner(i).join(',')
+    if(edges.has(key)) return
+    edges.set(key,i)
+  }
+  const rims=[]
+  while(edges.size){
+    if(rims.length===2) return
+    const start=edges.keys().next().value,points=[],across=[]
+    let key=start
+    do {
+      const i=edges.get(key)
+      if(i===undefined) return
+      edges.delete(key)
+      points.push(corner(i))
+      across.push(Math.floor(next[i]/3))
+      key=corner(nextCorner(i)).join(',')
+    } while(key!==start)
+    if(points.length<12) return
+    const center=[0,1,2].map(k=>points.reduce((s,p)=>s+p[k],0)/points.length)
+    const radius=Math.hypot(...center.map((v,k)=>v-points[0][k]))
+    if(radius<=tolerance) return
+    rims.push({center,radius,across,points})
+  }
+  if(rims.length!==2) return
+  const [a,b]=rims.sort((u,v)=>u.radius-v.radius)
+  const delta=b.center.map((v,k)=>v-a.center[k])
+  const height=Math.hypot(...delta)
+  if(height<=tolerance) return
+  const axis=delta.map(v=>v/height)
+  for(const rim of rims)
+    if(rim.points.some(p=>Math.abs(planeGap({a:rim.center,normal:axis},p))>tolerance)) return
+  for(const id of inside){
+    const tri=sourceTriangle(mesh,id)
+    for(const p of [tri.a,tri.b,tri.c]){
+      const z=planeGap({a:a.center,normal:axis},p)
+      const radial=axis.map((v,k)=>p[k]-a.center[k]-z*v)
+      if(z < -tolerance || z>height+tolerance ||
+         Math.abs(Math.hypot(...radial)-a.radius-(b.radius-a.radius)*z/height)>tolerance ||
+         !(radial.reduce((s,x,k)=>s+x*tri.normal[k],0)<0)) return
+    }
+  }
+  return {patch,small:a,large:b,bore:b.radius-a.radius<=tolerance}
+}
+
+function matingCandidates(mesh,depthMM,kept=[]){
+  const count=mesh.indices.length/3
+  if(count>50000) throw Error('Preview supports up to 50,000 triangles. Pick faces manually or simplify the STL.')
+  const tolerance=Math.hypot(...stlBounds(mesh.positions).dims)*1e-7
+  const seen=new Uint8Array(count),reserved=new Uint8Array(count)
+  for(const patch of kept) for(const id of patch.triangles) reserved[id]=1
+  const bands=[],bores=new Map(),pads=[]
+  for(let triangle=0;triangle<count;triangle++){
+    if(seen[triangle]) continue
+    const patch=curvedPatch(mesh,triangle,tolerance,true)
+    for(const id of patch.triangles) seen[id]=1
+    if(patch.triangles.some(id=>reserved[id])) continue
+    if(patch.facets.length===1 && patch.triangles.length>=2) pads.push(patch)
+    if(patch.facets.length<12 || patch.facets.length>512) continue
+    const band=boreBand(mesh,patch,tolerance*5)
+    if(!band) continue
+    if(band.bore) for(const id of patch.triangles) bores.set(id,band)
+    bands.push(band)
+  }
+  const choices=[]
+  function offer(label,patches,normal){
+    if(choices.length>=32) return
+    choices.push({label,normal,triangles:patches.flatMap(p=>p.triangles),
+      areaMM2:patches.reduce((s,p)=>s+p.areaMM2,0),
+      selections:patches.map(p=>({triangle:p.triangle,depthMM,curved:p.facets.length>1}))})
+  }
+  for(const band of bands) if(!band.bore){
+    const rim=band.small.across,bore=bores.get(rim[0])
+    if(bore && rim.every(id=>bores.get(id)===bore)){
+      bore.sinks??=[]
+      bore.sinks.push(band)
+    }
+  }
+  for(const bore of bands) if(bore.bore){
+    const sinks=bore.sinks ?? [],end=sinks[0] ?? bore
+    const normal=end.large.center.map((v,k)=>v-end.small.center[k])
+    offer(sinks.length?'Countersink + bore':'Bore wall',[bore.patch,...sinks.map(s=>s.patch)],normal)
+  }
+  for(const p of pads.sort((a,b)=>b.areaMM2-a.areaMM2)){
+    if(choices.length>=32) break
+    const {normal,face}=sourceTriangle(mesh,p.triangle)
+    offer('Flat pad '+face,[p],normal)
+  }
+  return choices
 }
 
 function pinBacking({nx,ny,nz,active,pitch},mask,{a,b,c},normal,depthMM){

@@ -2,12 +2,13 @@
 
 // Estimate the energy omitted by constraining each midpoint. Lift a provisional
 // solution, then measure force imbalance on all fine nodes, weighted by flexibility.
-function refinementError(grid,split,cells,progress) {
+function refinementError(grid,split,cells,progress,detail=false) {
   const matrix=adaptiveMatrix(grid,split)
   const solver=adaptiveSolver(matrix)
   const {elements,local}=cells
   const {nx,ny,fill}=grid,sy=nx+1,sz=sy*(ny+1)
   const error=new Float64Array(grid.forces[0].length/3)
+  const peak=detail && new Float64Array(split.length)
   const diag=new Float64Array(error.length),v=new Float64Array(24)
   for(const [load,force] of grid.forces.entries()) {
     const rhs=matrix.reduce(force),x=new Float64Array(rhs.length)
@@ -20,6 +21,7 @@ function refinementError(grid,split,cells,progress) {
         if(n>=0) diag[n/3]+=fill[i]
         for(let k=0;k<3;k++) v[a*3+k]=n<0?0:u[n+k]
       }
+      let work=0
       for(let a=0;a<8;a++){
         const n=elements[i*8+a]
         if(n<0) continue
@@ -27,7 +29,14 @@ function refinementError(grid,split,cells,progress) {
           let w=0
           for(let j=0;j<24;j++) w+=local[(a*3+k)*24+j]*v[j]
           r[n+k]-=fill[i]*w
+          if(peak) work+=v[3*a+k]*w
         }
+      }
+      // Use work per unit material for ranking only. Multiplying by fill
+      // here would hide high strain in partly occupied boundary cells.
+      if(peak) {
+        const p=Math.floor(i%nx/2)+nx/2*(Math.floor(i/nx/2)%(ny/2)+ny/2*Math.floor(i/(nx*ny*2)))
+        peak[p]=Math.max(peak[p],work)
       }
     }
     for(let n=0;n<error.length;n++) if(diag[n]) {
@@ -41,12 +50,13 @@ function refinementError(grid,split,cells,progress) {
     const n=2*(x+sy*y+sz*z)
     for(let k=0;k<=2;k++) for(let j=0;j<=2;j++) for(let d=0;d<=2;d++)
       score[i]+=error[n+d+j*sy+k*sz]
+    if(peak) score[i]*=Math.sqrt(peak[i])
   }
   return score
 }
 
 // Kinematics may stay coarse, but every cut is measured at half pitch.
-function refinementPlan(model,grid,cells,progress) {
+function refinementPlan(model,grid,cells,progress,detail=false) {
   const {nx,ny,nz}=model, plane=nx*ny, n=nx*ny*nz
   const sizes=new Uint8Array(n), split=new Uint8Array(n)
   let occupied=0
@@ -77,9 +87,9 @@ function refinementPlan(model,grid,cells,progress) {
     else candidates.push(i)
   }
   // Keep the contact neighborhood even if it exceeds the usual work target.
-  const budget=Math.min(uniformLimit,Math.ceil(occupied+.55*(grid.total-occupied)))
+  const budget=Math.min(uniformLimit,Math.ceil(occupied+(detail ? .95 : .55)*(grid.total-occupied)))
   if(elements<budget && candidates.length) {
-    const priority=refinementError(grid,split,cells,progress)
+    const priority=refinementError(grid,split,cells,progress,detail)
     candidates.sort((a,b)=>priority[b]-priority[a])
     for(const i of candidates) if(elements+sizes[i]-1<=budget) refine(i)
   }

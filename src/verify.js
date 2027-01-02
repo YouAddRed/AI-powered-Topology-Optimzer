@@ -12,7 +12,7 @@ function fieldSummary(fields) {
 }
 
 function verifyShape(model,config,mesh,energy,progress=()=>{},method='uniform') {
-  const grid=refinedGrid(model,mesh,method==='adaptive')
+  const grid=refinedGrid(model,mesh,method==='adaptive' || method==='detail')
   return verifyOnGrid(model,config,grid,energy,progress,method)
 }
 
@@ -30,11 +30,11 @@ function compareLayerAxes(model,config,fill,progress=()=>{}) {
 }
 
 function solveMeasured(model,config,m,progress,method) {
-  const adaptive=method==='adaptive'
+  const adaptive=method==='adaptive' || method==='detail'
   const {nx,ny,nz,pitch,fill}=m
   if(m.weight) m={...m,forces:caseForces(m,fill)}
   const recovery=adaptive && new GridFields(m,m.fixed)
-  const plan=adaptive && refinementPlan(model,m,recovery,progress)
+  const plan=adaptive && refinementPlan(model,m,recovery,progress,method==='detail')
   const matrix=adaptive && adaptiveMatrix(m,plan.split)
   const solver=adaptive ? adaptiveSolver(matrix) : new Elasticity(m,m.fixed)
   if(!adaptive) solver.assemble(fill)

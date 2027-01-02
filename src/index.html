@@ -209,6 +209,16 @@
                   <p class="note" id="matingHelp">Pick a flat face to keep its outline. Click it again to remove it.</p>
                   <label class="row">Backing (mm)<input id="backingDepth" type="number" step="any" min="0.01" placeholder="Wall target" /></label>
                   <button type="button" id="pickMating" aria-pressed="false">Pick mating faces</button>
+                  <button type="button" id="previewMating" aria-haspopup="dialog">Preview detected features</button>
+                  <dialog id="matingDialog" aria-labelledby="matingTitle">
+                    <h2 id="matingTitle">Review mating features</h2>
+                    <p class="note">Check the orange area before protecting it. Drag to rotate. Green surfaces already have backing.</p>
+                    <label class="stack">Possible match<select id="matingChoice"></select></label>
+                    <div class="sectionPlot"><canvas id="matingScene" aria-label="Rotate the imported part to inspect the orange surface"></canvas></div>
+                    <p class="note" id="matingDetails" role="status"></p>
+                    <div class="row"><button type="button" id="cancelMating">Cancel</button>
+                      <button type="button" id="acceptMating">Protect feature</button></div>
+                  </dialog>
                   <div id="matingList"></div>
                   <p class="note" id="matingStatus" role="status" hidden></p>
                 </div>
@@ -704,7 +714,8 @@
         <h2 id="trialTitle">Compare designs</h2>
         <button id="closeTrial" aria-label="Close design comparison">×</button>
       </div>
-      <label class="stack">Compare the selected shape with<select id="trialPick"></select></label>
+      <label class="stack"><span id="trialSelected">Compare the selected shape with</span><select id="trialPick"></select></label>
+      <p id="trialCriteria" class="note" hidden>Among passing shapes under the same loads, Lightest uses the least material, Stiffest has the lowest work and Balanced minimizes work × volume. Print-friendly ranks shapes that balance on the bed and have wall samples by thin spots, overhang share and smoothness.</p>
       <p id="trialStatus" role="status"></p>
       <div class="buildGrid" id="trialResults" hidden>
         <div class="inspection" id="trialPane">
@@ -725,13 +736,25 @@
             <thead><tr><th>Measure</th><th>Selected</th><th>Alternative</th></tr></thead>
             <tbody id="trialRows"></tbody>
           </table>
+          <p id="trialDelta" class="note"></p>
           <p class="note" id="trialPrint"></p>
         </div>
       </div>
       <div class="printFooter">
         <p class="note" id="trialHint"></p>
-        <button id="saveTrial" disabled>Save alternative STL</button>
+        <div id="trialActions">
+          <select id="trialBoundary" aria-label="Alternative boundary" hidden>
+            <option value="solved">As solved</option>
+            <option value="source">Intersect with STL</option>
+          </select>
+          <select id="trialFormat" aria-label="Alternative file format">
+            <option value="stl">STL</option>
+            <option value="3mf">3MF</option>
+          </select>
+          <button id="saveTrial" disabled>Save alternative</button>
+        </div>
       </div>
+      <p id="trialExportStatus" role="status" class="note"></p>
     </dialog>
     <dialog id="gridDialog" aria-labelledby="gridTitle">
       <div class="resultHead">
@@ -759,6 +782,7 @@
           <p id="gridAgreement" hidden></p>
           <p id="gridLegend"></p>
           <p id="gridDetail" class="note"></p>
+          <button type="button" id="detailCheck" hidden>Check high detail</button>
         </div>
       </div>
       <div class="printFooter">
